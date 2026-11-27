@@ -31,11 +31,21 @@ Early setup. See [CLAUDE.md](CLAUDE.md) for the full spec and build order.
    uv sync
    ```
 
-3. Create your settings file and fill in your Garmin API key:
+3. Create a file named `.env` in the project folder with your settings. It's gitignored, so it never goes to GitHub:
 
-   ```bash
-   cp .env.example .env
    ```
+   # Garmin Connect Personal API key (required for sync)
+   GARMIN_API_KEY=paste-your-key-here
+
+   # Optional. Port the app runs on (default 8000).
+   PORT=8000
+
+   # Optional. false = only this Mac can open the app (default).
+   # true = phones on your home Wi-Fi can open it too.
+   ALLOW_LAN=false
+   ```
+
+   Get the key at [Garmin Connect → Personal API Key](https://connect.garmin.com/app/settings/personalApiToken). It's shown only once, so paste it straight into `.env`.
 
 ## Run
 

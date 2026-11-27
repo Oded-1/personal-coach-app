@@ -77,7 +77,7 @@ Single user (me). Runs on my Mac. Not deployed anywhere.
 - The coach call is triggered **only by an explicit button click**: never on page load or on a timer (it counts against my Pro usage limits).
 
 ## Security / secrets
-- Garmin API key goes in `.env` (loaded with python-dotenv). The short-lived access token is cached in the gitignored SQLite DB (`kv` table) so the app can renew it without rewriting `.env`. **`.env` must be in `.gitignore`.** Provide `.env.example` with placeholder values.
+- Garmin API key goes in `.env` (loaded with python-dotenv). The short-lived access token is cached in the gitignored SQLite DB (`kv` table) so the app can renew it without rewriting `.env`. **`.env` must be in `.gitignore`.** No `.env.example` (removed on purpose): the README lists every `.env` variable instead.
 - Never print, log or commit secrets. The SQLite DB file is also gitignored (it holds my personal health data).
 - The app binds to localhost by default. LAN access (for logging lifts from my phone) is an opt-in setting.
 
@@ -86,7 +86,6 @@ Single user (me). Runs on my Mac. Not deployed anywhere.
 coach-app/
   CLAUDE.md
   README.md
-  .env.example
   .gitignore
   pyproject.toml
   app/
@@ -105,7 +104,7 @@ coach-app/
 ```
 
 ## Build order (one milestone at a time; stop and let me test after each)
-1. **Setup:** repo skeleton, `.gitignore`, `.env.example`, FastAPI "hello" page, README with run instructions for macOS.
+1. **Setup:** repo skeleton, `.gitignore`, FastAPI "hello" page, README with run instructions for macOS.
 2. **Garmin sync:** auth with personal API key, pull last 30 days of activities, sleep, HRV and daily summaries into SQLite. A CLI command to test it.
 3. **Lift logger + bodyweight log:** DB tables, API routes, simple mobile-friendly UI.
 4. **Dashboard + Today card:** charts and weekly summary from the DB.
