@@ -5,13 +5,17 @@ Then open:    http://127.0.0.1:8000
 """
 
 import os
+import threading
 from pathlib import Path
 
+import httpx
 import uvicorn
 from dotenv import load_dotenv
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+
+from app import garmin
 
 # Read settings/secrets from .env into environment variables.
 # Existing environment variables win, so .env never overrides something set on purpose.
@@ -38,6 +42,30 @@ def index() -> FileResponse:
 def health() -> dict[str, str]:
     """Tiny 'are you alive?' check. Handy for testing and debugging."""
     return {"status": "ok"}
+
+
+# Only one sync at a time: double-clicking Sync shouldn't double the Garmin calls.
+_sync_lock = threading.Lock()
+
+
+@app.post("/api/sync")
+def sync_garmin():
+    """Pull new Garmin data. A plain `def` (not async) on purpose: FastAPI runs it
+    in a worker thread, so the slow network calls don't freeze the rest of the app."""
+    if not _sync_lock.acquire(blocking=False):
+        return JSONResponse({"error": "A sync is already running."}, status_code=409)
+    try:
+        return garmin.run_sync()
+    except garmin.GarminAuthError as e:
+        return JSONResponse({"error": str(e)}, status_code=401)
+    except garmin.GarminRateLimited as e:
+        return JSONResponse({"error": str(e)}, status_code=429)
+    except garmin.GarminError as e:
+        return JSONResponse({"error": str(e)}, status_code=502)
+    except httpx.HTTPError:
+        return JSONResponse({"error": "Couldn't reach Garmin. Check your internet."}, status_code=502)
+    finally:
+        _sync_lock.release()
 
 
 def _is_true(value: str | None) -> bool:

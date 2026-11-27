@@ -77,7 +77,7 @@ Single user (me). Runs on my Mac. Not deployed anywhere.
 - The coach call is triggered **only by an explicit button click**: never on page load or on a timer (it counts against my Pro usage limits).
 
 ## Security / secrets
-- Garmin API key and tokens go in `.env` (loaded with python-dotenv). **`.env` must be in `.gitignore`.** Provide `.env.example` with placeholder values.
+- Garmin API key goes in `.env` (loaded with python-dotenv). The short-lived access token is cached in the gitignored SQLite DB (`kv` table) so the app can renew it without rewriting `.env`. **`.env` must be in `.gitignore`.** Provide `.env.example` with placeholder values.
 - Never print, log or commit secrets. The SQLite DB file is also gitignored (it holds my personal health data).
 - The app binds to localhost by default. LAN access (for logging lifts from my phone) is an opt-in setting.
 

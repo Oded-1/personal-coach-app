@@ -47,6 +47,29 @@ Open http://127.0.0.1:8000. You should see "Personal Coach" with **Server check:
 
 Quick backend check from another Terminal tab: `curl http://127.0.0.1:8000/api/health` should print `{"status":"ok"}`.
 
+## Garmin sync
+
+Uses the official Garmin Connect Personal API with the key in `.env`. Data is cached in `data/coach.db` (gitignored).
+
+```bash
+uv run python -m app.garmin sync     # pull new data
+uv run python -m app.garmin status   # what's stored + last sync dates
+```
+
+- **First sync** pulls the last 30 days. **Later syncs** pull only from a few days before the last sync up to today. The overlap catches late updates, like last night's sleep or today's still-filling summary.
+- Force a full re-pull with `--days N`, e.g. `sync --days 30`.
+- What it pulls: activities, sleep, HRV, and daily summaries (resting HR, steps, stress, Body Battery).
+- The 24h access token is cached in the DB and renewed automatically. If your API key expires, the sync tells you to make a new one at [Garmin Connect](https://connect.garmin.com/app/settings/personalApiToken).
+- While the app is running, `curl -X POST http://127.0.0.1:8000/api/sync` does the same sync. The Sync button comes with the dashboard.
+
+## Tests
+
+```bash
+uv run pytest
+```
+
+Tests use a fake Garmin, so they never call the real API.
+
 ### Using it from your phone
 
 Set `ALLOW_LAN=true` in `.env` and restart. Find your Mac's IP with `ipconfig getifaddr en0`, then open `http://<that IP>:8000` on your phone (same Wi-Fi only). macOS may ask whether to allow incoming connections; click Allow.
