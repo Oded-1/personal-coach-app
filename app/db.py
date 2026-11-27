@@ -1,0 +1,165 @@
+"""SQLite storage. Plain sqlite3: no ORM, so the SQL you see is the SQL that runs.
+
+The DB file holds personal health data and is gitignored (data/ and *.db).
+"""
+
+import os
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+DEFAULT_DB_PATH = ROOT_DIR / "data" / "coach.db"
+
+# Every Garmin table keeps the full `raw` JSON reply next to a few handy columns.
+# Why: we never lose data, and later milestones can pull new fields out of `raw`
+# without asking Garmin again.
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS garmin_activities (
+    activity_id   INTEGER PRIMARY KEY,
+    date          TEXT NOT NULL,      -- local start date, YYYY-MM-DD
+    start_local   TEXT,               -- local start date + time
+    type_key      TEXT,               -- e.g. running, strength_training
+    name          TEXT,
+    distance_m    REAL,
+    duration_s    REAL,
+    avg_speed_mps REAL,               -- pace is derived from this when displayed
+    avg_hr        REAL,
+    max_hr        REAL,
+    calories      REAL,
+    raw           TEXT NOT NULL,
+    synced_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_activities_date ON garmin_activities(date);
+
+CREATE TABLE IF NOT EXISTS garmin_sleep (
+    date          TEXT PRIMARY KEY,   -- the day you woke up (Garmin's calendarDate)
+    sleep_s       INTEGER,
+    deep_s        INTEGER,
+    light_s       INTEGER,
+    rem_s         INTEGER,
+    awake_s       INTEGER,
+    sleep_score   INTEGER,
+    avg_hr        REAL,
+    avg_stress    REAL,
+    raw           TEXT NOT NULL,
+    synced_at     TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS garmin_hrv (
+    date            TEXT PRIMARY KEY,
+    last_night_avg  INTEGER,
+    weekly_avg      INTEGER,
+    status          TEXT,              -- e.g. BALANCED, UNBALANCED, LOW
+    raw             TEXT NOT NULL,
+    synced_at       TEXT NOT NULL
+);
+
+-- Daily summary already includes resting HR, stress and Body Battery,
+-- so we don't call Garmin's separate stress / Body Battery endpoints.
+CREATE TABLE IF NOT EXISTS garmin_daily (
+    date            TEXT PRIMARY KEY,
+    resting_hr      INTEGER,
+    steps           INTEGER,
+    stress_avg      INTEGER,
+    stress_max      INTEGER,
+    bb_min          INTEGER,
+    bb_max          INTEGER,
+    bb_charged      INTEGER,
+    bb_drained      INTEGER,
+    calories_total  REAL,
+    raw             TEXT NOT NULL,
+    synced_at       TEXT NOT NULL
+);
+
+-- Remembers how far each data type has been synced, so the next sync
+-- only pulls what's new (plus a few days of overlap; see garmin.sync_window).
+CREATE TABLE IF NOT EXISTS sync_state (
+    source            TEXT PRIMARY KEY,
+    last_synced_date  TEXT NOT NULL,
+    last_run_at       TEXT NOT NULL
+);
+
+-- Small key/value store. Holds the short-lived Garmin access token so an app
+-- restart doesn't need a new one. Lives in the gitignored DB, never in logs.
+CREATE TABLE IF NOT EXISTS kv (
+    key         TEXT PRIMARY KEY,
+    value       TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+"""
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def db_path() -> Path:
+    # COACH_DB lets tests point at a temporary file instead of the real DB.
+    return Path(os.getenv("COACH_DB", DEFAULT_DB_PATH))
+
+
+def connect(path: Path | None = None) -> sqlite3.Connection:
+    """Open the DB (creating the file and tables if needed)."""
+    path = path or db_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row  # rows behave like dicts: row["date"]
+    conn.executescript(SCHEMA)
+    return conn
+
+
+# --- key/value ---------------------------------------------------------------
+
+def kv_get(conn: sqlite3.Connection, key: str) -> str | None:
+    row = conn.execute("SELECT value FROM kv WHERE key = ?", (key,)).fetchone()
+    return row["value"] if row else None
+
+
+def kv_set(conn: sqlite3.Connection, key: str, value: str) -> None:
+    conn.execute(
+        "INSERT OR REPLACE INTO kv (key, value, updated_at) VALUES (?, ?, ?)",
+        (key, value, now_iso()),
+    )
+    conn.commit()
+
+
+def kv_delete(conn: sqlite3.Connection, key: str) -> None:
+    conn.execute("DELETE FROM kv WHERE key = ?", (key,))
+    conn.commit()
+
+
+# --- sync state --------------------------------------------------------------
+
+def get_last_synced(conn: sqlite3.Connection, source: str) -> str | None:
+    row = conn.execute(
+        "SELECT last_synced_date FROM sync_state WHERE source = ?", (source,)
+    ).fetchone()
+    return row["last_synced_date"] if row else None
+
+
+def set_last_synced(conn: sqlite3.Connection, source: str, synced_date: str) -> None:
+    conn.execute(
+        "INSERT OR REPLACE INTO sync_state (source, last_synced_date, last_run_at) VALUES (?, ?, ?)",
+        (source, synced_date, now_iso()),
+    )
+    conn.commit()
+
+
+# --- upserts -----------------------------------------------------------------
+# INSERT OR REPLACE = "insert, or overwrite the row with the same primary key".
+# That makes syncing the same days twice safe: no duplicates, newest data wins.
+
+def upsert(conn: sqlite3.Connection, table: str, row: dict) -> None:
+    cols = ", ".join(row)
+    marks = ", ".join("?" for _ in row)
+    conn.execute(f"INSERT OR REPLACE INTO {table} ({cols}) VALUES ({marks})", list(row.values()))
+
+
+def table_stats(conn: sqlite3.Connection) -> list[dict]:
+    """Row count and date range per Garmin table, for the `status` command."""
+    out = []
+    for table in ("garmin_activities", "garmin_sleep", "garmin_hrv", "garmin_daily"):
+        r = conn.execute(f"SELECT COUNT(*) AS n, MIN(date) AS first, MAX(date) AS last FROM {table}").fetchone()
+        out.append({"table": table, "rows": r["n"], "first": r["first"], "last": r["last"]})
+    return out
