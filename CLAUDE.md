@@ -40,8 +40,8 @@ Single user (me). Runs on my Mac. Not deployed anywhere.
 ## Features (MVP)
 1. **Dashboard:** this week at a glance: sessions done vs planned, runs (distance, pace, HR), sleep, HRV, Body Battery, resting HR. Clean charts.
 2. **Today card:** today's planned workout plus the daily readiness call.
-3. **Lift logger:** fast logging of exercise / sets / reps / weight, optimized for using it at the gym on my phone browser on the home network. Per-exercise progress charts (est. 1RM, top set over time).
-4. **Bodyweight log:** quick daily weigh-in entry + trend line.
+3. **Strong import:** I log lifts in the Strong app (it's already perfect for me; don't rebuild a logger). Upload Strong's CSV export → every set goes into SQLite. Re-importing the full export must be safe (no duplicates). Per-exercise progress charts (est. 1RM, top set over time) come from this data.
+4. **Bodyweight log:** a small, quick weigh-in button in the app (on purpose: it gives me a reason to open the app daily) + trend line.
 5. **Plan view:** current week's plan laid out by day.
 6. **Coach:**
    - "Run weekly review" button → generates the review + next week's plan and saves both.
@@ -67,11 +67,12 @@ Single user (me). Runs on my Mac. Not deployed anywhere.
 - Cache pulled data in SQLite. Sync on demand ("Sync" button) plus on app start. Don't hammer the API.
 
 ### Lifts and bodyweight
-- Entered by me in the app (the lift logger). Garmin's strength data is unreliable (exercise names are guessed), so the app's log is the source of truth for sets/reps/weight.
+- **Lifts come from the Strong app's CSV export** (Strong → Settings → Export Data). It's the source of truth for sets/reps/weight; Garmin's strength data is unreliable (exercise names are guessed). Columns: `Date, Workout Name, Duration, Exercise Name, Set Order, Weight, Reps, Distance, Seconds, RPE`. Weights are in kg. Gotchas: `Set Order` can be `W`/`D`/`F` (warm-up/drop/failure), not just numbers; weight 0 = bodyweight exercise; `Duration` is unreliable (forgot-to-end workouts show 18h+).
+- **Bodyweight** is entered in the app (weigh-in button).
 
 ## Coach integration (no API credits)
 - The coach runs through the **Claude Code CLI in headless mode** (`claude -p`), using my logged-in Pro account.
-- Flow: backend builds a JSON snapshot (last 7–28 days of Garmin data + lift log + bodyweight + current plan + my profile) → calls `claude -p` with a prompt from `prompts/` → expects **structured JSON output** (review text + next week's plan in a defined schema) → validates it → saves it to SQLite → UI renders it.
+- Flow: backend builds a JSON snapshot (last 7–28 days of Garmin data + imported Strong sets + bodyweight + current plan + my profile) → calls `claude -p` with a prompt from `prompts/` → expects **structured JSON output** (review text + next week's plan in a defined schema) → validates it → saves it to SQLite → UI renders it.
 - Keep the coaching prompt in version-controlled files: `prompts/weekly_review.md`, `prompts/ask_coach.md`, `prompts/coaching_rules.md` (built from the "Coaching rules" section above).
 - Run the subprocess with a timeout. Show a loading state in the UI. Handle failures gracefully (e.g. CLI not found, usage limit hit) with a clear error message.
 - The coach call is triggered **only by an explicit button click**: never on page load or on a timer (it counts against my Pro usage limits).
@@ -79,7 +80,7 @@ Single user (me). Runs on my Mac. Not deployed anywhere.
 ## Security / secrets
 - Garmin API key goes in `.env` (loaded with python-dotenv). The short-lived access token is cached in the gitignored SQLite DB (`kv` table) so the app can renew it without rewriting `.env`. **`.env` must be in `.gitignore`.** No `.env.example` (removed on purpose): the README lists every `.env` variable instead.
 - Never print, log or commit secrets. The SQLite DB file is also gitignored (it holds my personal health data).
-- The app binds to localhost by default. LAN access (for logging lifts from my phone) is an opt-in setting.
+- The app binds to localhost by default. LAN access (for using the app from my phone) is an opt-in setting.
 
 ## Project structure (suggested)
 ```
@@ -106,8 +107,8 @@ coach-app/
 ## Build order (one milestone at a time; stop and let me test after each)
 1. **Setup:** repo skeleton, `.gitignore`, FastAPI "hello" page, README with run instructions for macOS.
 2. **Garmin sync:** auth with personal API key, pull last 30 days of activities, sleep, HRV and daily summaries into SQLite. A CLI command to test it.
-3. **Lift logger + bodyweight log:** DB tables, API routes, simple mobile-friendly UI.
-4. **Dashboard + Today card:** charts and weekly summary from the DB.
+3. **Strong import + bodyweight:** parse the Strong CSV into SQLite (CLI command + upload button), and a small weigh-in button + list. (I write the Strong import myself; see `tasks/`.)
+4. **Dashboard + Today card:** charts and weekly summary from the DB, including lift progress (est. 1RM, top set) and lifts stalled 3+ weeks.
 5. **Plan model + Plan view:** store a weekly plan, seeded with my current split.
 6. **Coach:** `claude -p` integration, prompts, weekly review + ask coach, saving the results.
 7. **Copy for watch:** intervals.icu text export for run workouts.
@@ -115,6 +116,7 @@ coach-app/
 
 ## How to work with me
 - Work milestone by milestone. Before coding each one, give a short plan (a few bullets) and wait for my OK.
+- **I code too.** Each milestone plan splits the work: parts I write (Claude writes a task file in `tasks/` with goals and hints, not the solution, then reviews my code without rewriting it) and parts Claude writes. Keep `docs/how-it-works.md` updated so I understand the why.
 - After each milestone: tell me exactly how to run and test it (Terminal commands) and what I should see.
 - Make small, focused commits with clear messages.
 - If something is ambiguous (especially Garmin API details), check the docs or ask. Don't invent.
