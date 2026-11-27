@@ -5,7 +5,7 @@ A personal, local-only web app that acts as my training coach. It pulls my Garmi
 
 This is also a learning project: I'm practicing building software with AI agents. Explain non-obvious decisions briefly in code comments or commit messages, keep code readable, and prefer simple solutions over clever ones.
 
-Single user (me). Runs on my Windows PC. Not deployed anywhere.
+Single user (me). Runs on my Mac. Not deployed anywhere.
 
 ---
 
@@ -55,8 +55,8 @@ Single user (me). Runs on my Windows PC. Not deployed anywhere.
 ## Tech stack
 - **Backend:** Python 3.12+, FastAPI, SQLite (via SQLModel or plain sqlite3; keep it simple).
 - **Frontend:** plain HTML + CSS + vanilla JS served by FastAPI, plus a small chart library (e.g. Chart.js). Clean, minimal, dark-mode friendly, mobile-friendly. Don't add a build step unless clearly needed.
-- **Package/env:** `uv` (or venv + pip if uv causes trouble on Windows).
-- **OS:** Windows. Use paths and commands that work in PowerShell.
+- **Package/env:** `uv` (or venv + pip if uv causes trouble).
+- **OS:** macOS. Use paths and commands that work in the macOS Terminal (zsh).
 
 ## Data sources
 ### Garmin: official Garmin Connect **Personal API**
@@ -105,7 +105,7 @@ coach-app/
 ```
 
 ## Build order (one milestone at a time; stop and let me test after each)
-1. **Setup:** repo skeleton, `.gitignore`, `.env.example`, FastAPI "hello" page, README with run instructions for Windows.
+1. **Setup:** repo skeleton, `.gitignore`, `.env.example`, FastAPI "hello" page, README with run instructions for macOS.
 2. **Garmin sync:** auth with personal API key, pull last 30 days of activities, sleep, HRV and daily summaries into SQLite. A CLI command to test it.
 3. **Lift logger + bodyweight log:** DB tables, API routes, simple mobile-friendly UI.
 4. **Dashboard + Today card:** charts and weekly summary from the DB.
@@ -116,7 +116,7 @@ coach-app/
 
 ## How to work with me
 - Work milestone by milestone. Before coding each one, give a short plan (a few bullets) and wait for my OK.
-- After each milestone: tell me exactly how to run and test it (PowerShell commands) and what I should see.
+- After each milestone: tell me exactly how to run and test it (Terminal commands) and what I should see.
 - Make small, focused commits with clear messages.
 - If something is ambiguous (especially Garmin API details), check the docs or ask. Don't invent.
 - Keep explanations short and casual.

@@ -2,7 +2,7 @@
 
 A local-only web app that acts as my training coach. It pulls my Garmin data (official Personal API), lets me log lifts and bodyweight, shows it all on a dashboard, and uses the Claude Code CLI (`claude -p`) to review my week and write next week's plan.
 
-Single user, runs on my Windows PC, not deployed anywhere.
+Single user, runs on my Mac, not deployed anywhere.
 
 ## Status
 
@@ -15,14 +15,14 @@ Early setup. See [CLAUDE.md](CLAUDE.md) for the full spec and build order.
 - `uv` for packages
 - Coach runs through the Claude Code CLI in headless mode (Pro plan, no API credits)
 
-## Setup (Windows, PowerShell)
+## Setup (macOS, Terminal)
 
 > Run instructions will be filled in as milestones land.
 
-```powershell
+```bash
 git clone https://github.com/Oded-1/personal-coach-app.git
 cd personal-coach-app
-copy .env.example .env   # then fill in your Garmin API key
+cp .env.example .env   # then fill in your Garmin API key
 ```
 
 ## Privacy
