@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Personal Coach</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="card">
+    <h1>Personal Coach</h1>
+    <p>The app is running. Dashboard, lift logger and coach come in later milestones.</p>
+    <p class="status">Server check: <span id="health">checking…</span></p>
+  </main>
+
+  <script>
+    // Calls /api/health so you can see the browser talking to the backend.
+    fetch("/api/health")
+      .then((r) => r.json())
+      .then((data) => {
+        const el = document.getElementById("health");
+        el.textContent = data.status;
+        el.className = data.status === "ok" ? "ok" : "bad";
+      })
+      .catch(() => {
+        const el = document.getElementById("health");
+        el.textContent = "unreachable";
+        el.className = "bad";
+      });
+  </script>
+</body>
+</html>
