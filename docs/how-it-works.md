@@ -1,0 +1,395 @@
+# How the coach app works
+
+A guide to everything built so far (milestones 1 and 2): what each piece does, **why** it's built that way, and how to poke at it yourself. Each section ends with a **Try it** you can run.
+
+Read it with the code open next to it. The goal is that you could rebuild this yourself.
+
+---
+
+## 1. The big picture
+
+```
+ ┌──────────────┐   HTTP    ┌────────────────────────┐   HTTPS   ┌──────────────────┐
+ │ Your browser │ ────────► │ Your app (FastAPI)     │ ────────► │ Garmin's servers │
+ │ (or phone)   │ ◄──────── │ app/main.py            │ ◄──────── │ Personal API     │
+ └──────────────┘   HTML,   │   │                    │   JSON    └──────────────────┘
+                    JSON    │   ▼                    │
+                            │ app/garmin.py ─────────┼──► calls Garmin, turns replies into rows
+                            │ app/db.py ─────────────┼──► reads/writes the database
+                            └──────────┬─────────────┘
+                                       ▼
+                            ┌────────────────────────┐
+                            │ data/coach.db (SQLite) │  ← a single file on your Mac
+                            └────────────────────────┘
+```
+
+Three ideas run through the whole project:
+
+1. **Garmin is the source, SQLite is the cache.** We ask Garmin for data only when you sync. Everything else (the dashboard later, the coach) reads from the local database. It's fast, works offline, and doesn't use up Garmin's patience.
+2. **Everything runs on your Mac.** No cloud server. Your health data stays in one file on your disk.
+3. **Simple over clever.** Plain SQL, plain HTML, no frameworks we don't need. When something breaks, you can read the code and see why.
+
+---
+
+## 2. The tools: Python, uv, and the project files
+
+### Python and packages
+The app is written in **Python**. Python on its own can't easily run a web server or talk to APIs, so we use **packages**: code other people wrote and published:
+
+| Package | What it does for us |
+|---|---|
+| `fastapi` | Lets Python answer browser requests ("when someone opens `/`, send back this page") |
+| `uvicorn` | The actual server program: listens on a port and hands requests to FastAPI |
+| `python-dotenv` | Reads the `.env` file into environment variables |
+| `httpx` | Makes HTTP requests *out* to Garmin |
+| `pytest` | Runs the tests (only needed while developing, so it's a "dev" dependency) |
+
+### uv
+**uv** manages Python and packages for this project.
+
+- **`pyproject.toml`** is the shopping list: the Python version we need (3.12+) and which packages.
+- **`uv.lock`** is the receipt: the *exact* version of every package, including the packages those packages need. Anyone who runs `uv sync` gets identical versions, so "works on my machine" problems don't happen.
+- **`.venv/`** is a private folder where uv installs those packages. It's per-project, so this project's packages can't clash with anything else on your Mac. It's gitignored because anyone can rebuild it from `uv.lock`.
+- **`uv run <command>`** runs a command *inside* that private environment. That's why every command starts with `uv run`.
+
+> **Why not just `pip install`?** It works, but installs packages globally or needs you to manage a virtual environment by hand. uv does that automatically and also downloads the right Python. Your Mac has Python 3.9, which is too old, so uv fetched a newer one just for this project.
+
+**Try it**
+```bash
+uv run python --version     # the project's Python (newer than your Mac's)
+python3 --version           # your Mac's own Python (3.9)
+uv tree                     # every package and what pulled it in
+```
+
+---
+
+## 3. Settings and secrets: `.env` and `.gitignore`
+
+Your Garmin API key is basically a password for your health data, so it must **never** end up on GitHub.
+
+- **`.env`** is a plain text file of `NAME=value` lines. `load_dotenv()` in the code reads it and makes each line available via `os.getenv("NAME")`.
+- **`.gitignore`** lists files git should pretend don't exist. It includes `.env`, `data/` and `*.db` (your health data), `.venv/` and Python cache files. If you run `git status` you'll never see them, and `git add .` can't accidentally commit them.
+
+Why keep settings in `.env` instead of in the code? So the code can be public (it's on GitHub) while the secrets stay private, and so you can change settings without touching code.
+
+**Try it**
+```bash
+git check-ignore -v .env data/coach.db   # shows which .gitignore rule hides each file
+git status                               # .env and data/ never show up
+```
+
+---
+
+## 4. The web server (`app/main.py`)
+
+### Requests and routes
+When you open `http://127.0.0.1:8000/api/health`:
+
+- `127.0.0.1` is **your own computer** (also called "localhost").
+- `8000` is the **port**, like an apartment number on that computer. Our server lives at 8000.
+- `/api/health` is the **path**, meaning which "page" you want.
+
+FastAPI maps paths to Python functions. These are called **routes**:
+
+```python
+@app.get("/api/health")
+def health():
+    return {"status": "ok"}
+```
+
+`@app.get(...)` is a **decorator**: it tells FastAPI "when a GET request comes in for this path, run the function below". A Python `dict` you return is automatically turned into **JSON**, the text format browsers and APIs use for data.
+
+**GET vs POST:** GET means "give me something" (it shouldn't change anything). POST means "do something". That's why `/api/sync` is a POST: it changes the database.
+
+### Our routes so far
+| Route | What it does |
+|---|---|
+| `GET /` | Sends `static/index.html` (the page you see) |
+| `GET /static/...` | Sends files from the `static/` folder (CSS now, JS and charts later) |
+| `GET /api/health` | Says `{"status":"ok"}`, meaning "the server is alive" |
+| `POST /api/sync` | Runs a Garmin sync and returns what it pulled |
+
+### Frontend talks to backend
+`static/index.html` has a few lines of JavaScript that call `fetch("/api/health")`. That's the browser asking our server for data *after* the page loaded, then putting the answer on screen ("Server check: ok"). The dashboard will work exactly the same way, just with more data.
+
+### Localhost vs LAN
+`main()` decides which **address** the server listens on:
+
+- `127.0.0.1` (default): only your Mac can connect. Safe, since the app has your health data.
+- `0.0.0.0` (when `ALLOW_LAN=true`): any device on your Wi-Fi can connect, like your phone at the gym. That's opt-in, because it opens the app to your whole network.
+
+### The sync route details
+```python
+@app.post("/api/sync")
+def sync_garmin(): ...
+```
+- It's a plain `def`, **not** `async def`, on purpose. FastAPI runs plain `def` routes in a separate worker thread. The sync waits on slow network calls to Garmin, and in a thread that waiting doesn't freeze the rest of the app.
+- A **lock** (`threading.Lock`) makes sure only one sync runs at a time. Double-clicking Sync shouldn't double the requests to Garmin; the second click gets "A sync is already running" (HTTP 409).
+- Errors are turned into clear messages with proper **status codes**: 401 = auth problem, 429 = too many requests, 502 = Garmin failed.
+
+**Try it**
+```bash
+uv run python -m app.main                                # start it, then in a second Terminal tab:
+curl http://127.0.0.1:8000/api/health
+curl -X POST http://127.0.0.1:8000/api/sync
+```
+Also open http://127.0.0.1:8000/docs: FastAPI generates an interactive page listing every route, and you can call them from there.
+
+---
+
+## 5. Getting the data from Garmin (`app/garmin.py`)
+
+### APIs in one paragraph
+An **API** is a set of URLs a service exposes for programs instead of people. Your code sends an **HTTP request** (method + URL + **headers** + sometimes a body), and the server answers with a **status code** and usually JSON. Status codes you'll see:
+
+| Code | Meaning |
+|---|---|
+| 200 | OK, here's your data |
+| 204 | OK, but there's no data (e.g. no HRV for those days) |
+| 401 | Who are you? (bad or expired credentials) |
+| 403 | I know who you are, but no |
+| 429 | Slow down, too many requests |
+| 5xx | Garmin's side broke |
+
+### Logging in: API key → access token
+Garmin doesn't let you use your API key directly on data URLs. It's a two-step login:
+
+```
+1. POST .../personal-api-key/token     header:  Authorization: ApiKey <your key>
+   ← reply: an access token (plain text)
+
+2. GET  .../hrv-service/hrv/daily/...  header:  Authorization: Bearer <token>
+   ← reply: your data as JSON
+```
+
+**Why two steps?** The key is long-lived (30 days to a year) and powerful. The token is short-lived (24 hours). If a token leaks, it's useless by tomorrow. The key itself travels over the network only once a day.
+
+The token is a **JWT** ("JSON Web Token"): three chunks of base64 text joined by dots. The middle chunk is JSON containing, among other things, `exp`, the moment the token expires (in seconds since 1970). `token_expiry()` reads that number so we know when we need a new one. We don't need to verify the token's signature; Garmin does that.
+
+> **How we found this out:** the docs didn't say the token comes back as plain text (not JSON), or that data calls use `Bearer`. Instead of guessing, I ran a small probe with your key that printed only the *shape* of the replies (field names and types, never the token). That's a good general habit: when docs are unclear, test with the real thing in a way that's safe.
+
+### Token caching
+Asking for a new token on every request would be wasteful, so `GarminClient._token()`:
+
+1. Looks in the database (`kv` table) for a saved token and its expiry.
+2. If it's still valid for more than 5 minutes, reuses it. The 5-minute margin is so it doesn't expire *mid-sync*.
+3. Otherwise asks Garmin for a new one and saves it.
+
+And in `get()`: if Garmin still says **401** (the token was revoked early, say), it deletes the saved token, gets a fresh one and **retries once**. Only once, because if a fresh token also fails, retrying forever would just hammer Garmin. Then you get a clear error telling you to make a new API key.
+
+### Which data we pull
+| What | Endpoint | Max days per request |
+|---|---|---|
+| Activities (runs etc.) | `/activitylist-service/activities/search/activities` | paged, 100 per page |
+| Sleep | `/sleep-service/sleep/dailySleepSummariesByDate` | 31 |
+| HRV | `/hrv-service/hrv/daily/{from}/{to}` | not documented, so we use 31 |
+| Daily summary | `/usersummary-service/v2/dailysummaries` | 365 |
+
+Garmin also has separate stress and Body Battery endpoints, but the daily summary **already contains** stress, Body Battery and resting HR, so we skip them. That's fewer requests for the same data.
+
+**Chunking:** if a request may cover at most 31 days and you ask for 60, `chunk_ranges()` splits the range into pieces (31 + 29) and we make one request per piece.
+
+**Paging (activities):** the activities endpoint returns at most `limit` items. We ask for 100 at a time. If we got a full 100, there may be more, so we ask again with `start=100`, and so on. If we got fewer than 100, we're done.
+
+**Being polite:** a 0.3-second pause between requests, a hard stop on 429 ("too many requests"), and at most a year of data per sync.
+
+---
+
+## 6. Processing the data: JSON → rows
+
+Garmin replies with big nested JSON. One day's summary looks roughly like this (shortened):
+
+```json
+{
+  "calendarDate": "2026-11-26",
+  "heartRate":   { "minValue": 48, "maxValue": 171, "restingValue": 52 },
+  "movement":    { "steps": { "value": 9500, "goal": 8000 } },
+  "stress":      { "avgLevel": 30, "maxLevel": 92, ... },
+  "bodyBattery": { "minValue": 15, "maxValue": 88, ... }
+}
+```
+
+Functions like `daily_row()` pick out the fields we care about and flatten them into one row:
+
+```
+date        resting_hr  steps  stress_avg  bb_min  bb_max  ...  raw
+2026-11-26  52          9500   30          15      88      ...  {the whole JSON}
+```
+
+Two helpers make this safe:
+
+- **`_dig(d, "heartRate", "restingValue")`** means `d["heartRate"]["restingValue"]`, but returns `None` instead of crashing if any level is missing. Real data often has gaps (a night without HRV, a day you didn't wear the watch).
+- **`_value(v)`** handles fields that are sometimes a number and sometimes `{"value": 9500, "goal": 8000}`.
+
+> **The bug story:** Garmin's docs suggested `steps` was a plain number. The first real sync crashed with `type 'dict' is not supported`, because SQLite can't store a dict in a number column. I looked at the real reply's shape, saw `{"value": ..., "goal": ...}`, added `_value()`, and added that exact shape to the test so it can't break again. **Docs describe what's supposed to happen; real data is the truth.**
+
+### Why we also keep `raw`
+Every row stores the **entire original JSON** in a `raw` column. If later (say, in the coach milestone) we want a field we didn't extract, like deep-sleep percentage or training effect, it's already in the database. We can read it out of `raw` without asking Garmin again.
+
+---
+
+## 7. SQLite: the database (`app/db.py`)
+
+### What it is
+A **database** stores data in **tables**, like spreadsheets: **columns** are the fields (date, steps…) and **rows** are the records (one per day). **SQLite** is a database that lives in a **single file** (`data/coach.db`). There's no separate server to install or run; Python has it built in (`import sqlite3`). That makes it perfect for a one-person local app.
+
+You talk to it in **SQL**:
+
+```sql
+SELECT date, resting_hr FROM garmin_daily WHERE date >= '2026-11-20' ORDER BY date;
+```
+
+### Our tables
+| Table | One row per | Key column |
+|---|---|---|
+| `garmin_activities` | activity | `activity_id` |
+| `garmin_sleep` | night (dated by the morning you woke up) | `date` |
+| `garmin_hrv` | night | `date` |
+| `garmin_daily` | day | `date` |
+| `sync_state` | data type: when it was last synced | `source` |
+| `kv` | setting (currently: the Garmin token) | `key` |
+
+### Key ideas in the code
+- **`CREATE TABLE IF NOT EXISTS`**: `connect()` runs the whole schema every time it opens the DB. The first time it creates the tables; after that it does nothing. So there's no separate "set up the database" step.
+- **Primary key**: the column that uniquely identifies a row (`date` for daily data, `activity_id` for activities). The database refuses two rows with the same key.
+- **Upsert with `INSERT OR REPLACE`**: "insert this row, but if a row with the same primary key exists, replace it." That's what makes re-syncing safe. Syncing Nov 26 twice leaves **one** Nov 26 row with the newest data, never duplicates.
+- **`?` placeholders**: `conn.execute("... WHERE key = ?", (key,))`. We never paste values into SQL text ourselves; SQLite fills in the `?` safely. That prevents a whole class of bugs (and attacks) called SQL injection.
+- **`commit()`**: changes aren't saved permanently until you commit. The sync commits after each data type, so if Garmin fails halfway, what was already pulled is kept.
+- **Index** (`idx_activities_date`): like a book's index, it makes "find activities by date" fast without reading every row. Not important with 5 rows, but nice with 5,000.
+- **`sqlite3.Row`**: makes rows usable like dicts (`row["date"]`) instead of only by position (`row[0]`).
+
+**Try it** (Mac has `sqlite3` built in):
+```bash
+sqlite3 data/coach.db
+```
+Then inside it:
+```sql
+.tables
+.headers on
+.mode column
+SELECT date, resting_hr, steps, bb_max FROM garmin_daily ORDER BY date DESC LIMIT 7;
+SELECT date, ROUND(sleep_s/3600.0, 1) AS hours, sleep_score FROM garmin_sleep ORDER BY date DESC LIMIT 7;
+SELECT date, type_key, ROUND(distance_m/1000, 2) AS km FROM garmin_activities;
+SELECT * FROM sync_state;
+.quit
+```
+
+---
+
+## 8. Caching and incremental sync: how it knows what to pull
+
+This is `sync_window()` in `app/garmin.py`. For each data type, `sync_state` remembers the last date synced.
+
+| Situation | What gets pulled | Why |
+|---|---|---|
+| First ever sync | Last 30 days | Nothing stored yet |
+| You synced on Nov 27, sync again on Nov 27 | Nov 24 → Nov 27 | 3-day overlap |
+| Last sync Nov 20, today Dec 1 | Nov 17 → Dec 1 | Catch up the gap, plus overlap |
+| Last sync 2 years ago | Last 365 days | Capped, so one sync can't make hundreds of requests |
+| `sync --days 30` | Last 30 days | You forced it |
+
+**Why the 3-day overlap?** Recent days keep changing *after* they happen:
+- Last night's sleep appears only once your watch syncs to your phone.
+- Today's summary (steps, Body Battery) fills in during the day.
+- Garmin recalculates HRV status and weekly averages.
+
+Re-pulling the last few days catches those updates. Thanks to upserts, re-pulling never creates duplicates.
+
+**So does it sync every time?** No. Reading data (dashboard, coach) only reads the DB. Garmin is called only when you run `sync` (and, from milestone 4, when you press Sync or start the app). A normal daily sync is about **4 requests**.
+
+**Try it**
+```bash
+uv run python -m app.garmin sync      # see the date ranges it picks
+uv run python -m app.garmin status
+```
+Then open `app/garmin.py`, change `OVERLAP_DAYS = 3` to `7`, sync again and watch the ranges change. Change it back afterwards.
+
+---
+
+## 9. Errors
+
+`garmin.py` defines its own error types:
+
+```
+GarminError            ← anything Garmin-related; message is safe to show you
+ ├─ GarminAuthError    ← key rejected/expired → "make a new key here: …"
+ └─ GarminRateLimited  ← 429 → "try again later"
+```
+
+Because they're separate types, the code that *catches* them can react differently: the CLI prints a friendly line instead of a scary traceback, and `/api/sync` returns the right status code. Messages never include the key or token.
+
+**Try it:** put a wrong key in `.env` (keep the real one copied somewhere!), run `uv run python -m app.garmin sync`, and see the auth error. Then restore it. You may need to delete the cached token first so it actually asks Garmin: `sqlite3 data/coach.db "DELETE FROM kv"`.
+
+---
+
+## 10. Tests (`tests/test_garmin.py`)
+
+A **test** is code that runs your code and checks the result. `uv run pytest` finds every function starting with `test_` and runs it. If an `assert` is false, the test fails and tells you where.
+
+```python
+def test_later_sync_pulls_from_last_sync_minus_overlap():
+    assert garmin.sync_window(date(2026, 11, 25), TODAY) == (date(2026, 11, 22), TODAY)
+```
+
+### The fake Garmin
+Tests must never call the real API: that would be slow, need your key, count against Garmin's limits, and fail whenever your Wi-Fi does. So `FakeGarmin` pretends to be Garmin. `httpx.MockTransport` lets us plug it into the HTTP client, so every request goes to our fake instead of the internet. The fake also **records** requests, which lets tests check things like "the token was fetched only once".
+
+This works because `GarminClient` accepts the HTTP client as a parameter (`http=...`) instead of always creating its own. That pattern, passing in the things a piece of code depends on, is called **dependency injection**, and it's the main trick that makes code testable.
+
+### Fixtures
+```python
+@pytest.fixture
+def conn(tmp_path, monkeypatch): ...
+```
+A **fixture** is setup that pytest runs before each test that asks for it (by having a `conn` parameter). Ours creates a fresh database in a temporary folder, so tests never touch your real data. It also sets the request pause to 0 so tests run fast. `monkeypatch` changes a value just for one test and undoes it afterwards.
+
+### What the 14 tests prove
+- The date window logic (first sync, overlap, forced days, one-year cap)
+- Range chunking
+- Reading the JWT expiry (and the fallback for weird tokens)
+- A full sync stores the right values, including the real `steps` shape
+- Syncing twice → no duplicates
+- The token is reused, an expired one is replaced, and a 401 → new token + one retry
+- A bad key gives a clear error
+- A first sync makes only 5 requests
+
+**Try it:** break something on purpose. In `app/garmin.py`, change `OVERLAP_DAYS = 3` to `2`, run `uv run pytest`, read the failure, then change it back.
+
+---
+
+## 11. Git and GitHub
+
+- A **commit** is a saved snapshot of the project with a message saying what changed and why.
+- **Small, focused commits** (one idea each) make history readable and let you undo one thing without undoing everything.
+- **`git push`** uploads your commits to GitHub (`origin`).
+
+```bash
+git log --oneline        # history, newest first
+git show 09c55aa         # what one commit changed (the Garmin sync commit)
+```
+The commit messages explain *why*, not just *what*. Read the Garmin sync one; it's a short summary of this whole doc.
+
+---
+
+## 12. File map and reading order
+
+```
+app/
+  main.py        web server + routes              ← read 1st (short)
+  db.py          SQLite tables + helpers          ← read 2nd
+  garmin.py      Garmin client, parsing, sync     ← read 3rd, top to bottom
+tests/
+  test_garmin.py tests with a fake Garmin         ← read 4th; tests show how the code is meant to be used
+static/
+  index.html     the page + its small fetch()
+  style.css      colors (incl. dark mode) + layout
+data/coach.db    your data (gitignored)
+pyproject.toml   dependencies; uv.lock pins them
+.env             your secrets (gitignored)
+```
+
+### Small exercises to check your understanding
+1. Write a SQL query for your **average resting HR over the last 7 days**.
+2. Add a test for `_value()`: it should return `9500` for `{"value": 9500}` and `9500` for `9500`.
+3. Add a field: store the deep-sleep score from inside `sleepScores`. Don't guess the key name. Look at real data first (`SELECT raw FROM garmin_sleep LIMIT 1;`), find it, then add a column in `db.py` and a line in `sleep_row()`. (Hint: you'll also need to delete `data/coach.db` or add the column with `ALTER TABLE`, because `CREATE TABLE IF NOT EXISTS` won't change a table that already exists. Good thing to learn the hard way.)
+4. Explain to yourself, without looking: why is `/api/sync` a `POST` and not a `GET`? Why is the token in the DB and not in `.env`?
