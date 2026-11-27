@@ -1,0 +1,39 @@
+# Secrets: Garmin API key + tokens live here. Never commit.
+.env
+.env.*
+!.env.example
+
+# SQLite DB holds personal health data. Never commit.
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+data/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+build/
+dist/
+
+# Logs
+*.log
+logs/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Claude Code local settings
+.claude/settings.local.json
