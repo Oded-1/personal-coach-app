@@ -8,7 +8,17 @@ dependencies = [
     "fastapi>=0.115",          # web framework: answers browser requests
     "uvicorn[standard]>=0.30", # the server that runs FastAPI
     "python-dotenv>=1.0",      # loads secrets/settings from .env
+    "httpx>=0.29.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
 ]
 
 # No [build-system] on purpose: this is an app we run, not a package we publish,
 # so uv just installs the dependencies into .venv and runs our code from the repo.
+
+[tool.pytest.ini_options]
+pythonpath = ["."]  # so tests can `import app`
+testpaths = ["tests"]
