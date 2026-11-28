@@ -102,6 +102,14 @@ CREATE TABLE IF NOT EXISTS strong_sets (
 );
 CREATE INDEX IF NOT EXISTS idx_strong_exercise ON strong_sets(exercise);
 CREATE INDEX IF NOT EXISTS idx_strong_workout_start ON strong_sets(workout_start);
+
+-- One weigh-in per day: date is the primary key, so logging again the same day
+-- replaces that day's number (fixes typos, and keeps the trend line one point per day).
+CREATE TABLE IF NOT EXISTS bodyweight (
+    date        TEXT PRIMARY KEY,   -- YYYY-MM-DD
+    weight_kg   REAL NOT NULL,
+    logged_at   TEXT NOT NULL       -- when you entered it (UTC)
+);
 """
 
 
