@@ -1,0 +1,86 @@
+"""Tests for the web routes, using FastAPI's TestClient.
+
+TestClient sends fake HTTP requests straight into the app (no real server, no
+network), so we test exactly what the browser would get back.
+COACH_DB points the app at a temp database, so your real data is never touched.
+"""
+
+from datetime import date
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import db
+from app.main import app
+
+SAMPLE = Path(__file__).parent / "fixtures" / "strong_sample.csv"
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("COACH_DB", str(tmp_path / "test.db"))
+    return TestClient(app)
+
+
+# --- bodyweight ------------------------------------------------------------------
+
+def test_weigh_in_saves_and_returns_the_list(client):
+    r = client.post("/api/bodyweight", json={"weight_kg": 72.4})
+    assert r.status_code == 200
+    assert r.json()["saved"] == {"date": date.today().isoformat(), "weight_kg": 72.4}
+    assert len(r.json()["entries"]) == 1
+
+
+def test_typo_weight_gets_a_clear_400(client):
+    r = client.post("/api/bodyweight", json={"weight_kg": 7.2})
+    assert r.status_code == 400
+    assert "typo" in r.json()["error"]
+
+
+def test_missing_weight_is_rejected_by_fastapi(client):
+    # Never reaches our code: the WeighIn model requires weight_kg.
+    assert client.post("/api/bodyweight", json={}).status_code == 422
+
+
+def test_delete_weigh_in(client):
+    client.post("/api/bodyweight", json={"weight_kg": 72.4, "date": "2026-11-20"})
+    assert client.delete("/api/bodyweight/2026-11-20").status_code == 200
+    assert client.delete("/api/bodyweight/2026-11-20").status_code == 404
+
+
+# --- Strong upload -----------------------------------------------------------------
+
+def test_upload_imports_the_csv(client, tmp_path):
+    r = client.post("/api/strong/import", content=SAMPLE.read_bytes())
+    assert r.status_code == 200
+    body = r.json()
+    assert (body["sets"], body["workouts"], body["last_workout"]) == (8, 2, "2026-01-07")
+    assert body["imported_at"] is not None
+    # the export is kept next to the DB as the latest copy
+    assert (tmp_path / "strong_workouts.csv").read_bytes() == SAMPLE.read_bytes()
+
+
+def test_uploading_twice_makes_no_duplicates(client):
+    client.post("/api/strong/import", content=SAMPLE.read_bytes())
+    r = client.post("/api/strong/import", content=SAMPLE.read_bytes())
+    assert r.json()["sets"] == 8
+
+
+def test_wrong_file_is_rejected_and_keeps_old_data(client, tmp_path):
+    client.post("/api/strong/import", content=SAMPLE.read_bytes())
+    r = client.post("/api/strong/import", content=b"name,age\nOded,18\n")
+    assert r.status_code == 400
+    assert "Strong export" in r.json()["error"]
+    assert client.get("/api/strong").json()["sets"] == 8                      # old sets untouched
+    assert (tmp_path / "strong_workouts.csv").read_bytes() == SAMPLE.read_bytes()  # old file untouched
+
+
+def test_empty_upload_is_rejected(client):
+    assert client.post("/api/strong/import", content=b"").status_code == 400
+
+
+def test_strong_status_before_any_import(client):
+    assert client.get("/api/strong").json() == {
+        "sets": 0, "workouts": 0, "last_workout": None, "imported_at": None,
+    }
