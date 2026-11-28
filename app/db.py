@@ -87,6 +87,21 @@ CREATE TABLE IF NOT EXISTS kv (
     value       TEXT NOT NULL,
     updated_at  TEXT NOT NULL
 );
+
+
+CREATE TABLE IF NOT EXISTS strong_sets (
+    id                  INTEGER PRIMARY KEY,   
+    date                TEXT NOT NULL,
+    workout_start       TEXT NOT NULL,
+    workout_name        TEXT,
+    exercise            TEXT NOT NULL,
+    set_order           TEXT NOT NULL,
+    weight_kg           REAL NOT NULL,
+    reps                INTEGER NOT NULL,
+    rpe                 REAL
+);
+CREATE INDEX IF NOT EXISTS idx_strong_exercise ON strong_sets(exercise);
+CREATE INDEX IF NOT EXISTS idx_strong_workout_start ON strong_sets(workout_start);
 """
 
 
