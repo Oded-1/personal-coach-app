@@ -396,7 +396,7 @@ The route is `async def` because reading an uploaded body is asynchronous in Fas
 
 ### Bodyweight (`app/bodyweight.py` + routes)
 - Table `bodyweight` with **`date` as the primary key**: one weigh-in per day, and saving again the same day replaces it (an upsert, like the Garmin tables).
-- **Validation** rejects 30 kg > weight > 250 kg ("looks like a typo") and future dates. Rejected input gets a **400** with a readable message.
+- **Validation** rejects weights below 30 kg or above 250 kg ("looks like a typo") and future dates. Rejected input gets a **400** with a readable message.
 - **The 7-day average and week-over-week change** are what to watch. Daily weight swings ±1 kg from water and food. The coach will use this to tell you whether you're eating enough.
 - `WeighIn` is a **Pydantic model**: it describes the JSON the route expects (`{"weight_kg": 72.4}`). FastAPI checks it *before* your code runs, so missing or non-number input gets an automatic **422**.
 
