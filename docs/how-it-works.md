@@ -371,19 +371,84 @@ The commit messages explain *why*, not just *what*. Read the Garmin sync one; it
 
 ---
 
-## 12. File map and reading order
+## 12. Milestone 3: Strong import + bodyweight
+
+You wrote most of the Strong import yourself, so this section is the short version, as a reference.
+
+### Strong import (`app/strong.py`, yours)
+```
+strong_workouts.csv ──parse_strong_csv()──► list of dicts ──import_sets()──► strong_sets table
+     (text)               csv.DictReader + type conversion       DELETE all + INSERT all + one commit
+```
+- **Parsing** turns text into the right types: `"10.0"` → `10`, `""` → `None`, `"D"` stays text.
+- **No duplicates without a unique key.** Sets have no ID (two drop sets share date + exercise + `D`), so rows can't be matched. Strong always exports your full history, so the newest file **replaces everything**.
+- **All or nothing.** Delete + inserts are committed once, at the end. A crash halfway means nothing is committed, so the old data survives. `test_a_failed_import_keeps_the_old_data` proves it.
+- **`?` / `:name` placeholders**, never f-strings: SQLite fills in values safely (apostrophes, `None` → `NULL`, no SQL injection).
+
+### Upload button (`POST /api/strong/import` in `main.py`)
+The browser sends the raw file as the request body. The route:
+1. writes it to a **temp file** next to the DB,
+2. parses it with *your* `parse_strong_csv`. If a Strong column is missing (`KeyError`), it answers "That doesn't look like a Strong export" and **nothing else changes**,
+3. swaps the temp file in as `data/strong_workouts.csv`,
+4. runs *your* `import_sets` and records the import time in the `kv` table.
+
+The route is `async def` because reading an uploaded body is asynchronous in FastAPI. `/api/sync` is plain `def` because it waits on the network for seconds. See section 4.
+
+### Bodyweight (`app/bodyweight.py` + routes)
+- Table `bodyweight` with **`date` as the primary key**: one weigh-in per day, and saving again the same day replaces it (an upsert, like the Garmin tables).
+- **Validation** rejects 30 kg > weight > 250 kg ("looks like a typo") and future dates. Rejected input gets a **400** with a readable message.
+- **The 7-day average and week-over-week change** are what to watch. Daily weight swings ±1 kg from water and food. The coach will use this to tell you whether you're eating enough.
+- `WeighIn` is a **Pydantic model**: it describes the JSON the route expects (`{"weight_kg": 72.4}`). FastAPI checks it *before* your code runs, so missing or non-number input gets an automatic **422**.
+
+### Routes so far
+| Route | Does |
+|---|---|
+| `GET /api/bodyweight?days=30` | Recent weigh-ins + 7-day averages |
+| `POST /api/bodyweight` | Save a weigh-in |
+| `DELETE /api/bodyweight/2026-11-28` | Delete one day |
+| `GET /api/strong` | Sets, workouts, last workout, last import time |
+| `POST /api/strong/import` | Upload a Strong CSV |
+
+### The page (`static/index.html` + `static/app.js`)
+Each card loads its data with `fetch()` from those routes and redraws itself. `api()` in `app.js` is a small helper that turns error responses into readable messages. The weigh-in card comes first on purpose: it's the daily reason to open the app.
+
+### New test ideas
+- **`tests/test_routes.py`** uses FastAPI's **`TestClient`**: it sends fake HTTP requests straight into the app, with no server or network. **`monkeypatch.setenv("COACH_DB", ...)`** points the app at a temporary DB.
+- **`@pytest.mark.parametrize`** (in `test_bodyweight.py`) runs one test several times with different inputs, here for typo weights `7.2, 0, -70, 720`.
+
+**Try it**
+```bash
+sqlite3 data/coach.db "SELECT date(workout_start) AS day, COUNT(*) AS sets FROM strong_sets GROUP BY day ORDER BY day DESC LIMIT 10;"
+```
+```bash
+curl http://127.0.0.1:8000/api/bodyweight
+```
+Then open http://127.0.0.1:8000/docs and try `POST /api/bodyweight` with `{"weight_kg": 7.2}` to see the 400 error.
+
+---
+
+## 13. File map and reading order
 
 ```
 app/
-  main.py        web server + routes              ← read 1st (short)
+  main.py        web server + routes              ← read 1st
   db.py          SQLite tables + helpers          ← read 2nd
   garmin.py      Garmin client, parsing, sync     ← read 3rd, top to bottom
+  strong.py      Strong CSV import (yours)
+  lifts.py       estimate_1rm (yours)
+  bodyweight.py  weigh-ins + weekly averages
 tests/
-  test_garmin.py tests with a fake Garmin         ← read 4th; tests show how the code is meant to be used
+  test_garmin.py     tests with a fake Garmin
+  test_strong.py     sample CSV in tests/fixtures/
+  test_lifts.py      yours
+  test_bodyweight.py
+  test_routes.py     whole requests through the app
 static/
-  index.html     the page + its small fetch()
+  index.html     the page
+  app.js         loads + saves data with fetch()
   style.css      colors (incl. dark mode) + layout
-data/coach.db    your data (gitignored)
+data/            your data: coach.db, strong_workouts.csv (gitignored)
+tasks/           task files for the parts you write
 pyproject.toml   dependencies; uv.lock pins them
 .env             your secrets (gitignored)
 ```

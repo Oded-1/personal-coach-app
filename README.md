@@ -53,7 +53,7 @@ Early setup. See [CLAUDE.md](CLAUDE.md) for the full spec and build order.
 uv run python -m app.main
 ```
 
-Open http://127.0.0.1:8000. You should see "Personal Coach" with **Server check: ok**. Stop the server with `Ctrl+C`.
+Open http://127.0.0.1:8000. You'll see the **Weigh-in** card, the **Strong workouts** card, and **Server: ok** at the bottom. Stop the server with `Ctrl+C`.
 
 Quick backend check from another Terminal tab: `curl http://127.0.0.1:8000/api/health` should print `{"status":"ok"}`.
 
@@ -72,13 +72,28 @@ uv run python -m app.garmin status   # what's stored + last sync dates
 - The 24h access token is cached in the DB and renewed automatically. If your API key expires, the sync tells you to make a new one at [Garmin Connect](https://connect.garmin.com/app/settings/personalApiToken).
 - While the app is running, `curl -X POST http://127.0.0.1:8000/api/sync` does the same sync. The Sync button comes with the dashboard.
 
+## Strong workouts
+
+Lifts are logged in the [Strong](https://www.strong.app/) app and imported from its CSV export (Strong → Settings → Export Data).
+
+- **In the app:** tap **Upload Strong export** and pick the file. The latest export is also saved as `data/strong_workouts.csv`.
+- **From Terminal:**
+  ```bash
+  uv run python -m app.strong import data/strong_workouts.csv
+  ```
+- Re-importing is always safe: the newest export replaces everything (Strong exports your full history every time).
+
+## Bodyweight
+
+Type your weight in the **Weigh-in** card each morning. One entry per day: saving again the same day replaces it. The card shows your 7-day average and the change vs the week before. That trend is what matters, not single days.
+
 ## Tests
 
 ```bash
 uv run pytest
 ```
 
-Tests use a fake Garmin, so they never call the real API.
+Tests use fake data and a temporary database, so they never call Garmin or touch `data/coach.db`.
 
 ### Using it from your phone
 
