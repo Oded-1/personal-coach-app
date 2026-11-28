@@ -7,26 +7,41 @@
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <main class="card">
-    <h1>Personal Coach</h1>
-    <p>The app is running. Dashboard, lift logger and coach come in later milestones.</p>
-    <p class="status">Server check: <span id="health">checking…</span></p>
+  <main class="page">
+    <header>
+      <h1>Personal Coach</h1>
+      <p class="muted" id="today"></p>
+    </header>
+
+    <!-- Weigh-in: first on the page on purpose. It's the daily reason to open the app. -->
+    <section class="card">
+      <h2>Weigh-in</h2>
+      <form id="weigh-form" class="row">
+        <!-- inputmode="decimal" shows the number keypad (with a dot) on phones -->
+        <input id="weight" type="number" inputmode="decimal" step="0.1" min="30" max="250"
+               placeholder="kg" aria-label="Bodyweight in kg" required>
+        <button type="submit">Save</button>
+      </form>
+      <p class="msg" id="weigh-msg" role="status"></p>
+      <p class="stat" id="weigh-trend"></p>
+      <ul class="list" id="weigh-list"></ul>
+    </section>
+
+    <section class="card">
+      <h2>Strong workouts</h2>
+      <p class="stat" id="strong-status">Loading…</p>
+      <!-- A <label> wrapping a hidden file input = a nice-looking upload button -->
+      <label class="button">
+        Upload Strong export
+        <input id="strong-file" type="file" accept=".csv,text/csv" hidden>
+      </label>
+      <p class="muted small">In Strong: Settings → Export Data. Re-uploading is safe; the newest export replaces the old one.</p>
+      <p class="msg" id="strong-msg" role="status"></p>
+    </section>
+
+    <footer class="muted small">Server: <span id="health">checking…</span></footer>
   </main>
 
-  <script>
-    // Calls /api/health so you can see the browser talking to the backend.
-    fetch("/api/health")
-      .then((r) => r.json())
-      .then((data) => {
-        const el = document.getElementById("health");
-        el.textContent = data.status;
-        el.className = data.status === "ok" ? "ok" : "bad";
-      })
-      .catch(() => {
-        const el = document.getElementById("health");
-        el.textContent = "unreachable";
-        el.className = "bad";
-      });
-  </script>
+  <script src="/static/app.js"></script>
 </body>
 </html>
