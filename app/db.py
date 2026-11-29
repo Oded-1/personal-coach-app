@@ -105,6 +105,15 @@ CREATE INDEX IF NOT EXISTS idx_strong_workout_start ON strong_sets(workout_start
 
 -- One weigh-in per day: date is the primary key, so logging again the same day
 -- replaces that day's number (fixes typos, and keeps the trend line one point per day).
+-- One training plan per week, stored as a JSON document (see app/plan.py for
+-- its shape). Keyed by the week's Sunday.
+CREATE TABLE IF NOT EXISTS plans (
+    week_start  TEXT PRIMARY KEY,   -- YYYY-MM-DD, always a Sunday
+    source      TEXT NOT NULL,      -- seed / coach / manual
+    plan_json   TEXT NOT NULL,
+    saved_at    TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS bodyweight (
     date        TEXT PRIMARY KEY,   -- YYYY-MM-DD
     weight_kg   REAL NOT NULL,

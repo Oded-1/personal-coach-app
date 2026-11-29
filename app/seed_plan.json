@@ -1,0 +1,94 @@
+{
+  "notes": [
+    "Food: ~2,800 kcal and 150 g protein every day. Weigh in each morning; the 7-day average should rise 0.25–0.4 kg/week. No rise after 2 weeks → add ~250 kcal/day.",
+    "Effort: big compounds (bench, incline DB, overhead press, pull-ups, T-bar, leg press) stop 1 rep short on early sets, last set to failure. Isolations: failure every set is fine.",
+    "Progress: when every set hits the top of the rep range, add the smallest weight jump next time. No heavy singles or triples; build reps instead.",
+    "Legs B is short on purpose (~35 min). It's the session to never skip. If you need Friday off, do Legs B on Saturday instead.",
+    "5-day week? Merge Push B + Pull B into one Upper day. Never drop a leg day to make room."
+  ],
+  "days": [
+    {
+      "title": "Push A",
+      "focus": "Bench strength: heaviest bench of the week",
+      "lifts": [
+        {"exercise": "Bench Press (Barbell)", "sets": 3, "reps": "5-8", "weight_kg": 80, "effort": "last_set_failure"},
+        {"exercise": "Incline Bench Press (Dumbbell)", "sets": 3, "reps": "8-10", "weight_kg": 25, "effort": "last_set_failure"},
+        {"exercise": "Chest Fly", "sets": 2, "reps": "10-15", "weight_kg": 60},
+        {"exercise": "Lateral Raise (Cable)", "sets": 3, "reps": "12-15", "weight_kg": 5},
+        {"exercise": "Triceps Dip", "sets": 2, "reps": "8-12", "weight_kg": 10, "notes": "added weight"},
+        {"exercise": "Crunch (Machine)", "sets": 3, "reps": "10-15", "weight_kg": 50}
+      ]
+    },
+    {
+      "title": "Pull A",
+      "focus": "Pull-up strength + biceps",
+      "lifts": [
+        {"exercise": "Pull Up", "sets": 3, "reps": "5-8", "weight_kg": 10, "effort": "last_set_failure", "notes": "added weight"},
+        {"exercise": "Lat Pull Down Narrow Grip", "sets": 2, "reps": "8-12", "weight_kg": 75},
+        {"exercise": "Seated Row (Machine)", "sets": 2, "reps": "8-12", "weight_kg": 90},
+        {"exercise": "Reverse Fly (Machine)", "sets": 2, "reps": "12-15", "weight_kg": 35},
+        {"exercise": "Bicep Curl (Cable)", "sets": 3, "reps": "8-12", "weight_kg": 25},
+        {"exercise": "Hammer Curl (Dumbbell)", "sets": 2, "reps": "10-12", "weight_kg": 17.5}
+      ],
+      "runs": [
+        {"kind": "easy", "title": "Easy beach run", "duration_min": 35, "heart_rate": "under 145",
+         "details": "Conversational pace. If HR goes over 145, slow down or walk until it drops. Slower than you think is right."}
+      ]
+    },
+    {
+      "title": "Legs A",
+      "focus": "Main leg day: quads and hamstrings",
+      "lifts": [
+        {"exercise": "Leg Press", "sets": 4, "reps": "8-12", "weight_kg": 70, "effort": "last_set_failure", "notes": "first week back after 4 weeks off; keep your lower back on the pad"},
+        {"exercise": "Lying Leg Curl (Machine)", "sets": 3, "reps": "10-12", "weight_kg": 45},
+        {"exercise": "Leg Extension (Machine)", "sets": 3, "reps": "12-15", "weight_kg": 70},
+        {"exercise": "Standing Calf Raise (Dumbbell)", "sets": 3, "reps": "12-20", "weight_kg": 20},
+        {"exercise": "Leg Raise", "sets": 3, "reps": "10-15"}
+      ]
+    },
+    {
+      "title": "Push B",
+      "focus": "Shoulders + bench volume",
+      "lifts": [
+        {"exercise": "Overhead Press (Dumbbell)", "sets": 3, "reps": "6-10", "weight_kg": 22.5, "effort": "last_set_failure"},
+        {"exercise": "Bench Press (Barbell)", "sets": 3, "reps": "8-10", "weight_kg": 70, "effort": "last_set_failure"},
+        {"exercise": "Chest Fly", "sets": 2, "reps": "12-15", "weight_kg": 55},
+        {"exercise": "Lateral Raise (Dumbbell)", "sets": 3, "reps": "12-15", "weight_kg": 8},
+        {"exercise": "Triceps Extension (Cable)", "sets": 3, "reps": "10-12", "weight_kg": 27.5},
+        {"exercise": "Crunch (Machine)", "sets": 3, "reps": "10-15", "weight_kg": 50}
+      ],
+      "runs": [
+        {"kind": "quality", "title": "Tempo intervals", "duration_min": 40, "heart_rate": "175-185 on the hard parts",
+         "details": "10 min easy, then 4 × 5 min comfortably hard (you could say a few words, not chat) with 2 min easy jog between, then 5-10 min easy. Hard but controlled, never all-out."}
+      ]
+    },
+    {
+      "title": "Pull B",
+      "focus": "Back thickness + biceps volume",
+      "lifts": [
+        {"exercise": "T Bar Row", "sets": 3, "reps": "6-10", "weight_kg": 42.5, "effort": "last_set_failure"},
+        {"exercise": "Pull Up", "sets": 3, "reps": "max", "effort": "last_set_failure", "notes": "bodyweight; beat last week's total reps"},
+        {"exercise": "Seated Row (Cable)", "sets": 2, "reps": "10-12", "weight_kg": 60},
+        {"exercise": "Preacher curl (Plate Loaded)", "sets": 3, "reps": "8-12", "weight_kg": 17.5},
+        {"exercise": "Bicep Curl (Dumbbell)", "sets": 2, "reps": "10-15"},
+        {"exercise": "Hammer Curl (Cable)", "sets": 2, "reps": "10-12", "weight_kg": 22.5}
+      ]
+    },
+    {
+      "title": "Legs B",
+      "focus": "Short second leg day (~35 min). Don't skip it",
+      "lifts": [
+        {"exercise": "Seated Leg Press (Machine)", "sets": 3, "reps": "10-15", "weight_kg": 100, "effort": "last_set_failure"},
+        {"exercise": "Seated Leg Curl (Machine)", "sets": 3, "reps": "10-12", "weight_kg": 65},
+        {"exercise": "Leg Extension (Machine)", "sets": 2, "reps": "12-15", "weight_kg": 70},
+        {"exercise": "Standing Calf Raise (Dumbbell)", "sets": 3, "reps": "12-20", "weight_kg": 20}
+      ],
+      "notes": "Need Friday off? Swap with Saturday."
+    },
+    {
+      "title": "Rest",
+      "focus": "Full rest. Eat well, sleep 8+ hours",
+      "notes": "Need Friday off? Do Legs B today instead."
+    }
+  ]
+}
