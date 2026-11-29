@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
-from app import bodyweight, db, garmin, plan, progress, readiness, strong, week
+from app import bodyweight, coach, db, garmin, plan, progress, readiness, strong, week
 
 # Read settings/secrets from .env into environment variables.
 # Existing environment variables win, so .env never overrides something set on purpose.
@@ -67,6 +67,12 @@ def plan_page() -> FileResponse:
 def progress_page() -> FileResponse:
     """Lift progress, stalled lifts, bodyweight and recovery trends."""
     return FileResponse(STATIC_DIR / "progress.html")
+
+
+@app.get("/coach")
+def coach_page() -> FileResponse:
+    """Weekly review and Ask coach."""
+    return FileResponse(STATIC_DIR / "coach.html")
 
 
 @app.get("/settings")
@@ -242,6 +248,96 @@ def get_stalled():
     conn = db.connect()
     try:
         return progress.stalled_lifts(conn, date.today())
+    finally:
+        conn.close()
+
+
+# --- coach ---------------------------------------------------------------------------
+# The coach only ever runs from these POST routes, i.e. from a button click.
+
+class Question(BaseModel):
+    question: str
+
+
+def _coach_error(e: coach.CoachError, status: int = 400) -> JSONResponse:
+    return JSONResponse({"error": str(e)}, status_code=status)
+
+
+@app.get("/api/coach/status")
+def coach_status():
+    """Is the coach ready, how fresh is the data, is it Saturday, is something running."""
+    conn = db.connect()
+    try:
+        today = date.today()
+        pending = conn.execute("SELECT id, kind, plan_week FROM coach_runs WHERE plan_status = 'proposed' "
+                               "ORDER BY id DESC LIMIT 1").fetchone()
+        return {
+            **coach.coach_available(),
+            "freshness": coach.freshness(conn, today),
+            "is_saturday": today.weekday() == 5,
+            "running": coach.running_run(conn),
+            "pending_plan": dict(pending) if pending else None,
+        }
+    finally:
+        conn.close()
+
+
+@app.post("/api/coach/review")
+def coach_review():
+    try:
+        return {"id": coach.start("review")}
+    except coach.CoachError as e:
+        return _coach_error(e, 409)
+
+
+@app.post("/api/coach/ask")
+def coach_ask(q: Question):
+    question = q.question.strip()
+    if not question:
+        return JSONResponse({"error": "Type a question first."}, status_code=400)
+    try:
+        return {"id": coach.start("ask", question[:2000])}
+    except coach.CoachError as e:
+        return _coach_error(e, 409)
+
+
+@app.get("/api/coach/runs")
+def coach_runs(limit: int = 30):
+    conn = db.connect()
+    try:
+        coach.running_run(conn)        # tidies up runs cut off by a restart
+        return coach.list_runs(conn, date.today(), limit=max(1, min(limit, 100)))
+    finally:
+        conn.close()
+
+
+@app.get("/api/coach/runs/{run_id}")
+def coach_run(run_id: int):
+    conn = db.connect()
+    try:
+        run = coach.get_run(conn, run_id, date.today())
+        return run if run else JSONResponse({"error": "No such coach answer."}, status_code=404)
+    finally:
+        conn.close()
+
+
+@app.post("/api/coach/runs/{run_id}/apply")
+def coach_apply(run_id: int):
+    conn = db.connect()
+    try:
+        return coach.apply_plan(conn, run_id, date.today())
+    except coach.CoachError as e:
+        return _coach_error(e)
+    finally:
+        conn.close()
+
+
+@app.post("/api/coach/runs/{run_id}/dismiss")
+def coach_dismiss(run_id: int):
+    conn = db.connect()
+    try:
+        coach.dismiss_plan(conn, run_id)
+        return {"ok": True}
     finally:
         conn.close()
 

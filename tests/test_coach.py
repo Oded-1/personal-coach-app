@@ -1,0 +1,241 @@
+"""Tests for the coach (app/coach.py).
+
+The real `claude` never runs here: it would be slow, cost Pro usage and give
+different answers each time. Instead:
+  - a fake "runner" returns a canned answer, to test everything around the call;
+  - a fake `claude` program (a tiny shell script) prints canned CLI output, to test
+    how run_claude() reads success, errors and missing answers.
+"""
+
+import json
+import stat
+import time
+from datetime import date
+
+import pytest
+
+from app import coach, db, plan
+
+SATURDAY = date(2026, 12, 5)
+WEDNESDAY = date(2026, 12, 2)
+
+
+@pytest.fixture(autouse=True)
+def temp_db(tmp_path, monkeypatch):
+    monkeypatch.setenv("COACH_DB", str(tmp_path / "test.db"))
+    monkeypatch.setattr(coach, "_maybe_sync", lambda: None)   # never call real Garmin
+    db.connect().close()
+
+
+def plan_body(**day0_changes) -> dict:
+    """A valid 7-day plan in the coach's answer shape (the seed plan)."""
+    data = plan.load_seed(SATURDAY).model_dump(mode="json")
+    body = {"notes": data["notes"], "days": data["days"]}
+    body["days"][0].update(day0_changes)
+    return body
+
+
+def review_answer(next_week_plan=None) -> dict:
+    return {
+        "headline": "You skipped legs again.", "verdict": "mixed", "did_vs_plan": "4 of 6 sessions.",
+        "working": {"answer": "partly", "why": "Bench up, legs missing."},
+        "slacking": ["Missed Legs B"], "recovery": "Fine.", "food": "Eat 300 kcal more.",
+        "data_issues": [], "plan_changes": [{"change": "Leg press 75 kg", "why": "Hit 12 reps"}],
+        "next_week_plan": next_week_plan, "focus": ["Do both leg days"],
+    }
+
+
+def run_and_wait(kind, answer, today, question=None) -> dict:
+    """Start a coach run with a fake runner and wait for its background thread."""
+    run_id = coach.start(kind, question, today=today, runner=lambda *a: answer)
+    for _ in range(100):
+        conn = db.connect()
+        row = coach.get_run(conn, run_id, today)
+        conn.close()
+        if row["status"] != "running":
+            return row
+        time.sleep(0.02)
+    raise AssertionError("coach run never finished")
+
+
+# --- answer shapes ------------------------------------------------------------------------------
+
+def test_schemas_are_self_contained():
+    for model in (coach.ReviewOut, coach.AskOut):
+        assert "$ref" not in json.dumps(coach.json_schema(model))
+
+
+# --- snapshot ------------------------------------------------------------------------------------
+
+def test_snapshot_builds_on_an_empty_database():
+    conn = db.connect()
+    s = coach.build_snapshot(conn, SATURDAY, "review")
+    for key in ("data_freshness", "today", "this_week", "training_log_last_28_days", "lift_progress",
+                "stalled_lifts", "bodyweight", "recovery_last_14_days", "coach_history", "next_week_current_plan"):
+        assert key in s
+    assert s["review"]["is_saturday_review"] is True
+
+
+def test_snapshot_mid_week_has_no_next_week_plan():
+    conn = db.connect()
+    assert "next_week_current_plan" not in coach.build_snapshot(conn, WEDNESDAY, "review")
+
+
+def test_question_goes_into_the_snapshot():
+    conn = db.connect()
+    assert coach.build_snapshot(conn, WEDNESDAY, "ask", "Back's tight")["question"] == "Back's tight"
+
+
+def test_freshness_warns_about_everything_missing():
+    conn = db.connect()
+    warnings = " ".join(coach.freshness(conn, WEDNESDAY)["warnings"])
+    assert "Garmin" in warnings and "Strong" in warnings and "weigh-in" in warnings
+
+
+# --- reviews ----------------------------------------------------------------------------------------
+
+def test_saturday_review_proposes_next_weeks_plan():
+    row = run_and_wait("review", review_answer(plan_body()), SATURDAY)
+    assert row["status"] == "done"
+    assert row["plan_status"] == "proposed"
+    assert row["plan_week"] == "2026-12-06"            # the Sunday after Saturday Dec 5
+    assert row["response"]["headline"] == "You skipped legs again."
+
+
+def test_mid_week_review_never_writes_a_plan():
+    row = run_and_wait("review", review_answer(plan_body()), WEDNESDAY)
+    assert row["status"] == "done"
+    assert row["plan_status"] is None
+
+
+def test_plan_with_a_deadlift_is_rejected():
+    bad = plan_body(lifts=[{"exercise": "Romanian Deadlift", "sets": 3, "reps": "8-10"}])
+    row = run_and_wait("review", review_answer(bad), SATURDAY)
+    assert row["status"] == "error"
+    assert "deadlift" in row["error"].lower()
+
+
+def test_answer_in_the_wrong_shape_is_an_error():
+    row = run_and_wait("review", {"headline": "hi"}, SATURDAY)
+    assert row["status"] == "error"
+    assert "validation" in row["error"]
+
+
+def test_soft_rule_breaks_become_warnings():
+    body = plan_body()
+    body["days"][6]["runs"] = [{"kind": "easy", "title": "Jog", "duration_min": 30, "heart_rate": "under 145"}]
+    row = run_and_wait("review", review_answer(body), SATURDAY)
+    assert any("Saturday" in w for w in row["response"]["warnings"])
+
+
+def test_only_one_coach_call_at_a_time():
+    started = coach._lock.acquire()
+    try:
+        with pytest.raises(coach.CoachError, match="already"):
+            coach.start("review", today=SATURDAY, runner=lambda *a: review_answer())
+    finally:
+        if started:
+            coach._lock.release()
+
+
+# --- ask + apply ------------------------------------------------------------------------------------
+
+def ask_answer(updated=None):
+    return {"answer": "Swap today for Pull B.", "plan_changes": [], "updated_week_plan": updated}
+
+
+def test_ask_without_changes_has_no_plan():
+    row = run_and_wait("ask", ask_answer(), WEDNESDAY, "Back's tight, swap today?")
+    assert (row["status"], row["plan_status"], row["question"]) == ("done", None, "Back's tight, swap today?")
+
+
+def test_applying_an_ask_plan_keeps_past_days():
+    body = plan_body()
+    for d in body["days"]:
+        d["title"] = "Changed"
+    row = run_and_wait("ask", ask_answer(body), WEDNESDAY, "Change my week")
+    conn = db.connect()
+    coach.apply_plan(conn, row["id"], WEDNESDAY)
+    titles = [d.title for d in plan.get_week(conn, WEDNESDAY).days]
+    # Sun, Mon, Tue are already past on Wednesday: unchanged. Wed onwards: the coach's plan.
+    assert titles[:3] == ["Legs A", "Push A", "Pull A"]
+    assert titles[3:] == ["Changed"] * 4
+    assert plan.get_week(conn, WEDNESDAY).source == "coach"
+
+
+def test_a_plan_can_only_be_applied_once():
+    row = run_and_wait("review", review_answer(plan_body()), SATURDAY)
+    conn = db.connect()
+    coach.apply_plan(conn, row["id"], SATURDAY)
+    with pytest.raises(coach.CoachError, match="already"):
+        coach.apply_plan(conn, row["id"], SATURDAY)
+
+
+def test_applied_saturday_plan_becomes_next_week():
+    row = run_and_wait("review", review_answer(plan_body()), SATURDAY)
+    conn = db.connect()
+    coach.apply_plan(conn, row["id"], SATURDAY)
+    assert plan.get_week(conn, date(2026, 12, 6)).source == "coach"
+    assert plan.get_week(conn, SATURDAY).source != "coach"     # this week untouched
+
+
+def test_dismiss():
+    row = run_and_wait("review", review_answer(plan_body()), SATURDAY)
+    conn = db.connect()
+    coach.dismiss_plan(conn, row["id"])
+    assert coach.get_run(conn, row["id"], SATURDAY)["plan_status"] == "dismissed"
+
+
+def test_coach_history_feeds_the_next_call():
+    run_and_wait("ask", ask_answer(), WEDNESDAY, "Eat more?")
+    conn = db.connect()
+    history = coach.build_snapshot(conn, WEDNESDAY, "ask", "x")["coach_history"]
+    assert history["previous_questions"][0]["question"] == "Eat more?"
+
+
+# --- reading the real CLI's output (with a fake `claude`) --------------------------------------------
+
+@pytest.fixture
+def fake_claude(tmp_path, monkeypatch):
+    script = tmp_path / "claude"
+    script.write_text('#!/bin/sh\ncat > /dev/null\nprintf \'%s\' "$FAKE_OUT"\nexit "${FAKE_CODE:-0}"\n')
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setattr(coach, "claude_path", lambda: str(script))
+
+    def set_output(payload, code=0):
+        monkeypatch.setenv("FAKE_OUT", payload if isinstance(payload, str) else json.dumps(payload))
+        monkeypatch.setenv("FAKE_CODE", str(code))
+    return set_output
+
+
+def call():
+    return coach.run_claude("task", {"a": 1}, {"type": "object"}, timeout=20)
+
+
+def test_cli_success_returns_structured_output(fake_claude):
+    fake_claude({"type": "result", "is_error": False, "result": "", "structured_output": {"answer": "ok"}})
+    assert call() == {"answer": "ok"}
+
+
+def test_cli_usage_limit_gets_a_clear_message(fake_claude):
+    fake_claude({"type": "result", "is_error": True, "result": "Claude usage limit reached. Resets at 5pm."}, code=1)
+    with pytest.raises(coach.CoachError, match="usage limit"):
+        call()
+
+
+def test_cli_not_logged_in_gets_a_clear_message(fake_claude):
+    fake_claude({"type": "result", "is_error": True, "result": "Not logged in · Please run /login"}, code=1)
+    with pytest.raises(coach.CoachError, match="logged in"):
+        call()
+
+
+def test_cli_answer_without_structured_output(fake_claude):
+    fake_claude({"type": "result", "is_error": False, "result": "I can't do that."})
+    with pytest.raises(coach.CoachError, match="required format"):
+        call()
+
+
+def test_cli_not_installed(monkeypatch):
+    monkeypatch.setattr(coach, "claude_path", lambda: None)
+    with pytest.raises(coach.CoachError, match="isn't installed"):
+        call()

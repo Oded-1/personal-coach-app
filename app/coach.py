@@ -1,0 +1,506 @@
+"""The AI coach: builds a data snapshot, asks Claude (via the `claude -p` CLI on the
+Pro plan, no API credits), validates the answer, and stores it.
+
+Flow for every call (weekly review or a question):
+  1. Sync Garmin first if the last sync is over 30 minutes old.
+  2. Build a snapshot: plan, planned vs done, training log, lift progress, bodyweight,
+     recovery, readiness, runs, data freshness, and the coach's own previous answers.
+  3. Run `claude -p` with the coaching rules as the system prompt and the task + snapshot
+     as input. `--json-schema` makes Claude answer in a fixed shape (structured_output).
+  4. Validate the answer with Pydantic. Plans go through the same WeekPlan model as the
+     seed plan, plus a hard "no deadlifts" check. A proposed plan is stored, never applied
+     until you press Apply.
+
+Calls run in a background thread (a review takes 1-2 minutes); the page polls for the result.
+Only one coach call runs at a time.
+"""
+
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import threading
+import time
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, Field, ValidationError
+
+from app import bodyweight, db, garmin, plan, progress, readiness, week
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+PROMPTS_DIR = ROOT_DIR / "prompts"
+SYNC_IF_OLDER_THAN = timedelta(minutes=30)
+REVIEW_TIMEOUT_S = int(os.getenv("COACH_REVIEW_TIMEOUT", "420"))
+ASK_TIMEOUT_S = int(os.getenv("COACH_ASK_TIMEOUT", "240"))
+INSTALL_HINT = "Install it: curl -fsSL https://claude.ai/install.sh | bash, then run `claude` once to log in."
+
+
+class CoachError(Exception):
+    """Something went wrong calling the coach. The message is safe to show."""
+
+
+# --- the answer shapes (what Claude must return) ------------------------------------------
+
+class PlanBody(BaseModel):
+    """A week's plan as the coach writes it. The app adds week_start and source."""
+    notes: list[str] = []
+    days: list[plan.Day] = Field(min_length=7, max_length=7)
+
+
+class Change(BaseModel):
+    change: str
+    why: str
+
+
+class Working(BaseModel):
+    answer: Literal["yes", "partly", "no"]
+    why: str
+
+
+class ReviewOut(BaseModel):
+    headline: str
+    verdict: Literal["on_track", "mixed", "off_track"]
+    did_vs_plan: str
+    working: Working
+    slacking: list[str]
+    recovery: str
+    food: str
+    data_issues: list[str]
+    plan_changes: list[Change]
+    next_week_plan: PlanBody | None
+    focus: list[str] = Field(max_length=3)
+
+
+class AskOut(BaseModel):
+    answer: str
+    plan_changes: list[Change]
+    updated_week_plan: PlanBody | None
+
+
+def json_schema(model: type[BaseModel]) -> dict:
+    """The model's JSON Schema with every $ref inlined (one self-contained object)."""
+    schema = model.model_json_schema()
+    defs = schema.pop("$defs", {})
+
+    def inline(node):
+        if isinstance(node, dict):
+            if "$ref" in node:
+                return inline(defs[node["$ref"].split("/")[-1]])
+            return {k: inline(v) for k, v in node.items()}
+        if isinstance(node, list):
+            return [inline(x) for x in node]
+        return node
+
+    return inline(schema)
+
+
+# --- data freshness ---------------------------------------------------------------------------
+
+def freshness(conn: sqlite3.Connection, today: date) -> dict:
+    """How up to date each data source is, plus plain-English warnings."""
+    last_sync = conn.execute("SELECT MAX(last_run_at) FROM sync_state").fetchone()[0]
+    hours = None
+    if last_sync:
+        hours = round((datetime.now(timezone.utc) - datetime.fromisoformat(last_sync)).total_seconds() / 3600, 1)
+    latest_night = readiness.latest_night(conn)
+    strong_last = conn.execute("SELECT MAX(date) FROM strong_sets").fetchone()[0]
+    strong_import = db.kv_get(conn, "strong_imported_at")
+    import_days = None
+    if strong_import:
+        import_days = (datetime.now(timezone.utc) - datetime.fromisoformat(strong_import)).days
+    since7 = (today - timedelta(days=6)).isoformat()
+    weighins = conn.execute("SELECT COUNT(*) FROM bodyweight WHERE date >= ?", (since7,)).fetchone()[0]
+    last_weighin = conn.execute("SELECT MAX(date) FROM bodyweight").fetchone()[0]
+
+    warnings = []
+    if hours is None or hours > 24:
+        warnings.append("Garmin hasn't synced in over a day. Tap Sync.")
+    if latest_night != today.isoformat():
+        warnings.append("Last night's sleep isn't in Garmin yet. Open Garmin Connect on your phone so the watch uploads, then Sync.")
+    if strong_last is None:
+        warnings.append("No Strong workouts imported yet. Upload your export in Settings.")
+    elif (today - date.fromisoformat(strong_last)).days >= 3:
+        warnings.append(f"Your newest Strong workout is from {strong_last}. If you trained since, upload your Strong export.")
+    if weighins < 4:
+        warnings.append(f"Only {weighins} weigh-in{'s' if weighins != 1 else ''} in the last 7 days. Weigh in every morning.")
+    return {
+        "garmin_last_sync": last_sync,
+        "hours_since_garmin_sync": hours,
+        "latest_night_in_garmin": latest_night,
+        "last_night_synced": latest_night == today.isoformat(),
+        "strong_last_workout": strong_last,
+        "strong_last_import": strong_import,
+        "days_since_strong_import": import_days,
+        "weighins_last_7_days": weighins,
+        "last_weighin": last_weighin,
+        "warnings": warnings,
+    }
+
+
+# --- the snapshot (everything the coach sees) ----------------------------------------------------
+
+def _training_log(conn, since: date) -> list[dict]:
+    """Every workout since `since`, compact: one line of sets per exercise."""
+    workouts: dict[str, dict] = {}
+    for r in conn.execute(
+        "SELECT workout_start, date, workout_name, exercise, set_order, weight_kg, reps FROM strong_sets "
+        "WHERE date >= ? ORDER BY workout_start, id", (since.isoformat(),)
+    ):
+        w = workouts.setdefault(r["workout_start"], {
+            "date": r["date"],
+            "weekday": plan.WEEKDAYS[(date.fromisoformat(r["date"]).weekday() + 1) % 7],
+            "exercises": {},
+        })
+        tag = "" if r["set_order"].isdigit() else f"{r['set_order']}:"   # W/D/F marked
+        w["exercises"].setdefault(r["exercise"], []).append(f"{tag}{r['weight_kg']:g}x{r['reps']}")
+    return [{**w, "exercises": {k: ", ".join(v) for k, v in w["exercises"].items()}} for w in workouts.values()]
+
+
+def _lift_progress(conn, today: date) -> list[dict]:
+    """Recent best-set history for every lift trained in the last 6 weeks."""
+    recent = (today - timedelta(days=42)).isoformat()
+    since = today - timedelta(days=120)
+    out = []
+    for ex in progress.exercises(conn):
+        if ex["last"] < recent:
+            continue
+        sessions = progress.best_sets(conn, ex["exercise"], since)
+        if not sessions:
+            continue
+        best = max(sessions, key=lambda s: s["e1rm"])
+        out.append({
+            "exercise": ex["exercise"],
+            "best_e1rm_120d": best["e1rm"], "best_set": f"{best['weight_kg']:g}x{best['reps']}", "best_date": best["date"],
+            "last_sessions": [f"{s['date']}: {s['weight_kg']:g}x{s['reps']} (e1RM {s['e1rm']})" for s in sessions[-6:]],
+        })
+    return out
+
+
+def _recovery(conn, today: date, days: int = 14) -> list[dict]:
+    since = (today - timedelta(days=days - 1)).isoformat()
+    rows: dict[str, dict] = {}
+    for r in conn.execute("SELECT date, sleep_s, sleep_score FROM garmin_sleep WHERE date >= ?", (since,)):
+        rows.setdefault(r["date"], {})["sleep_h"] = round((r["sleep_s"] or 0) / 3600, 1)
+        rows[r["date"]]["sleep_score"] = r["sleep_score"]
+    for r in conn.execute("SELECT date, last_night_avg, status FROM garmin_hrv WHERE date >= ?", (since,)):
+        rows.setdefault(r["date"], {}).update(hrv=r["last_night_avg"], hrv_status=r["status"])
+    for r in conn.execute("SELECT date, resting_hr, bb_max, stress_avg, steps FROM garmin_daily WHERE date >= ?", (since,)):
+        rows.setdefault(r["date"], {}).update(resting_hr=r["resting_hr"], body_battery_morning=r["bb_max"],
+                                             stress_avg=r["stress_avg"], steps=r["steps"])
+    return [{"date": d, **v} for d, v in sorted(rows.items())]
+
+
+def _runs(conn, since: date) -> list[dict]:
+    marks = ",".join("?" for _ in week.RUN_TYPES)
+    return [{
+        "date": r["date"], "type": r["type_key"], "km": round((r["distance_m"] or 0) / 1000, 2),
+        "minutes": round((r["duration_s"] or 0) / 60), "pace_min_per_km": week.pace(r["avg_speed_mps"]),
+        "avg_hr": r["avg_hr"], "max_hr": r["max_hr"],
+    } for r in conn.execute(
+        f"SELECT date, type_key, distance_m, duration_s, avg_speed_mps, avg_hr, max_hr FROM garmin_activities "
+        f"WHERE date >= ? AND type_key IN ({marks}) ORDER BY start_local", (since.isoformat(), *week.RUN_TYPES))]
+
+
+def _coach_history(conn) -> dict:
+    reviews, asks = [], []
+    for r in conn.execute("SELECT kind, created_at, question, response_json FROM coach_runs "
+                          "WHERE status = 'done' ORDER BY id DESC LIMIT 12"):
+        resp = json.loads(r["response_json"])
+        when = r["created_at"][:10]
+        if r["kind"] == "review" and len(reviews) < 3:
+            reviews.append({"date": when, "headline": resp.get("headline"), "focus": resp.get("focus"),
+                            "slacking": resp.get("slacking"), "plan_changes": resp.get("plan_changes")})
+        elif r["kind"] == "ask" and len(asks) < 5:
+            asks.append({"date": when, "question": r["question"], "answer": (resp.get("answer") or "")[:600]})
+    return {"previous_reviews": reviews, "previous_questions": asks}
+
+
+def build_snapshot(conn: sqlite3.Connection, today: date, kind: str, question: str | None = None) -> dict:
+    """Everything the coach needs to know, as one JSON-able dict."""
+    is_saturday = today.weekday() == 5
+    this_plan = plan.get_week(conn, today)
+    today_plan = plan.today_view(conn, today)
+    rest_day = not today_plan["day"]["lifts"] and not today_plan["day"]["runs"]
+    snap = {
+        "review": {"today": today.isoformat(), "weekday": today_plan["weekday"], "is_saturday_review": is_saturday,
+                   "kind": kind},
+        "data_freshness": freshness(conn, today),
+        "today": {"planned": today_plan["day"],
+                  "readiness": readiness.today_readiness(conn, today, rest_day=rest_day)},
+        "this_week": {"plan": plan.week_view(this_plan, today), "planned_vs_done": week.week_summary(conn, today, today)},
+        "last_week_planned_vs_done": week.week_summary(conn, today - timedelta(days=7), today),
+        "readiness_last_7_days": [
+            {"date": (today - timedelta(days=i)).isoformat(),
+             "call": readiness.readiness(readiness.last_night(conn, today - timedelta(days=i)))["call"]}
+            for i in range(1, 8)],
+        "training_log_last_28_days": _training_log(conn, today - timedelta(days=27)),
+        "lift_progress": _lift_progress(conn, today),
+        "stalled_lifts": progress.stalled_lifts(conn, today),
+        "bodyweight": {**bodyweight.recent(conn, days=28, today=today), "target_gain_per_week_kg": "0.25-0.4"},
+        "recovery_last_14_days": _recovery(conn, today),
+        "runs_last_28_days": _runs(conn, today - timedelta(days=27)),
+        "coach_history": _coach_history(conn),
+    }
+    if is_saturday and kind == "review":
+        snap["next_week_current_plan"] = plan.week_view(plan.get_week(conn, today + timedelta(days=1)), today)
+    if question:
+        snap["question"] = question
+    return snap
+
+
+# --- calling Claude --------------------------------------------------------------------------------
+
+def claude_path() -> str | None:
+    """Where the `claude` command is. The native installer puts it in ~/.local/bin,
+    which may not be on the server's PATH, so check there too."""
+    found = shutil.which("claude")
+    if found:
+        return found
+    fallback = Path.home() / ".local" / "bin" / "claude"
+    return str(fallback) if fallback.exists() else None
+
+
+_auth_cache: dict = {"at": 0.0, "value": None}
+
+
+def coach_available() -> dict:
+    """Is the coach ready? Installed + logged in (cached for 10 minutes)."""
+    exe = claude_path()
+    if not exe:
+        return {"ready": False, "problem": "Claude Code isn't installed on this Mac. " + INSTALL_HINT}
+    if time.time() - _auth_cache["at"] < 600 and _auth_cache["value"] is not None:
+        return _auth_cache["value"]
+    try:
+        r = subprocess.run([exe, "auth", "status"], capture_output=True, text=True, timeout=20)
+        ok = r.returncode == 0
+        value = {"ready": ok, "problem": None if ok else "Claude Code isn't logged in. Run `claude` in Terminal once and log in with your Pro account."}
+    except (OSError, subprocess.TimeoutExpired):
+        value = {"ready": True, "problem": None}   # can't check; let the real call report problems
+    _auth_cache.update(at=time.time(), value=value)
+    return value
+
+
+def _explain_failure(text: str) -> str:
+    t = text.lower()
+    if "limit" in t and ("usage" in t or "rate" in t or "reached" in t or "reset" in t):
+        return "You've hit your Claude Pro usage limit. Try again after it resets."
+    if "log in" in t or "login" in t or "not logged" in t or "authenticat" in t or "/login" in t:
+        return "Claude Code isn't logged in. Run `claude` in Terminal once and log in with your Pro account."
+    snippet = text.strip().splitlines()[-1][:220] if text.strip() else "no details"
+    return f"The coach call failed: {snippet}"
+
+
+def run_claude(task: str, snapshot: dict, schema: dict, timeout: int) -> dict:
+    """Run `claude -p` and return its structured answer (a dict matching `schema`)."""
+    exe = claude_path()
+    if not exe:
+        raise CoachError("Claude Code isn't installed on this Mac. " + INSTALL_HINT)
+    workdir = db.db_path().parent / "coach_workdir"   # empty folder: no project CLAUDE.md gets loaded
+    workdir.mkdir(parents=True, exist_ok=True)
+    prompt = f"{task}\n\n## Data snapshot\n\n```json\n{json.dumps(snapshot, indent=1, default=str)}\n```\n"
+    cmd = [
+        exe, "-p", "Do the task described in the input, using the data snapshot. Answer only in the required format.",
+        "--output-format", "json",
+        "--json-schema", json.dumps(schema),
+        "--system-prompt-file", str(PROMPTS_DIR / "coaching_rules.md"),
+        "--no-session-persistence",
+        "--max-turns", "8",
+    ]
+    if os.getenv("COACH_MODEL"):
+        cmd += ["--model", os.environ["COACH_MODEL"]]
+    # The coach only needs the data we send. Take away tools that act or browse.
+    cmd += ["--disallowedTools", "Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch"]
+    try:
+        r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout, cwd=workdir)
+    except subprocess.TimeoutExpired:
+        raise CoachError(f"The coach took longer than {timeout // 60} minutes and was stopped. Try again.")
+    except OSError as e:
+        raise CoachError(f"Couldn't start Claude Code ({e.__class__.__name__}). " + INSTALL_HINT)
+
+    try:
+        out = json.loads(r.stdout)
+    except json.JSONDecodeError:
+        raise CoachError(_explain_failure(r.stderr or r.stdout))
+    if r.returncode != 0 or out.get("is_error"):
+        raise CoachError(_explain_failure(str(out.get("result") or r.stderr)))
+    structured = out.get("structured_output")
+    if not isinstance(structured, dict):
+        raise CoachError("The coach answered, but not in the required format. Try again.")
+    return structured
+
+
+# --- checking a proposed plan ------------------------------------------------------------------------
+
+def check_plan(body: PlanBody, week_start: date) -> tuple[plan.WeekPlan, list[str]]:
+    """Turn the coach's plan into a WeekPlan. Hard rules raise; soft rules become warnings."""
+    wp = plan.WeekPlan(week_start=week_start, source="coach", notes=body.notes, days=body.days)
+    for d in wp.days:
+        for lift in d.lifts:
+            if "deadlift" in lift.exercise.lower():
+                raise CoachError(f"The coach put a deadlift in the plan ({lift.exercise}). Rejected: no deadlifts, ever.")
+    warnings = []
+    is_legs = [d.title.lower().startswith("legs") for d in wp.days]
+    for i, d in enumerate(wp.days):
+        if d.runs and (is_legs[i] or is_legs[(i - 1) % 7] or is_legs[(i + 1) % 7]):
+            warnings.append(f"{plan.WEEKDAYS[i]} has a run on or next to a leg day.")
+    if sum(is_legs) < 2:
+        warnings.append("Fewer than two leg days this week.")
+    if wp.days[6].lifts or wp.days[6].runs:
+        warnings.append("Saturday isn't a rest day.")
+    return wp, warnings
+
+
+# --- running a coach call ----------------------------------------------------------------------------
+
+_lock = threading.Lock()
+
+
+def running_run(conn: sqlite3.Connection) -> int | None:
+    """The run that's in progress right now, if any. A run still marked 'running' while
+    nothing holds the lock was cut off (e.g. the server restarted): mark it as an error."""
+    row = conn.execute("SELECT id FROM coach_runs WHERE status = 'running' ORDER BY id DESC LIMIT 1").fetchone()
+    if row and not _lock.locked():
+        conn.execute("UPDATE coach_runs SET status = 'error', error = 'Interrupted (the app was restarted). Run it again.' "
+                     "WHERE status = 'running'")
+        conn.commit()
+        return None
+    return row["id"] if row else None
+
+
+def start(kind: Literal["review", "ask"], question: str | None = None, today: date | None = None,
+          runner=None) -> int:
+    """Create the run and start it in a background thread. Returns the run id."""
+    if not _lock.acquire(blocking=False):
+        raise CoachError("The coach is already working on something. Wait for it to finish.")
+    conn = db.connect()
+    try:
+        cur = conn.execute("INSERT INTO coach_runs (kind, created_at, status, question) VALUES (?, ?, 'running', ?)",
+                           (kind, db.now_iso(), question))
+        conn.commit()
+        run_id = cur.lastrowid
+    except Exception:
+        _lock.release()
+        raise
+    finally:
+        conn.close()
+    threading.Thread(target=_execute, args=(run_id, kind, question, today or date.today(), runner or run_claude),
+                     daemon=True).start()
+    return run_id
+
+
+def _maybe_sync() -> str | None:
+    """Sync Garmin first if it's been a while, so the coach sees fresh data."""
+    conn = db.connect()
+    try:
+        last = conn.execute("SELECT MAX(last_run_at) FROM sync_state").fetchone()[0]
+    finally:
+        conn.close()
+    if last and datetime.now(timezone.utc) - datetime.fromisoformat(last) < SYNC_IF_OLDER_THAN:
+        return None
+    if not os.getenv("GARMIN_API_KEY"):
+        return "No Garmin key set, so Garmin wasn't synced."
+    try:
+        garmin.run_sync()
+        return None
+    except Exception as e:   # never block the coach on a failed sync; tell it instead
+        return f"Garmin sync before this call failed: {e}"
+
+
+def _execute(run_id: int, kind: str, question: str | None, today: date, runner) -> None:
+    try:
+        sync_problem = _maybe_sync()
+        conn = db.connect()
+        try:
+            snapshot = build_snapshot(conn, today, kind, question)
+            if sync_problem:
+                snapshot["data_freshness"]["warnings"].insert(0, sync_problem)
+            task = (PROMPTS_DIR / ("weekly_review.md" if kind == "review" else "ask_coach.md")).read_text(encoding="utf-8")
+            model = ReviewOut if kind == "review" else AskOut
+            timeout = REVIEW_TIMEOUT_S if kind == "review" else ASK_TIMEOUT_S
+            raw = runner(task, snapshot, json_schema(model), timeout)
+            try:
+                answer = model.model_validate(raw)
+            except ValidationError as e:
+                raise CoachError(f"The coach's answer didn't pass validation ({e.error_count()} problems). Try again.")
+
+            plan_json = plan_week = plan_status = None
+            extras: dict = {"warnings": []}
+            this_sunday = plan.week_start(today)
+            if kind == "review" and answer.next_week_plan and today.weekday() == 5:
+                wp, extras["warnings"] = check_plan(answer.next_week_plan, this_sunday + timedelta(days=7))
+                plan_json, plan_week, plan_status = wp.model_dump_json(), wp.week_start.isoformat(), "proposed"
+            elif kind == "ask" and answer.updated_week_plan:
+                wp, extras["warnings"] = check_plan(answer.updated_week_plan, this_sunday)
+                plan_json, plan_week, plan_status = wp.model_dump_json(), wp.week_start.isoformat(), "proposed"
+
+            response = {**answer.model_dump(mode="json"), **extras,
+                        "data_warnings": snapshot["data_freshness"]["warnings"]}
+            conn.execute(
+                "UPDATE coach_runs SET status = 'done', finished_at = ?, response_json = ?, plan_json = ?, "
+                "plan_week = ?, plan_status = ? WHERE id = ?",
+                (db.now_iso(), json.dumps(response), plan_json, plan_week, plan_status, run_id))
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception as e:
+        message = str(e) if isinstance(e, CoachError) else f"Unexpected error: {e.__class__.__name__}: {e}"
+        conn = db.connect()
+        try:
+            conn.execute("UPDATE coach_runs SET status = 'error', finished_at = ?, error = ? WHERE id = ?",
+                         (db.now_iso(), message, run_id))
+            conn.commit()
+        finally:
+            conn.close()
+    finally:
+        _lock.release()
+
+
+# --- reading and applying results -------------------------------------------------------------------
+
+def run_view(row: sqlite3.Row, today: date) -> dict:
+    out = {k: row[k] for k in ("id", "kind", "created_at", "finished_at", "status", "question", "error",
+                               "plan_week", "plan_status")}
+    out["response"] = json.loads(row["response_json"]) if row["response_json"] else None
+    out["plan"] = plan.week_view(plan.WeekPlan.model_validate_json(row["plan_json"]), today) if row["plan_json"] else None
+    return out
+
+
+def get_run(conn: sqlite3.Connection, run_id: int, today: date) -> dict | None:
+    row = conn.execute("SELECT * FROM coach_runs WHERE id = ?", (run_id,)).fetchone()
+    return run_view(row, today) if row else None
+
+
+def list_runs(conn: sqlite3.Connection, today: date, limit: int = 30) -> list[dict]:
+    rows = conn.execute("SELECT * FROM coach_runs ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    return [run_view(r, today) for r in rows]
+
+
+def apply_plan(conn: sqlite3.Connection, run_id: int, today: date) -> dict:
+    """Save a proposed plan as the real plan for its week. Days already past keep
+    whatever was planned before (the coach can't rewrite history)."""
+    row = conn.execute("SELECT * FROM coach_runs WHERE id = ?", (run_id,)).fetchone()
+    if not row or not row["plan_json"]:
+        raise CoachError("There's no proposed plan on this coach answer.")
+    if row["plan_status"] != "proposed":
+        raise CoachError(f"This plan was already {row['plan_status']}.")
+    new = plan.WeekPlan.model_validate_json(row["plan_json"])
+    if new.week_start < plan.week_start(today):
+        raise CoachError("That plan is for a week that's already over.")
+    if new.week_start == plan.week_start(today):
+        current = plan.get_week(conn, today)
+        past = (today - new.week_start).days            # days before today stay as they were
+        new = new.model_copy(update={"days": current.days[:past] + new.days[past:]})
+    plan.save_plan(conn, new)
+    conn.execute("UPDATE coach_runs SET plan_status = 'dismissed' WHERE plan_week = ? AND plan_status = 'proposed' AND id != ?",
+                 (row["plan_week"], run_id))
+    conn.execute("UPDATE coach_runs SET plan_status = 'applied' WHERE id = ?", (run_id,))
+    conn.commit()
+    return plan.week_view(new, today)
+
+
+def dismiss_plan(conn: sqlite3.Connection, run_id: int) -> None:
+    conn.execute("UPDATE coach_runs SET plan_status = 'dismissed' WHERE id = ? AND plan_status = 'proposed'", (run_id,))
+    conn.commit()

@@ -114,6 +114,22 @@ CREATE TABLE IF NOT EXISTS plans (
     saved_at    TEXT NOT NULL
 );
 
+-- Every coach call: weekly reviews and questions. The answer is stored as JSON,
+-- and a proposed plan waits here until you Apply or Dismiss it.
+CREATE TABLE IF NOT EXISTS coach_runs (
+    id            INTEGER PRIMARY KEY,
+    kind          TEXT NOT NULL,       -- review / ask
+    created_at    TEXT NOT NULL,
+    finished_at   TEXT,
+    status        TEXT NOT NULL,       -- running / done / error
+    question      TEXT,                -- for kind = ask
+    response_json TEXT,                -- the coach's validated answer
+    error         TEXT,
+    plan_json     TEXT,                -- proposed plan (WeekPlan), if any
+    plan_week     TEXT,                -- the Sunday that plan is for
+    plan_status   TEXT                 -- proposed / applied / dismissed
+);
+
 CREATE TABLE IF NOT EXISTS bodyweight (
     date        TEXT PRIMARY KEY,   -- YYYY-MM-DD
     weight_kg   REAL NOT NULL,
