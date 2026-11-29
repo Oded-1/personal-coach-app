@@ -53,7 +53,9 @@ Early setup. See [CLAUDE.md](CLAUDE.md) for the full spec and build order.
 uv run python -m app.main
 ```
 
-Open http://127.0.0.1:8000. You'll see the **Weigh-in** card, the **Strong workouts** card, and **Server: ok** at the bottom. Stop the server with `Ctrl+C`.
+Open http://127.0.0.1:8000. You'll see **today's workout** first, then small **Sync** and **Weigh in** buttons, then your bodyweight and Strong cards. **Week plan →** (top right) shows the whole week. Stop the server with `Ctrl+C`.
+
+On start, the app syncs Garmin in the background (unless it synced in the last 30 minutes). Turn that off with `SYNC_ON_START=false` in `.env`.
 
 Quick backend check from another Terminal tab: `curl http://127.0.0.1:8000/api/health` should print `{"status":"ok"}`.
 
@@ -83,9 +85,17 @@ Lifts are logged in the [Strong](https://www.strong.app/) app and imported from 
   ```
 - Re-importing is always safe: the newest export replaces everything (Strong exports your full history every time).
 
+## Training plan
+
+Each week (Sunday → Saturday) has a plan: the day's lifts with sets × reps × weight and effort, runs with heart-rate targets, and the week's focus notes.
+
+- The starting plan lives in [app/seed_plan.json](app/seed_plan.json). Edit it to change your default week, then restart the app.
+- A week with no saved plan reuses the most recent one, so there's never an empty week.
+- `POST /api/plan` saves a full week (the coach will use this in milestone 6). Plans that don't match the expected shape are rejected with the exact field that's wrong.
+
 ## Bodyweight
 
-Type your weight in the **Weigh-in** card each morning. One entry per day: saving again the same day replaces it. The card shows your 7-day average and the change vs the week before. That trend is what matters, not single days.
+Type your weight next to **Weigh in** each morning. One entry per day: saving again the same day replaces it. The card shows your 7-day average and the change vs the week before. That trend is what matters, not single days.
 
 ## Tests
 

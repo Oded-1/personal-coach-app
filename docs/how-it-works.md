@@ -427,7 +427,51 @@ Then open http://127.0.0.1:8000/docs and try `POST /api/bodyweight` with `{"weig
 
 ---
 
-## 13. File map and reading order
+## 13. Milestone 4: the training plan
+
+### Why one JSON document per week
+A plan is nested: week → 7 days → lifts and runs → sets, reps, weight, effort. Spreading that over SQL tables (a `days` table, a `lifts` table, joins between them) is a lot of machinery for data that's always read and written **as a whole week**. So each week is one JSON document in the `plans` table, keyed by its Sunday. SQL is still the right tool for things you *search and add up*, like sets and weigh-ins; JSON is fine for a document you load whole.
+
+### Pydantic models = the plan's contract (`app/plan.py`)
+```python
+class Lift(BaseModel):
+    exercise: str
+    sets: int = Field(ge=1, le=10)         # 1–10, anything else is rejected
+    reps: str                              # "8-12" or "max"
+    weight_kg: float | None = None
+    effort: Literal["failure", "last_set_failure"] = "failure"
+```
+These classes describe exactly what a valid plan looks like. `WeekPlan.model_validate(data)` checks every field and gives a precise error if something is off ("days.0.lifts.0.effort: Input should be 'failure' or 'last_set_failure'"). Three things depend on this:
+1. The **seed plan** (`app/seed_plan.json`) is checked when it loads, so a typo in it can't silently break the page.
+2. **`POST /api/plan`** rejects bad plans and names the broken field.
+3. In milestone 6, **the coach's output** goes through the same check before anything is saved. If the AI makes up a field or skips a day, it's caught.
+
+`Literal[...]` means "only these exact values". A `@field_validator` adds custom rules: `week_start` must be a Sunday.
+
+### `week_start()`: Sunday-based weeks
+Python's `weekday()` counts Monday = 0 … Sunday = 6. `(weekday + 1) % 7` turns that into "days since Sunday" (Sunday → 0, Saturday → 6), and subtracting that many days gives the week's Sunday. `%` is the remainder after division, and it's what wraps Sunday's 6 + 1 = 7 back to 0.
+
+### Carry-over (`get_week`)
+1. Is there a plan saved for this exact week? Use it.
+2. Otherwise, the most recent **earlier** plan, re-dated to this week (`source: "carried"`).
+3. Otherwise, the seed.
+
+So the week never goes empty: the coach writes a plan once, and it keeps applying until the next one.
+
+### Sync on start (`lifespan` in `main.py`)
+FastAPI's `lifespan` runs code when the server starts. The sync runs in a **background thread**, so the page opens instantly instead of waiting about 5 seconds for Garmin. It shares the same lock as the Sync button (no double syncs) and skips itself if the last sync was under 30 minutes ago, so restarting the app while coding doesn't hammer Garmin.
+
+### Frontend: `common.js`
+Both pages need the same helpers (`api()`, `niceDate()`) and must draw a planned day the same way, so those live in `static/common.js`, loaded before each page's own script. `dayHtml(day)` draws one day, and both the Today card and every day on the Plan page use it. `esc()` escapes text before it goes into HTML, the browser-side cousin of SQL's `?` placeholders.
+
+**Try it**
+- Open http://127.0.0.1:8000/docs and call `POST /api/plan` with a broken plan (e.g. `"week_start": "2026-11-30"`, a Monday) to see the validation error.
+- Change a weight in `app/seed_plan.json`, restart the app, and see it on the home page. Then put a typo in `"effort"` and restart to see the error.
+- Read `tests/test_plan.py`. The `test_seed_plan_*` tests check **coaching rules** (legs twice, no deadlifts, no quality run before a leg day), not just code. Tests can protect decisions, too.
+
+---
+
+## 14. File map and reading order
 
 ```
 app/
@@ -437,15 +481,20 @@ app/
   strong.py      Strong CSV import (yours)
   lifts.py       estimate_1rm (yours)
   bodyweight.py  weigh-ins + weekly averages
+  plan.py        plan shape (Pydantic), storage, carry-over
+  seed_plan.json your starting week
 tests/
   test_garmin.py     tests with a fake Garmin
   test_strong.py     sample CSV in tests/fixtures/
   test_lifts.py      yours
   test_bodyweight.py
   test_routes.py     whole requests through the app
+  test_plan.py       plan shape, carry-over, coaching rules
 static/
   index.html     the page
-  app.js         loads + saves data with fetch()
+  common.js      shared helpers + dayHtml()
+  app.js         home page
+  plan.html/.js  week plan page
   style.css      colors (incl. dark mode) + layout
 data/            your data: coach.db, strong_workouts.csv (gitignored)
 tasks/           task files for the parts you write
