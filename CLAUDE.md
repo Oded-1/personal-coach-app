@@ -33,13 +33,13 @@ Single user (me). Runs on my Mac. Not deployed anywhere.
   - Flag any lift that hasn't progressed in 3+ weeks and prescribe a fix (rep scheme change, deload, exercise swap).
 - **Never prescribe:** deadlifts or heavy spinal-loaded movements. Respect the lower back.
 - **Weekly review format:** what I did vs the plan → is it working toward size and strength (yes/no + why) → where I slacked → recovery read → next week's full plan → 1–3 focus points.
-- **Daily readiness:** based on last night's sleep, HRV and Body Battery, say "train as planned / go lighter / swap or rest", with a one-line reason.
+- **Daily readiness:** based on last night's sleep, HRV and Body Battery, say "train as planned / go lighter / swap or rest", with a one-line reason. This is a **rule-based function** (instant, free, same answer for the same numbers), not an AI call. An "Ask the coach about today" shortcut sends the numbers + context to the coach on a click when I want nuance.
 
 ---
 
 ## Features (MVP)
-1. **Dashboard:** this week at a glance: sessions done vs planned, runs (distance, pace, HR), sleep, HRV, Body Battery, resting HR. Clean charts.
-2. **Today card:** today's planned workout plus the daily readiness call.
+1. **Dashboard:** this week at a glance: sessions done vs planned, runs (distance, pace, HR), sleep, HRV, Body Battery, resting HR. Clean charts. **Weeks start on Sunday** (everywhere: dashboard, averages, weekly review). Lift progress chart defaults to **Bench Press (Barbell)**.
+2. **Home page order** (most important first): (1) today's planned workout, (2) Sync + weigh-in as small, compact buttons (not big blocks), (3) readiness + last night's numbers, (4) this week, (5) progress.
 3. **Strong import:** I log lifts in the Strong app (it's already perfect for me; don't rebuild a logger). Upload Strong's CSV export → every set goes into SQLite. Re-importing the full export must be safe (no duplicates). Per-exercise progress charts (est. 1RM, top set over time) come from this data.
 4. **Bodyweight log:** a small, quick weigh-in button in the app (on purpose: it gives me a reason to open the app daily) + trend line.
 5. **Plan view:** current week's plan laid out by day.
@@ -108,8 +108,8 @@ coach-app/
 1. **Setup:** repo skeleton, `.gitignore`, FastAPI "hello" page, README with run instructions for macOS.
 2. **Garmin sync:** auth with personal API key, pull last 30 days of activities, sleep, HRV and daily summaries into SQLite. A CLI command to test it.
 3. **Strong import + bodyweight:** parse the Strong CSV into SQLite (CLI command + upload button), and a small weigh-in button + list. (I write the Strong import myself; see `tasks/`.)
-4. **Dashboard + Today card:** charts and weekly summary from the DB, including lift progress (est. 1RM, top set) and lifts stalled 3+ weeks.
-5. **Plan model + Plan view:** store a weekly plan, seeded with my current split.
+4. **Plan model + Plan view:** store a weekly plan, seeded with my current split; today's workout at the top of the home page. (Swapped with the dashboard: today's workout is the most important thing on the page, so the plan comes first.)
+5. **Dashboard + Today card:** readiness, Sync, charts and weekly summary from the DB (planned vs done), lift progress (est. 1RM, top set) and lifts stalled 3+ weeks.
 6. **Coach:** `claude -p` integration, prompts, weekly review + ask coach, saving the results.
 7. **Copy for watch:** intervals.icu text export for run workouts.
 8. **Polish:** settings/onboarding (height, weight, lifts, paces), error handling, tests for the core logic.
