@@ -42,7 +42,7 @@ def test_week_start_is_the_sunday_before(day, expected):
 
 def test_seed_plan_is_valid_and_has_the_agreed_split():
     p = plan.load_seed(SUNDAY)
-    assert [d.title for d in p.days] == ["Push A", "Pull A", "Legs A", "Push B", "Pull B", "Legs B", "Rest"]
+    assert [d.title for d in p.days] == ["Legs A", "Push A", "Pull A", "Push B", "Pull B", "Legs B", "Rest"]
 
 
 def test_seed_plan_trains_legs_twice():
@@ -55,11 +55,16 @@ def test_seed_plan_has_one_easy_and_one_quality_run():
     assert sorted(runs) == ["easy", "quality"]
 
 
-def test_seed_plan_never_puts_the_quality_run_the_day_before_legs():
+def test_seed_plan_keeps_runs_away_from_leg_days():
+    # No run on a leg day, or the day before or after one. The week repeats,
+    # so Saturday's "next day" is Sunday: (i + 1) % 7 wraps around.
     days = plan.load_seed(SUNDAY).days
-    for i, d in enumerate(days[:-1]):
-        if any(r.kind == "quality" for r in d.runs):
-            assert not days[i + 1].title.startswith("Legs")
+    is_legs = [d.title.startswith("Legs") for d in days]
+    for i, d in enumerate(days):
+        if d.runs:
+            assert not is_legs[i], f"{d.title} has a run on a leg day"
+            assert not is_legs[(i - 1) % 7], f"run on {d.title} is the day after legs"
+            assert not is_legs[(i + 1) % 7], f"run on {d.title} is the day before legs"
 
 
 def test_seed_plan_has_no_deadlifts():
@@ -128,7 +133,7 @@ def test_earlier_weeks_dont_use_a_later_plan(conn):
 
 def test_today_view_picks_the_right_day(conn):
     t = plan.today_view(conn, date(2026, 12, 1))           # Tuesday
-    assert (t["weekday"], t["day"]["title"]) == ("Tuesday", "Legs A")
+    assert (t["weekday"], t["day"]["title"]) == ("Tuesday", "Pull A")
 
 
 # --- routes ---------------------------------------------------------------------------------

@@ -37,7 +37,8 @@ Single user (me). Runs on my Mac. Not deployed anywhere.
   - Legs twice a week: a main leg day plus a short second leg day (~35 min). Running does NOT count as leg hypertrophy work.
   - **Effort rule (agreed compromise):** isolation and machine exercises may go to failure every set. Big compounds (bench, incline DB press, overhead press, pull-ups, T-bar row, leg press): stop 1 rep short on the early sets, last set to failure. Don't test heavy singles/triples; build reps in the plan's range instead.
   - **Progression:** double progression. When every set hits the top of the rep range, add the smallest weight jump next session.
-  - **Runs:** one easy run with a **heart-rate cap of 145 bpm** (walk breaks are fine) and one structured quality run (tempo intervals at 175–185 bpm, not all-out). Never put the quality run on the day before a leg day; a truly easy run there is fine.
+  - **Runs:** one easy run with a **heart-rate cap of 145 bpm** (walk breaks are fine) and one structured quality run (tempo intervals at 175–185 bpm, not all-out). **No run on a leg day or the day before or after one** (my preference). Current layout: Sun Legs A · Mon Push A · Tue Pull A + easy run · Wed Push B + tempo run · Thu Pull B · Fri Legs B · Sat rest.
+  - **Pull A is built on my best back session (Nov 28, 2026):** weighted pull-ups (+15 kg × 8), T-bar row 50 kg × 8, pullovers, rear delts, cable hammer curls, DB curls. Keep its shape; progress its weights.
   - **Food:** start at ~2,800 kcal and **150 g protein/day**. Use the 7-day average bodyweight: target +0.25–0.4 kg/week. If it hasn't risen after 2 weeks, add ~250 kcal/day. Give concrete food swaps, not just numbers.
   - If a week only has 5 days, merge Push B + Pull B into one Upper day. **Never drop a leg day to make room.**
   - Use bodyweight trend as the main signal for eating enough. If weight isn't rising slowly, tell me to eat more, with concrete numbers.
