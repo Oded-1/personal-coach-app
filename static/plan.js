@@ -103,3 +103,4 @@ $("prev").addEventListener("click", () => moveWeeks(-1));
 $("next").addEventListener("click", () => moveWeeks(1));
 $("this-week").addEventListener("click", () => { shownDay = new Date(); loadWeek(); });
 loadWeek();
+api("/api/coach/status").then((s) => { $("proposal-banner").hidden = !s.pending_plan; }).catch(() => {});

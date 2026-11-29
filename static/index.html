@@ -16,6 +16,17 @@
       <h1 class="large-title">Today</h1>
     </header>
 
+    <!-- Saturday review day, or a coach plan waiting for approval -->
+    <section class="section reveal" id="coach-banner" hidden style="--i: 1">
+      <a class="card banner" href="/coach" style="color: inherit">
+        <div>
+          <div style="font-weight: 600" id="coach-banner-title"></div>
+          <p class="footnote" id="coach-banner-text"></p>
+        </div>
+        <span class="button filled">Open</span>
+      </a>
+    </section>
+
     <!-- 1. Today's workout: the most important thing on the page -->
     <section class="section reveal" style="--i: 1">
       <div class="card" id="workout">
@@ -49,8 +60,13 @@
     <!-- 3. Readiness from last night -->
     <section class="section reveal" style="--i: 3">
       <h2 class="section-header">Readiness</h2>
-      <div class="card" id="readiness">
-        <div class="ready-head"><span class="skeleton" style="width: 60%"></span></div>
+      <div class="card">
+        <div id="readiness">
+          <div class="ready-head"><span class="skeleton" style="width: 60%"></span></div>
+        </div>
+        <a class="row row-button" href="/coach?about=today" style="border-top: 0.5px solid var(--separator)">
+          <span>Ask the coach about today</span><span class="value">›</span>
+        </a>
       </div>
       <p class="section-footer" id="readiness-footer"></p>
     </section>

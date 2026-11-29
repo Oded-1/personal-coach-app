@@ -9,6 +9,9 @@ const ICON_PATHS = {
   week: '<rect x="3.5" y="4" width="17" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/>',
   settings: '<circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/>',
   progress: '<path d="M4 19V5M4 19h16"/><path d="M7.5 15l4-4.5 3 3L20 7"/>',
+  coach: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4h0A2.5 2.5 0 0 1 4 13.5z"/><path d="M8.5 8.5h7M8.5 11.5h4.5"/>',
+  send: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  warn: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   lighter: '<path d="M12 5v14M6 13l6 6 6-6"/>',
   moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
@@ -46,7 +49,7 @@ function setTheme(theme) {
 
 function tabbar(current) {
   const tabs = [["today", "/", "Today"], ["week", "/plan", "Week"], ["progress", "/progress", "Progress"],
-                ["settings", "/settings", "Settings"]];
+                ["coach", "/coach", "Coach"], ["settings", "/settings", "Settings"]];
   const nav = document.createElement("nav");
   nav.className = "tabbar";
   nav.setAttribute("aria-label", "Main");
@@ -115,6 +118,20 @@ function timeAgo(iso, prefix = "") {
 
 // "2026-11-29" for a JS Date in local time
 const isoDate = (d) => d.toLocaleDateString("en-CA");
+
+// The coach writes light formatting: **bold**, "- " bullets, blank lines between
+// paragraphs. Turn that into HTML *after* escaping, so nothing it writes can inject HTML.
+function richText(text) {
+  const blocks = esc(text || "").trim().split(/\n\s*\n/);
+  return blocks.map((block) => {
+    const lines = block.split("\n");
+    const bold = (s) => s.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+    if (lines.every((l) => /^\s*[-•]\s+/.test(l))) {
+      return `<ul>${lines.map((l) => `<li>${bold(l.replace(/^\s*[-•]\s+/, ""))}</li>`).join("")}</ul>`;
+    }
+    return `<p>${bold(lines.join("<br>"))}</p>`;
+  }).join("");
+}
 const pad2 = (n) => String(n).padStart(2, "0");      // 3 → "03"
 
 // --- a planned day -----------------------------------------------------------------------

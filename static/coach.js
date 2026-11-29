@@ -1,0 +1,303 @@
+// Coach tab: ask anytime, weekly review (Saturday = review day + next week's plan),
+// data freshness, and proposed plans you Apply or Dismiss.
+
+let status = null;          // last /api/coach/status
+let polling = null;         // id of the coach run we're waiting for
+
+const QUICK = [
+  "Rate my week so far",
+  "Am I eating enough?",
+  "Why is my bench stuck?",
+  "Can I swap today's session?",
+  "What should I focus on this week?",
+];
+
+const VERDICT = { on_track: "On track", mixed: "Mixed", off_track: "Off track" };
+
+// --- status: review day, freshness, the review button --------------------------------------------
+
+function step(done, html) {
+  return `<li class="${done ? "done" : ""}"><span class="box">${done ? icon("check", 14) : ""}</span><span>${html}</span></li>`;
+}
+
+function drawStatus(s, runs) {
+  const f = s.freshness;
+  const today = isoDate(new Date());
+  $("eyebrow").textContent = s.is_saturday ? "Saturday · Review day"
+    : new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+
+  // Saturday checklist
+  const reviewedToday = runs.some((r) => r.kind === "review" && r.status === "done" && r.created_at.slice(0, 10) === today);
+  const synced = f.hours_since_garmin_sync != null && f.hours_since_garmin_sync < 3 && f.last_night_synced;
+  const uploaded = f.days_since_strong_import === 0;
+  $("review-day-section").hidden = !s.is_saturday;
+  if (s.is_saturday) {
+    $("review-steps").innerHTML =
+      step(synced, synced ? "Garmin synced" : `Sync Garmin <a href="#" id="step-sync">Sync now</a>`) +
+      step(uploaded, uploaded ? "Strong uploaded today" : `Upload today's Strong export in <a href="/settings">Settings</a>`) +
+      step(reviewedToday, reviewedToday ? "Weekly review done" : "Run your weekly review below");
+    const link = $("step-sync");
+    if (link) link.onclick = (e) => { e.preventDefault(); syncNow(); };
+  }
+
+  // the review button
+  const btn = $("review-btn");
+  btn.innerHTML = s.is_saturday ? "Run weekly review + plan next week" : "Check in on my week so far";
+  btn.disabled = !s.ready || !!s.running;
+  $("review-footer").textContent = !s.ready ? s.problem
+    : s.is_saturday ? "Saturday review: covers Sunday → today and writes next week's plan for you to approve."
+    : "Mid-week check-ins review the week so far. Only Saturday reviews write next week's plan.";
+  $("send").disabled = !s.ready || !!s.running || !$("question").value.trim();
+
+  // freshness rows
+  const row = (level, label, value) =>
+    `<div class="row"><span class="label-col"><span class="dotmark ${level}"></span>${label}</span><span class="value">${value}</span></div>`;
+  const gh = f.hours_since_garmin_sync;
+  const strongDays = f.strong_last_workout ? Math.round((Date.now() - new Date(f.strong_last_workout + "T12:00:00")) / 86400000) : null;
+  $("fresh").innerHTML =
+    row(s.ready ? "" : "bad", "Coach", s.ready ? "Ready" : "Not set up") +
+    row(gh == null || gh > 24 ? "bad" : gh > 6 ? "warn" : "", "Garmin", f.garmin_last_sync ? timeAgo(f.garmin_last_sync, "Synced ") + ` · <a href="#" id="fresh-sync">Sync</a>` : `Never · <a href="#" id="fresh-sync">Sync</a>`) +
+    row(f.last_night_synced ? "" : "warn", "Last night's sleep", f.last_night_synced ? "In Garmin" : "Not uploaded yet") +
+    row(strongDays == null ? "bad" : strongDays >= 3 ? "warn" : "", "Strong workouts",
+        f.strong_last_workout ? `Latest ${niceDate(f.strong_last_workout)} · <a href="/settings">Upload</a>` : `None · <a href="/settings">Upload</a>`) +
+    row(f.weighins_last_7_days >= 5 ? "" : f.weighins_last_7_days >= 3 ? "warn" : "bad", "Weigh-ins", `${f.weighins_last_7_days} of the last 7 days`);
+  $("fresh-sync").onclick = (e) => { e.preventDefault(); syncNow(); };
+
+  if (!s.ready) {
+    $("fresh").insertAdjacentHTML("beforeend", `<div class="row"><span class="footnote secondary">${esc(s.problem)}</span></div>`);
+  }
+}
+
+async function syncNow() {
+  toast("Syncing Garmin…");
+  try {
+    const r = await api("/api/sync", { method: "POST" });
+    toast(`Synced ${r.counts.activities} activities and ${r.counts.sleep} nights`);
+  } catch (err) {
+    toast(err.message, "bad");
+  }
+  load();
+}
+
+// --- rendering answers --------------------------------------------------------------------------------
+
+function changesHtml(changes) {
+  if (!changes || !changes.length) return "";
+  return `<ul>${changes.map((c) => `<li>${richText(c.change).replace(/^<p>|<\/p>$/g, "")} <span class="change-why">${esc(c.why)}</span></li>`).join("")}</ul>`;
+}
+
+function proposalHtml(run, label) {
+  if (!run.plan) return "";
+  if (run.plan_status === "applied") return `<div class="applied-note">✓ Plan applied. See it on the <a href="/plan">Week</a> tab.</div>`;
+  if (run.plan_status === "dismissed") return `<div class="applied-note" style="color: var(--secondary)">Plan dismissed.</div>`;
+  const warnings = (run.response.warnings || []).map((w) => `<div class="warn-line">⚠ ${esc(w)}</div>`).join("");
+  const days = run.plan.days.map((d) => `
+    <div class="pday"><h4>${esc(d.weekday)} · ${esc(d.title)} <span>${niceDate(d.date, { day: "numeric", month: "short" })}</span></h4>
+    ${d.lifts.length || d.runs.length ? dayHtml(d) : ""}</div>`).join("");
+  return `<div class="proposal">
+    <div class="proposal-head"><h3>${label}</h3></div>
+    ${warnings}
+    <details><summary>See the full plan</summary>${days}</details>
+    <div class="proposal-actions">
+      <button class="button" data-dismiss="${run.id}" type="button">Dismiss</button>
+      <button class="button filled" data-apply="${run.id}" type="button">Apply plan</button>
+    </div>
+  </div>`;
+}
+
+function reviewHtml(run) {
+  if (run.status === "error") {
+    return `<div class="card padded"><p class="negative">${esc(run.error)}</p>
+      <p class="footnote secondary" style="margin-top: 6px">${niceDate(run.created_at.slice(0, 10))}</p></div>`;
+  }
+  const r = run.response;
+  const sec = (title, html, cls = "") => (html ? `<div class="rsec ${cls}"><h3>${title}</h3>${html}</div>` : "");
+  const list = (items) => (items && items.length ? `<ul>${items.map((x) => `<li>${richText(x).replace(/^<p>|<\/p>$/g, "")}</li>`).join("")}</ul>` : "");
+  const isPlanWeek = run.plan_week ? `next week's plan (from ${niceDate(run.plan_week, { day: "numeric", month: "short" })})` : "";
+  return `<div class="card">
+    <div class="review-head">
+      <div class="review-headline">${esc(r.headline)}</div>
+      <div class="review-meta">
+        <span class="pill verdict-${r.verdict}">${VERDICT[r.verdict] || r.verdict}</span>
+        <span class="pill">Working: ${esc(r.working.answer)}</span>
+        <span class="pill">${niceDate(run.created_at.slice(0, 10))}</span>
+      </div>
+    </div>
+    ${sec("Focus", r.focus.length ? `<ol>${r.focus.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : "", "focus")}
+    ${sec("Where you slacked", list(r.slacking), "slack")}
+    ${sec("What you did vs the plan", richText(r.did_vs_plan))}
+    ${sec("Is it working?", richText(r.working.why))}
+    ${sec("Food", richText(r.food))}
+    ${sec("Recovery", richText(r.recovery))}
+    ${sec("Data problems", list(r.data_issues))}
+    ${sec("Changes", changesHtml(r.plan_changes))}
+    ${proposalHtml(run, `Your coach wrote ${isPlanWeek}`)}
+  </div>`;
+}
+
+function bubbleHtml(run) {
+  const when = new Date(run.created_at).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  let answer;
+  if (run.status === "running") answer = `<div class="bubble coach"><span class="secondary">Thinking…</span></div>`;
+  else if (run.status === "error") answer = `<div class="bubble coach error">${esc(run.error)}</div>`;
+  else {
+    const changes = run.response.plan_changes.length
+      ? `<p style="margin-top: 8px"><strong>Changes to this week:</strong></p>${changesHtml(run.response.plan_changes)}` : "";
+    answer = `<div class="bubble coach">${richText(run.response.answer)}${changes}<span class="when">${when}</span></div>`;
+    if (run.plan) answer += `<div class="card" style="box-shadow: none; border: 0.5px solid var(--separator)">${proposalHtml(run, "Proposed change to this week")}</div>`;
+  }
+  return `<div class="bubble me">${esc(run.question)}</div>${answer}`;
+}
+
+// --- loading everything --------------------------------------------------------------------------------
+
+async function load() {
+  try {
+    const [s, runs] = await Promise.all([api("/api/coach/status"), api("/api/coach/runs?limit=40")]);
+    status = s;
+    drawStatus(s, runs);
+
+    const asks = runs.filter((r) => r.kind === "ask").slice(0, 8).reverse();     // oldest → newest
+    $("thread").innerHTML = asks.length ? asks.map(bubbleHtml).join("")
+      : `<p class="empty">Ask anything: a swap, food, a lift that's stuck, how you're doing.</p>`;
+
+    const reviews = runs.filter((r) => r.kind === "review" && r.status !== "running");
+    $("review-latest").innerHTML = reviews.length ? reviewHtml(reviews[0]) : "";
+    $("older-section").hidden = reviews.length < 2;
+    $("older").innerHTML = reviews.slice(1, 10).map((r) => `
+      <details class="older-review"><summary>${niceDate(r.created_at.slice(0, 10))} · ${esc(r.response ? r.response.headline : r.error)}</summary>
+      <div style="padding: 0 0 12px">${reviewHtml(r)}</div></details>`).join("");
+
+    wireButtons();
+    if (s.running && !polling) wait(s.running);
+    $("working-section").hidden = !s.running;
+  } catch (err) {
+    toast(err.message, "bad");
+  }
+}
+
+function wireButtons() {
+  document.querySelectorAll("[data-apply]").forEach((b) => {
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        await api(`/api/coach/runs/${b.dataset.apply}/apply`, { method: "POST" });
+        toast("Plan applied. It's on your Week tab.");
+      } catch (err) {
+        toast(err.message, "bad");
+      }
+      load();
+    };
+  });
+  document.querySelectorAll("[data-dismiss]").forEach((b) => {
+    b.onclick = async () => {
+      await api(`/api/coach/runs/${b.dataset.dismiss}/dismiss`, { method: "POST" }).catch(() => {});
+      load();
+    };
+  });
+}
+
+// --- starting a coach call and waiting for it -------------------------------------------------------------
+
+function wait(runId) {
+  polling = runId;
+  $("working-section").hidden = false;
+  $("review-btn").disabled = true;
+  const tick = async () => {
+    try {
+      const run = await api(`/api/coach/runs/${runId}`);
+      if (run.status === "running") { setTimeout(tick, 2500); return; }
+      polling = null;
+      $("working-section").hidden = true;
+      if (run.status === "error") toast(run.error, "bad");
+      else toast(run.kind === "review" ? "Your review is ready" : "Your coach answered");
+      await load();
+      if (run.kind === "review") $("review-latest").scrollIntoView({ behavior: "smooth", block: "start" });
+      else $("thread").lastElementChild?.scrollIntoView({ behavior: "smooth", block: "end" });
+    } catch {
+      setTimeout(tick, 4000);
+    }
+  };
+  setTimeout(tick, 2000);
+}
+
+async function runReview() {
+  $("working-title").textContent = "Your coach is going through your whole week…";
+  try {
+    const { id } = await api("/api/coach/review", { method: "POST" });
+    wait(id);
+    $("working-section").scrollIntoView({ behavior: "smooth", block: "center" });
+  } catch (err) {
+    toast(err.message, "bad");
+  }
+}
+
+async function ask(event) {
+  event.preventDefault();
+  const q = $("question").value.trim();
+  if (!q) return;
+  $("send").disabled = true;
+  $("working-title").textContent = "Your coach is thinking…";
+  try {
+    const { id } = await api("/api/coach/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question: q }),
+    });
+    $("question").value = "";
+    autosize();
+    // show the question right away with a "thinking" bubble
+    $("thread").querySelector(".empty")?.remove();
+    $("thread").insertAdjacentHTML("beforeend", bubbleHtml({ question: q, status: "running", created_at: new Date().toISOString() }));
+    wait(id);
+  } catch (err) {
+    toast(err.message, "bad");
+    $("send").disabled = false;
+  }
+}
+
+// --- the composer ---------------------------------------------------------------------------------------
+
+function autosize() {
+  const t = $("question");
+  t.style.height = "auto";
+  t.style.height = `${Math.min(t.scrollHeight, 140)}px`;
+  $("send").disabled = !t.value.trim() || !status?.ready || !!status?.running || !!polling;
+}
+
+function drawChips() {
+  $("chips").innerHTML = QUICK.map((q) => `<button class="chip-btn" type="button">${esc(q)}</button>`).join("");
+  $("chips").querySelectorAll("button").forEach((b) => {
+    b.onclick = () => { $("question").value = b.textContent; autosize(); $("question").focus(); };
+  });
+}
+
+// "Ask the coach about today" on the Today tab opens /coach?about=today
+async function prefillFromLink() {
+  const about = new URLSearchParams(location.search).get("about");
+  if (about !== "today") return;
+  try {
+    const [t, r] = await Promise.all([api("/api/today"), api("/api/readiness")]);
+    $("question").value = `About today (${t.day.title}, readiness: ${r.title.toLowerCase()}): `;
+  } catch {
+    $("question").value = "About today's session: ";
+  }
+  autosize();
+  $("ask-section").scrollIntoView({ block: "start" });
+  $("question").focus();
+  $("question").setSelectionRange($("question").value.length, $("question").value.length);
+}
+
+// --- start-up -------------------------------------------------------------------------------------------
+
+tabbar("coach");
+$("send").innerHTML = icon("send", 18);
+$("review-btn").addEventListener("click", runReview);
+$("ask-form").addEventListener("submit", ask);
+$("question").addEventListener("input", autosize);
+$("question").addEventListener("keydown", (e) => {
+  // Enter sends, Shift+Enter makes a new line (on a phone, use the Send button)
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("ask-form").requestSubmit(); }
+});
+drawChips();
+load().then(prefillFromLink);

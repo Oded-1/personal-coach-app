@@ -511,6 +511,148 @@ details .row + .row::before { left: 20px; }
 .stalled-row .value { flex: none; white-space: nowrap; }
 .stalled-row .sub { font-size: 13px; color: var(--secondary); }
 
+/* ---------- coach -------------------------------------------------------------------------------- */
+
+.fresh .row .label-col { display: flex; align-items: center; gap: 10px; }
+.fresh .dotmark { width: 8px; height: 8px; border-radius: 50%; background: var(--green); flex: none; }
+.fresh .dotmark.warn { background: #ff9f0a; }
+.fresh .dotmark.bad { background: var(--red); }
+.fresh .value a { font-weight: 500; }
+
+.review-day {
+  padding: 20px;
+  border-radius: var(--radius);
+  background: var(--blue);
+  color: #fff;
+  box-shadow: 0 10px 30px -12px color-mix(in srgb, var(--blue) 70%, transparent);
+}
+.review-day h2 { font-family: var(--font-display); font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+.review-day p { margin-top: 4px; font-size: 15px; opacity: 0.9; }
+.review-day ol { margin: 14px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.review-day li { display: flex; align-items: center; gap: 10px; font-size: 15px; }
+.review-day li .box {
+  display: grid; place-items: center; flex: none;
+  width: 22px; height: 22px; border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.7);
+}
+.review-day li.done .box { background: #fff; color: var(--blue); border-color: #fff; }
+.review-day li.done span:last-child { opacity: 0.75; }
+.review-day a { color: #fff; text-decoration: underline; }
+
+.cta { margin-top: 14px; }
+.button.large.filled svg { flex: none; }
+
+.working {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 18px 20px;
+}
+.spinner {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 3px solid var(--fill);
+  border-top-color: var(--blue);
+  animation: spin 0.9s linear infinite;
+}
+
+/* chat */
+.thread { display: grid; gap: 10px; padding: 16px; }
+.bubble {
+  max-width: 88%;
+  padding: 10px 14px;
+  border-radius: 18px;
+  font-size: 15px;
+  line-height: 1.42;
+}
+.bubble p + p, .bubble p + ul, .bubble ul + p { margin-top: 8px; }
+.bubble ul { margin: 4px 0 0; padding-left: 18px; }
+.bubble.me { justify-self: end; background: var(--blue); color: #fff; border-bottom-right-radius: 6px; }
+.bubble.coach { justify-self: start; background: var(--fill); border-bottom-left-radius: 6px; }
+.bubble.coach.error { color: var(--red); }
+.bubble .when { display: block; margin-top: 4px; font-size: 11px; opacity: 0.6; }
+.thread .empty { color: var(--secondary); font-size: 15px; text-align: center; padding: 8px 0; }
+
+.composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 10px 10px 10px 16px;
+  border-top: 0.5px solid var(--separator);
+}
+.composer textarea {
+  flex: 1;
+  min-height: 24px;
+  max-height: 140px;
+  resize: none;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--label);
+  font: inherit;
+  font-size: 16px;            /* 16px+ stops iPhone from zooming into the field */
+  line-height: 1.35;
+  padding: 6px 0;
+}
+.composer textarea::placeholder { color: var(--tertiary); }
+.composer .send {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--blue);
+  color: #fff;
+}
+.composer .send:disabled { background: var(--fill); color: var(--tertiary); }
+.chips { display: flex; gap: 8px; overflow-x: auto; padding: 0 16px 14px; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chip-btn {
+  flex: none;
+  padding: 7px 12px;
+  border: 0.5px solid var(--separator);
+  border-radius: 999px;
+  background: var(--cell);
+  color: var(--blue);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+/* review */
+.review-head { padding: 20px 20px 4px; }
+.review-headline { font-family: var(--font-display); font-size: 24px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
+.review-meta { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; }
+.pill.verdict-on_track { background: color-mix(in srgb, var(--green) 15%, transparent); color: var(--green); }
+.pill.verdict-mixed { background: color-mix(in srgb, #ff9f0a 18%, transparent); color: #ff9f0a; }
+.pill.verdict-off_track { background: color-mix(in srgb, var(--red) 15%, transparent); color: var(--red); }
+.rsec { position: relative; padding: 14px 20px; font-size: 15px; line-height: 1.45; }
+.rsec::before { content: ""; position: absolute; top: 0; left: 20px; right: 0; height: 0.5px; background: var(--separator); }
+.rsec h3 { margin-bottom: 4px; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.02em; color: var(--secondary); }
+.rsec ul { margin: 2px 0 0; padding-left: 18px; }
+.rsec li + li { margin-top: 4px; }
+.rsec p + p { margin-top: 6px; }
+.rsec.slack li::marker { color: var(--red); }
+.rsec.focus ol { margin: 2px 0 0; padding-left: 20px; font-weight: 600; }
+.change-why { color: var(--secondary); }
+
+.proposal { border-top: 0.5px solid var(--separator); }
+.proposal-head { padding: 16px 20px 4px; }
+.proposal-head h3 { font-size: 17px; font-weight: 600; }
+.proposal-actions { display: flex; gap: 10px; padding: 12px 20px 20px; }
+.proposal-actions .button { flex: 1; height: 44px; border-radius: 12px; }
+.proposal details summary { border-top: 0; padding-top: 8px; }
+.proposal .pday { padding: 0 20px 8px; }
+.proposal .pday h4 { margin: 12px 0 0; font-size: 15px; }
+.proposal .pday h4 span { color: var(--secondary); font-weight: 400; }
+.proposal .exercises li { padding-left: 0; padding-right: 0; }
+.proposal .exercises li::before { left: 0; }
+.applied-note { padding: 12px 20px 18px; font-size: 15px; color: var(--green); font-weight: 600; }
+.warn-line { padding: 4px 20px; font-size: 13px; color: #ff9f0a; }
+
 /* ---------- skeleton ---------------------------------------------------------------------------- */
 
 .skeleton { display: block; height: 14px; margin: 10px 0; border-radius: 7px; background: var(--fill); animation: pulse 1.4s ease-in-out infinite; }
@@ -549,7 +691,7 @@ details .row + .row::before { left: 20px; }
   bottom: 0;
   z-index: 10;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   height: calc(var(--tabbar) + env(safe-area-inset-bottom));
   padding-bottom: env(safe-area-inset-bottom);
   background: var(--bar);

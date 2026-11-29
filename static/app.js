@@ -151,6 +151,27 @@ async function loadWeek() {
   }
 }
 
+// --- coach banner: Saturday review day, or a plan waiting for approval ---------------------------
+
+async function loadCoachBanner() {
+  try {
+    const s = await api("/api/coach/status");
+    let title = null, text = null;
+    if (s.pending_plan) {
+      title = "Your coach proposed a plan";
+      text = "Review the changes and apply them.";
+    } else if (s.is_saturday) {
+      title = "It's review day";
+      text = "Sync Garmin, upload Strong, then run your weekly review.";
+    }
+    $("coach-banner").hidden = !title;
+    if (title) {
+      $("coach-banner-title").textContent = title;
+      $("coach-banner-text").textContent = text;
+    }
+  } catch { /* the banner is optional */ }
+}
+
 // --- start-up -----------------------------------------------------------------------------------
 
 tabbar("today");
@@ -162,6 +183,7 @@ loadSyncStatus();
 api("/api/bodyweight").then(drawWeighFooter).catch(() => {});
 loadReadiness();
 loadWeek();
+loadCoachBanner();
 api("/api/health")
   .then(() => { $("health").textContent = "Server online"; })
   .catch(() => { $("health").textContent = "Server unreachable"; $("health").className = "negative"; });
