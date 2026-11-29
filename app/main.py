@@ -7,7 +7,8 @@ Then open:    http://127.0.0.1:8000
 import datetime
 import os
 import threading
-from datetime import date
+from contextlib import asynccontextmanager
+from datetime import date, datetime as dt, timedelta, timezone
 from pathlib import Path
 
 import httpx
@@ -16,9 +17,9 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
-from app import bodyweight, db, garmin, strong
+from app import bodyweight, db, garmin, plan, strong
 
 # Read settings/secrets from .env into environment variables.
 # Existing environment variables win, so .env never overrides something set on purpose.
@@ -29,7 +30,22 @@ load_dotenv()
 ROOT_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = ROOT_DIR / "static"
 
-app = FastAPI(title="Personal Coach")
+# Don't sync on start if the last sync was this recent: restarting the app a few
+# times while coding shouldn't hammer Garmin.
+STARTUP_SYNC_MIN_GAP = timedelta(minutes=30)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Code that runs when the server starts (before `yield`) and stops (after).
+    On start: sync Garmin in a background thread, so the page opens instantly
+    instead of waiting for Garmin."""
+    if _should_sync_on_start():
+        threading.Thread(target=_startup_sync, daemon=True).start()
+    yield
+
+
+app = FastAPI(title="Personal Coach", lifespan=lifespan)
 
 # Everything in static/ (CSS, JS, later Chart.js pages) is served under /static/...
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
@@ -37,8 +53,14 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 @app.get("/")
 def index() -> FileResponse:
-    """The home page. Plain HTML for now; the dashboard replaces it in milestone 4."""
+    """The home page: today's workout first, then quick actions and data."""
     return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/plan")
+def plan_page() -> FileResponse:
+    """The whole week's plan, Sunday to Saturday."""
+    return FileResponse(STATIC_DIR / "plan.html")
 
 
 @app.get("/api/health")
@@ -58,7 +80,8 @@ def sync_garmin():
     if not _sync_lock.acquire(blocking=False):
         return JSONResponse({"error": "A sync is already running."}, status_code=409)
     try:
-        return garmin.run_sync()
+        result = garmin.run_sync()
+        return {**result, "last_synced": _last_synced()}
     except garmin.GarminAuthError as e:
         return JSONResponse({"error": str(e)}, status_code=401)
     except garmin.GarminRateLimited as e:
@@ -69,6 +92,82 @@ def sync_garmin():
         return JSONResponse({"error": "Couldn't reach Garmin. Check your internet."}, status_code=502)
     finally:
         _sync_lock.release()
+
+
+@app.get("/api/sync")
+def sync_status():
+    """When Garmin was last synced, and whether a sync is running right now."""
+    return {"last_synced": _last_synced(), "running": _sync_lock.locked()}
+
+
+def _last_synced() -> str | None:
+    conn = db.connect()
+    try:
+        return conn.execute("SELECT MAX(last_run_at) FROM sync_state").fetchone()[0]
+    finally:
+        conn.close()
+
+
+def _should_sync_on_start() -> bool:
+    if not _is_true(os.getenv("SYNC_ON_START", "true")) or not os.getenv("GARMIN_API_KEY"):
+        return False
+    last = _last_synced()
+    return last is None or dt.now(timezone.utc) - dt.fromisoformat(last) > STARTUP_SYNC_MIN_GAP
+
+
+def _startup_sync() -> None:
+    if not _sync_lock.acquire(blocking=False):
+        return
+    try:
+        result = garmin.run_sync()
+        print(f"Startup sync: {result['counts']}")
+    except (garmin.GarminError, httpx.HTTPError) as e:
+        # Never crash the app over a failed sync; the Sync button can retry.
+        print(f"Startup sync failed: {e}")
+    finally:
+        _sync_lock.release()
+
+
+# --- plan -----------------------------------------------------------------------
+
+@app.get("/api/today")
+def get_today():
+    """Today's planned workout (from this week's plan)."""
+    conn = db.connect()
+    try:
+        return plan.today_view(conn, date.today())
+    finally:
+        conn.close()
+
+
+@app.get("/api/plan")
+def get_plan(day: date | None = None):
+    """The plan for the week containing `day` (default: this week).
+    e.g. /api/plan?day=2026-12-06 for next week."""
+    conn = db.connect()
+    try:
+        return plan.week_view(plan.get_week(conn, day or date.today()), date.today())
+    finally:
+        conn.close()
+
+
+@app.post("/api/plan")
+async def save_plan(request: Request):
+    """Save a full week's plan (JSON in the shape of plan.WeekPlan).
+    The coach will use this in milestone 6. Anything that doesn't match the shape
+    is rejected with the exact field that's wrong, and nothing is saved."""
+    try:
+        new_plan = plan.WeekPlan.model_validate_json(await request.body())
+    except ValidationError as e:
+        problems = [f"{'.'.join(str(p) for p in err['loc'])}: {err['msg']}" for err in e.errors()]
+        return JSONResponse({"error": "Plan doesn't match the expected shape.", "problems": problems},
+                            status_code=400)
+    conn = db.connect()
+    try:
+        plan.save_plan(conn, new_plan)
+        return plan.week_view(new_plan, date.today())
+    finally:
+        conn.close()
 
 
 # --- bodyweight ----------------------------------------------------------------
