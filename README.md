@@ -53,10 +53,11 @@ Early setup. See [CLAUDE.md](CLAUDE.md) for the full spec and build order.
 uv run python -m app.main
 ```
 
-Open http://127.0.0.1:8000. Four tabs at the bottom:
+Open http://127.0.0.1:8000. Five tabs at the bottom:
 - **Today:** today's workout, weigh-in + Sync, the readiness call (train / go lighter / rest) from last night's sleep, HRV, Body Battery and resting HR, and this week's progress.
 - **Week:** the plan for Sunday → Saturday next to what you actually did (from Strong and Garmin).
 - **Progress:** lift charts (best set per session as est. 1RM), stalled lifts, bodyweight, sleep, HRV and resting HR. Drag across any chart to see the exact value and date.
+- **Coach:** ask your AI coach anything, run the weekly review (Saturday = review day + next week's plan), and approve or dismiss its plan changes.
 - **Settings:** theme (System / Light / Dark), Strong upload, Garmin sync.
 
 Stop the server with `Ctrl+C`.
@@ -99,6 +100,22 @@ Each week (Sunday → Saturday) has a plan: the day's lifts with sets × reps ×
 - A week with no saved plan reuses the most recent one, so there's never an empty week.
 - `POST /api/plan` saves a full week (the coach will use this in milestone 6). Plans that don't match the expected shape are rejected with the exact field that's wrong.
 
+## Coach (AI, uses your Claude Pro plan)
+
+The coach runs through the Claude Code command line tool (`claude -p`) with your Pro login, so there are no API costs. It only runs when you press a button.
+
+**One-time setup:**
+```bash
+curl -fsSL https://claude.ai/install.sh | bash
+```
+Open a new Terminal window, then run `claude` once and log in with your Pro account. Check with `claude --version`. The Coach tab shows "Ready" once it's set up.
+
+- **Ask your coach** (Coach tab, or "Ask the coach about today" on Today): it sees all your data and its earlier answers, and can change this week's plan. Changes are shown first; nothing applies until you press **Apply plan**.
+- **Weekly review:** any day as a check-in. **On Saturday** it's review day: sync Garmin, upload Strong, run the review, and it writes next week's plan for you to approve.
+- Before every coach call the app syncs Garmin if the last sync is over 30 minutes old. The coach is told how fresh every data source is, and will call you out for stale data.
+- Its rules and voice live in [prompts/](prompts/): `coaching_rules.md` (who you are, the rules, the tone), `weekly_review.md`, `ask_coach.md`. Edit them to change how the coach behaves.
+- Optional `.env` settings: `COACH_MODEL` (e.g. `opus`), `COACH_REVIEW_TIMEOUT` / `COACH_ASK_TIMEOUT` in seconds.
+
 ## Bodyweight
 
 Type your weight next to **Weigh in** each morning. One entry per day: saving again the same day replaces it. The card shows your 7-day average and the change vs the week before. That trend is what matters, not single days.
@@ -109,7 +126,7 @@ Type your weight next to **Weigh in** each morning. One entry per day: saving ag
 uv run pytest
 ```
 
-Tests use fake data and a temporary database, so they never call Garmin or touch `data/coach.db`.
+Tests use fake data and a temporary database, so they never call Garmin or Claude, or touch `data/coach.db`.
 
 ### Using it from your phone
 

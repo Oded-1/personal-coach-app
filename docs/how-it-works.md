@@ -544,7 +544,59 @@ The Apple Health interaction, built by hand (about 200 lines, no library):
 
 ---
 
-## 15. File map and reading order
+## 15. Milestone 6: the AI coach
+
+This is the "building with AI agents" part of the project. The interesting bit isn't calling Claude, it's everything **around** the call that makes the answers trustworthy.
+
+### The flow (`app/coach.py`)
+```
+button click ─► sync Garmin if >30 min old ─► build snapshot ─► claude -p ─► validate ─► save ─► you Apply / Dismiss
+```
+
+**1. The snapshot: give the model everything, and only real data.** `build_snapshot()` gathers about 8,600 tokens of JSON: today's plan and readiness, this week's planned vs done, last week, every set from the last 28 days, best-set history per lift, stalled lifts, bodyweight trend, 14 nights of recovery, runs, **data freshness**, and **the coach's own previous answers** (so it remembers what it told you last time). An AI can only be as good as its context. It can't know you skipped legs unless that's in the data.
+
+**2. The prompt files: the coach's rules and personality live in text.** In `prompts/`:
+- **`coaching_rules.md`** is the *system prompt*: who the coach is, everything about you, the training rules, and the tone ("on his case… no softening words… praise only what's earned, with numbers"). This is the one to edit if you want the coach to behave differently.
+- **`weekly_review.md`** and **`ask_coach.md`** are the *task*: what to do this time, field by field.
+
+**3. Calling Claude without the API.** `run_claude()` runs the `claude` command like you would in Terminal:
+```
+claude -p "Do the task…"  --output-format json  --json-schema {…}
+       --system-prompt-file prompts/coaching_rules.md  --no-session-persistence
+       --disallowedTools Bash Edit Write NotebookEdit WebFetch WebSearch
+```
+- The task + snapshot go in through **stdin** (like `cat file | claude -p`).
+- **`--json-schema`** forces the answer into a fixed shape, and it arrives in `structured_output`. The schema comes straight from Pydantic models (`ReviewOut`, `AskOut`), so the code and the AI agree on one definition.
+- It runs from an **empty folder** (`data/coach_workdir/`). Otherwise `claude -p` would load this repo's `CLAUDE.md`, whose coding instructions have nothing to do with coaching.
+- **Not `--bare`:** bare mode ignores your Pro login and needs a paid API key.
+- Tools that act or browse are turned off. The coach only needs the data we send.
+
+**4. Never trust the output blindly.** Even with a schema, the answer is validated again with Pydantic. A plan must pass the same `WeekPlan` model as the seed plan (7 days, Sunday start, valid efforts…) **plus coaching checks in code**:
+- **Hard rule:** any exercise containing "deadlift" rejects the whole answer. Your lower back isn't up to a language model's judgment.
+- **Soft rules → warnings shown on the preview:** a run next to a leg day, fewer than two leg days, Saturday not a rest day.
+
+**5. A human approves every change.** Plans are stored as `proposed` and only become real when you press **Apply**. When applying this week's plan, days already past are kept as they were: the coach can't rewrite history.
+
+### Why a background thread + polling
+A review takes 1–2 minutes, and a web request shouldn't hang that long. So `POST /api/coach/review` creates a row in `coach_runs` (status `running`), starts a **background thread**, and returns the id immediately. The page asks `GET /api/coach/runs/{id}` every 2.5 seconds until it's `done` or `error`. That's why you can leave the page and come back. A lock allows **one coach call at a time**; a run cut off by a server restart is marked "Interrupted".
+
+### Errors in plain words
+The `claude` command's failures are translated: not installed → the install command; not logged in → "run `claude` once and log in"; usage limit → "try again after it resets"; no `structured_output` → "not in the required format, try again".
+
+### Testing something that costs money and changes every time
+The real `claude` never runs in tests (`tests/test_coach.py`):
+- a **fake runner** (a Python function returning a canned answer) tests everything around the call: plans proposed only on Saturdays, deadlifts rejected, Apply keeping past days, only one call at a time;
+- a **fake `claude` program** (a 4-line shell script that prints canned JSON) tests how real CLI output is read: success, usage limit, not logged in, missing answer.
+For the browser check, a slightly bigger stand-in printed a realistic blunt review after a 4-second pause, so the spinner, chat, review card and Apply button could all be clicked through for real.
+
+**Try it**
+- Read `prompts/coaching_rules.md`. Don't like a rule or the tone? Change it. That's prompt engineering, and the next answer follows it.
+- After your first real review, look at the raw stored answer: `sqlite3 data/coach.db "SELECT response_json FROM coach_runs ORDER BY id DESC LIMIT 1;"`
+- Ask the same question twice. The answers won't be identical. That's exactly why the readiness call is a rule-based function and not the AI.
+
+---
+
+## 16. File map and reading order
 
 ```
 app/
@@ -559,6 +611,11 @@ app/
   readiness.py   train / lighter / rest rules        ← review this
   week.py        planned vs done, recovery trends
   progress.py    best set per session, stalled lifts
+  coach.py       snapshot → claude -p → validate → save
+prompts/
+  coaching_rules.md  the coach's system prompt: you, the rules, the tone   ← edit to change the coach
+  weekly_review.md   the weekly review task
+  ask_coach.md       the ask-coach task
 tests/
   test_garmin.py     tests with a fake Garmin
   test_strong.py     sample CSV in tests/fixtures/
@@ -568,10 +625,12 @@ tests/
   test_plan.py       plan shape, carry-over, coaching rules
   test_readiness.py  the readiness rules, one test per rule
   test_progress.py   best sets, stalls, planned vs done
+  test_coach.py      the coach with a fake runner and a fake `claude`
 static/
   index.html/app.js        Today: workout, log, readiness, this week
   plan.html/.js            Week: plan vs done
   progress.html/.js        Progress: lifts, stalls, bodyweight, recovery
+  coach.html/.js           Coach: ask, weekly review, freshness, Apply
   settings.html/.js        theme, Strong upload, Garmin sync
   common.js                shared helpers, icons, tab bar, dayHtml()
   charts.js                the drag-to-scrub charts
