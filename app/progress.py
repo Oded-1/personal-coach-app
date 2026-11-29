@@ -1,0 +1,71 @@
+"""Lift progress: best set per session, and lifts that have stopped improving.
+
+"Best set" = the set with the highest estimated 1RM (your estimate_1rm in
+app/lifts.py), so a heavy 5 and a lighter 8 can be compared on one scale.
+Warm-up sets (W) are ignored.
+"""
+
+import sqlite3
+from datetime import date, timedelta
+
+from app.lifts import estimate_1rm
+
+STALL_DAYS = 21        # no new best for 3+ weeks = stalled (CLAUDE.md rule)
+LOOKBACK_DAYS = 90     # what counts as "recent" when looking for bests
+MIN_SESSIONS = 3       # need at least this many sessions before calling anything stalled
+
+
+def exercises(conn: sqlite3.Connection) -> list[dict]:
+    """Every exercise you've logged, most-trained first (for the picker)."""
+    return [dict(r) for r in conn.execute(
+        "SELECT exercise, COUNT(DISTINCT workout_start) AS sessions, MAX(date) AS last "
+        "FROM strong_sets WHERE set_order != 'W' GROUP BY exercise "
+        "ORDER BY sessions DESC, last DESC"
+    )]
+
+
+def best_sets(conn: sqlite3.Connection, exercise: str, since: date | None = None) -> list[dict]:
+    """One point per session: the set with the best est. 1RM. Oldest first."""
+    rows = conn.execute(
+        "SELECT workout_start, date, weight_kg, reps FROM strong_sets "
+        "WHERE exercise = ? AND set_order != 'W' AND date >= ? ORDER BY workout_start",
+        (exercise, since.isoformat() if since else "0000"),
+    ).fetchall()
+    best: dict[str, dict] = {}
+    for r in rows:
+        e1rm = estimate_1rm(r["weight_kg"], r["reps"])
+        if e1rm is None:          # bodyweight-only or out-of-range reps: can't estimate
+            continue
+        current = best.get(r["workout_start"])
+        if current is None or e1rm > current["e1rm"]:
+            best[r["workout_start"]] = {"date": r["date"], "weight_kg": r["weight_kg"],
+                                        "reps": r["reps"], "e1rm": round(e1rm, 1)}
+    return list(best.values())
+
+
+def stalled_lifts(conn: sqlite3.Connection, today: date) -> list[dict]:
+    """Lifts you're still training whose best est. 1RM hasn't improved in STALL_DAYS+.
+
+    For each exercise trained in the last 2 weeks: walk through the last 90 days of
+    sessions in order and remember the date of the most recent new best. If that
+    date is 21+ days ago, the lift is stalled.
+    """
+    since = today - timedelta(days=LOOKBACK_DAYS)
+    recent_cutoff = (today - timedelta(days=14)).isoformat()
+    out = []
+    for ex in exercises(conn):
+        if ex["last"] < recent_cutoff:
+            continue                                   # not training it right now
+        sessions = best_sets(conn, ex["exercise"], since)
+        if len(sessions) < MIN_SESSIONS:
+            continue
+        best, best_date = 0.0, None
+        for s in sessions:
+            if s["e1rm"] > best:
+                best, best_date = s["e1rm"], s["date"]
+        days_since = (today - date.fromisoformat(best_date)).days
+        if days_since >= STALL_DAYS:
+            out.append({"exercise": ex["exercise"], "best_e1rm": best, "best_date": best_date,
+                        "days_since_best": days_since, "last_e1rm": sessions[-1]["e1rm"],
+                        "sessions": len(sessions)})
+    return sorted(out, key=lambda x: -x["days_since_best"])

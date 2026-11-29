@@ -1,0 +1,110 @@
+"""This week, planned vs done.
+
+Lifting comes from Strong (only as fresh as your last upload); runs come from Garmin.
+A planned lifting day counts as done if Strong has any workout on that date.
+"""
+
+import sqlite3
+from datetime import date, timedelta
+
+from app import plan
+
+RUN_TYPES = ("running", "treadmill_running", "trail_running", "track_running", "indoor_running")
+
+
+def pace(avg_speed_mps: float | None) -> str | None:
+    """Meters per second → "5:29" min/km."""
+    if not avg_speed_mps:
+        return None
+    sec = round(1000 / avg_speed_mps)
+    return f"{sec // 60}:{sec % 60:02d}"
+
+
+def week_summary(conn: sqlite3.Connection, day: date, today: date) -> dict:
+    """`day` picks the week (any date inside it); `today` decides what's past or upcoming.
+    They're separate so viewing last week still marks its days done/missed correctly."""
+    p = plan.get_week(conn, day)
+    first, last = p.week_start.isoformat(), (p.week_start + timedelta(days=6)).isoformat()
+
+    lifted = {
+        r["date"]: {"sets": r["sets"], "exercises": r["exercises"]}
+        for r in conn.execute(
+            "SELECT date, COUNT(*) AS sets, COUNT(DISTINCT exercise) AS exercises "
+            "FROM strong_sets WHERE date BETWEEN ? AND ? GROUP BY date", (first, last))
+    }
+    marks = ",".join("?" for _ in RUN_TYPES)
+    runs: dict[str, list] = {}
+    for r in conn.execute(
+        f"SELECT date, distance_m, duration_s, avg_speed_mps, avg_hr FROM garmin_activities "
+        f"WHERE date BETWEEN ? AND ? AND type_key IN ({marks}) ORDER BY start_local",
+        (first, last, *RUN_TYPES),
+    ):
+        runs.setdefault(r["date"], []).append({
+            "km": round((r["distance_m"] or 0) / 1000, 2),
+            "minutes": round((r["duration_s"] or 0) / 60),
+            "pace": pace(r["avg_speed_mps"]),
+            "avg_hr": round(r["avg_hr"]) if r["avg_hr"] else None,
+        })
+
+    days, lifts_planned, lifts_done, runs_planned, runs_done = [], 0, 0, 0, 0
+    for i, d in enumerate(p.days):
+        day = p.date_of(i)
+        iso = day.isoformat()
+        planned_lift = bool(d.lifts)
+        did_lift = iso in lifted
+        if planned_lift:
+            lifts_planned += 1
+            lifts_done += did_lift
+        runs_planned += len(d.runs)
+        runs_done += len(runs.get(iso, []))
+
+        if did_lift or (runs.get(iso) and not planned_lift):
+            status = "done"
+        elif not planned_lift and not d.runs:
+            status = "rest"
+        elif day > today:
+            status = "upcoming"
+        elif day == today:
+            status = "today"
+        else:
+            status = "missed"
+
+        days.append({
+            "date": iso,
+            "weekday": plan.WEEKDAYS[i],
+            "title": d.title,
+            "status": status,
+            "lifted": lifted.get(iso),
+            "runs": runs.get(iso, []),
+            "runs_planned": len(d.runs),
+        })
+
+    last_strong = conn.execute("SELECT MAX(date) FROM strong_sets").fetchone()[0]
+    # If a past lifting day this week looks missed but Strong's newest workout is older
+    # than that day, the workout may just not be uploaded yet.
+    maybe_not_uploaded = any(
+        d["status"] == "missed" and (last_strong is None or last_strong < d["date"]) for d in days
+    )
+    return {
+        "week_start": first,
+        "days": days,
+        "lifts": {"done": lifts_done, "planned": lifts_planned},
+        "runs": {"done": runs_done, "planned": runs_planned},
+        "last_strong_workout": last_strong,
+        "maybe_not_uploaded": maybe_not_uploaded,
+    }
+
+
+def recovery_trend(conn: sqlite3.Connection, today: date, days: int = 30) -> dict:
+    """Night-by-night sleep, HRV and resting HR for the Progress charts."""
+    since = (today - timedelta(days=days - 1)).isoformat()
+    sleep = [{"date": r["date"], "value": round(r["sleep_s"] / 3600, 2), "score": r["sleep_score"]}
+             for r in conn.execute("SELECT date, sleep_s, sleep_score FROM garmin_sleep "
+                                   "WHERE date >= ? AND sleep_s > 0 ORDER BY date", (since,))]
+    hrv = [{"date": r["date"], "value": r["last_night_avg"], "status": r["status"]}
+           for r in conn.execute("SELECT date, last_night_avg, status FROM garmin_hrv "
+                                 "WHERE date >= ? AND last_night_avg IS NOT NULL ORDER BY date", (since,))]
+    rhr = [{"date": r["date"], "value": r["resting_hr"]}
+           for r in conn.execute("SELECT date, resting_hr FROM garmin_daily "
+                                 "WHERE date >= ? AND resting_hr IS NOT NULL ORDER BY date", (since,))]
+    return {"sleep": sleep, "hrv": hrv, "rhr": rhr}

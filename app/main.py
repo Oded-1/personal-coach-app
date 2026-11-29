@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
-from app import bodyweight, db, garmin, plan, strong
+from app import bodyweight, db, garmin, plan, progress, readiness, strong, week
 
 # Read settings/secrets from .env into environment variables.
 # Existing environment variables win, so .env never overrides something set on purpose.
@@ -61,6 +61,12 @@ def index() -> FileResponse:
 def plan_page() -> FileResponse:
     """The whole week's plan, Sunday to Saturday."""
     return FileResponse(STATIC_DIR / "plan.html")
+
+
+@app.get("/progress")
+def progress_page() -> FileResponse:
+    """Lift progress, stalled lifts, bodyweight and recovery trends."""
+    return FileResponse(STATIC_DIR / "progress.html")
 
 
 @app.get("/settings")
@@ -172,6 +178,70 @@ async def save_plan(request: Request):
     try:
         plan.save_plan(conn, new_plan)
         return plan.week_view(new_plan, date.today())
+    finally:
+        conn.close()
+
+
+# --- readiness, this week, progress ------------------------------------------------
+
+@app.get("/api/readiness")
+def get_readiness():
+    """Today's call (train / lighter / rest) from last night's numbers."""
+    conn = db.connect()
+    try:
+        today = date.today()
+        todays_plan = plan.today_view(conn, today)["day"]
+        rest_day = not todays_plan["lifts"] and not todays_plan["runs"]
+        return readiness.today_readiness(conn, today, rest_day=rest_day)
+    finally:
+        conn.close()
+
+
+@app.get("/api/week-summary")
+def get_week_summary(day: date | None = None):
+    """Planned vs done for the week containing `day` (default: this week)."""
+    conn = db.connect()
+    try:
+        return week.week_summary(conn, day or date.today(), date.today())
+    finally:
+        conn.close()
+
+
+@app.get("/api/recovery")
+def get_recovery(days: int = 30):
+    """Night-by-night sleep, HRV and resting HR."""
+    conn = db.connect()
+    try:
+        return week.recovery_trend(conn, date.today(), days=max(7, min(days, 365)))
+    finally:
+        conn.close()
+
+
+@app.get("/api/progress/exercises")
+def get_exercises():
+    conn = db.connect()
+    try:
+        return progress.exercises(conn)
+    finally:
+        conn.close()
+
+
+@app.get("/api/progress/lift")
+def get_lift_progress(exercise: str, days: int = 180):
+    """Best set per session for one exercise, oldest first."""
+    conn = db.connect()
+    try:
+        since = date.today() - timedelta(days=max(7, min(days, 3650)))
+        return {"exercise": exercise, "sessions": progress.best_sets(conn, exercise, since)}
+    finally:
+        conn.close()
+
+
+@app.get("/api/progress/stalled")
+def get_stalled():
+    conn = db.connect()
+    try:
+        return progress.stalled_lifts(conn, date.today())
     finally:
         conn.close()
 

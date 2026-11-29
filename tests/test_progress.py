@@ -1,0 +1,135 @@
+"""Tests for lift progress (app/progress.py) and the week summary (app/week.py)."""
+
+from datetime import date
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import db, plan, progress, week
+from app.main import app
+
+TODAY = date(2026, 11, 29)   # a Sunday
+
+
+@pytest.fixture
+def conn(tmp_path):
+    c = db.connect(tmp_path / "test.db")
+    yield c
+    c.close()
+
+
+def add_set(conn, day, exercise, weight, reps, order="1", time="18:00:00"):
+    conn.execute(
+        "INSERT INTO strong_sets (workout_start, date, workout_name, exercise, set_order, weight_kg, reps, rpe) "
+        "VALUES (?, ?, 'W', ?, ?, ?, ?, NULL)", (f"{day} {time}", day, exercise, order, weight, reps))
+    conn.commit()
+
+
+# --- best_sets -------------------------------------------------------------------------------
+
+def test_best_set_per_session_uses_est_1rm(conn):
+    add_set(conn, "2026-11-01", "Bench", 80, 8)      # best of the session
+    add_set(conn, "2026-11-01", "Bench", 85, 3)
+    add_set(conn, "2026-11-01", "Bench", 40, 10, order="W")   # warm-up: ignored
+    s = progress.best_sets(conn, "Bench")
+    assert len(s) == 1
+    assert (s[0]["weight_kg"], s[0]["reps"]) == (80, 8)
+
+
+def test_bodyweight_sets_are_skipped(conn):
+    add_set(conn, "2026-11-01", "Pull Up", 0, 10)
+    assert progress.best_sets(conn, "Pull Up") == []
+
+
+def test_sessions_come_oldest_first(conn):
+    add_set(conn, "2026-11-08", "Bench", 82.5, 6)
+    add_set(conn, "2026-11-01", "Bench", 80, 6)
+    assert [s["date"] for s in progress.best_sets(conn, "Bench")] == ["2026-11-01", "2026-11-08"]
+
+
+# --- stalled_lifts ------------------------------------------------------------------------------
+
+def test_lift_with_no_new_best_for_3_weeks_is_stalled(conn):
+    add_set(conn, "2026-11-01", "Bench", 90, 3)      # best
+    add_set(conn, "2026-11-12", "Bench", 85, 3)
+    add_set(conn, "2026-11-25", "Bench", 85, 3)
+    stalled = progress.stalled_lifts(conn, TODAY)
+    assert [s["exercise"] for s in stalled] == ["Bench"]
+    assert stalled[0]["days_since_best"] == 28
+
+
+def test_lift_with_a_recent_best_is_not_stalled(conn):
+    add_set(conn, "2026-11-01", "Bench", 80, 6)
+    add_set(conn, "2026-11-12", "Bench", 80, 7)
+    add_set(conn, "2026-11-25", "Bench", 82.5, 7)    # new best 4 days ago
+    assert progress.stalled_lifts(conn, TODAY) == []
+
+
+def test_lifts_you_stopped_doing_are_not_listed(conn):
+    for d in ("2026-10-01", "2026-10-08", "2026-10-15"):
+        add_set(conn, d, "Old Lift", 50, 8)
+    assert progress.stalled_lifts(conn, TODAY) == []
+
+
+def test_too_few_sessions_to_judge(conn):
+    add_set(conn, "2026-11-01", "Bench", 90, 3)
+    add_set(conn, "2026-11-25", "Bench", 85, 3)
+    assert progress.stalled_lifts(conn, TODAY) == []
+
+
+# --- week summary -------------------------------------------------------------------------------
+
+def test_week_summary_marks_done_missed_and_upcoming(conn):
+    # Seed plan: Sun Legs A, Mon Push A, Tue Pull A + easy run, Wed Push B + tempo, Thu Pull B, Fri Legs B, Sat rest
+    add_set(conn, "2026-11-29", "Leg Press", 70, 10)           # Sunday done
+    conn.execute("INSERT INTO garmin_activities (activity_id, date, start_local, type_key, distance_m, "
+                 "duration_s, avg_speed_mps, avg_hr, raw, synced_at) VALUES (1, '2026-12-01', '2026-12-01 07:00', "
+                 "'running', 5000, 1800, 2.78, 140, '{}', 'x')")
+    conn.commit()
+    s = week.week_summary(conn, date(2026, 12, 2), date(2026, 12, 2))   # viewed on Wednesday
+    status = {d["weekday"]: d["status"] for d in s["days"]}
+    assert status["Sunday"] == "done"
+    assert status["Monday"] == "missed"
+    assert status["Tuesday"] == "missed"           # ran, but the planned lift wasn't logged
+    assert status["Wednesday"] == "today"
+    assert status["Thursday"] == "upcoming"
+    assert status["Saturday"] == "rest"
+    assert s["lifts"] == {"done": 1, "planned": 6}
+    assert s["runs"] == {"done": 1, "planned": 2}
+    assert s["days"][2]["runs"][0]["pace"] == "6:00"
+
+
+def test_missed_days_after_the_last_strong_upload_are_flagged(conn):
+    add_set(conn, "2026-11-29", "Leg Press", 70, 10)
+    s = week.week_summary(conn, date(2026, 12, 2), date(2026, 12, 2))
+    assert s["maybe_not_uploaded"] is True         # Mon/Tue missed, but Strong ends Sunday
+
+
+def test_viewing_last_week_marks_its_past_days_missed_not_upcoming(conn):
+    # Bug found in the browser: the week being viewed was also used as "today",
+    # so last week's empty days showed as upcoming instead of missed.
+    s = week.week_summary(conn, date(2026, 11, 22), today=date(2026, 11, 29))
+    assert {d["status"] for d in s["days"] if d["title"] != "Rest"} == {"missed"}
+
+
+def test_pace_format():
+    assert week.pace(2.78) == "6:00"
+    assert week.pace(None) is None
+
+
+# --- routes ---------------------------------------------------------------------------------------
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("COACH_DB", str(tmp_path / "test.db"))
+    return TestClient(app)
+
+
+def test_new_routes_answer(client):
+    for path in ("/api/readiness", "/api/week-summary", "/api/recovery", "/api/progress/exercises",
+                 "/api/progress/stalled", "/api/progress/lift?exercise=Bench", "/progress"):
+        assert client.get(path).status_code == 200, path
+
+
+def test_readiness_route_with_no_data_is_unknown_or_rest_day(client):
+    assert client.get("/api/readiness").json()["call"] in ("unknown", "rest_day")
