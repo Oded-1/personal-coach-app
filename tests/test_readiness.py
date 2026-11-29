@@ -29,20 +29,39 @@ def test_one_yellow_flag_still_trains():
     assert call(sleep_h=6.0) == "train"            # short-ish sleep alone isn't enough
 
 
-def test_two_yellow_flags_go_lighter():
-    assert call(sleep_h=6.0, body_battery=45) == "lighter"
+def test_yellow_flags_alone_never_change_the_plan():
+    # all four numbers a bit off, but none badly: still train
+    assert call(sleep_h=6.0, hrv=55, body_battery=35, rhr=57) == "train"
 
 
-def test_one_red_flag_goes_lighter():
-    assert call(sleep_h=4.5) == "lighter"
+def test_one_red_flag_alone_still_trains():
+    assert call(sleep_h=4.5) == "train"            # one bad night's sleep: train anyway
 
 
-def test_two_red_flags_mean_rest():
-    assert call(sleep_h=4.5, body_battery=20) == "rest"
+def test_body_battery_under_20_alone_goes_lighter():
+    # Body Battery gets extra say: a nearly empty battery is enough by itself.
+    assert call(body_battery=18) == "lighter"
 
 
-def test_one_red_plus_two_yellow_means_rest():
-    assert call(sleep_h=4.5, body_battery=45, rhr=57) == "rest"
+def test_body_battery_of_20_is_not_red():
+    assert call(body_battery=20) == "train"
+
+
+def test_two_red_flags_go_lighter():
+    assert call(sleep_h=4.5, hrv=45) == "lighter"
+
+
+def test_one_red_plus_two_yellow_goes_lighter():
+    assert call(sleep_h=4.5, body_battery=35, rhr=57) == "lighter"
+
+
+def test_two_red_flags_are_not_enough_for_rest():
+    assert call(sleep_h=4.5, body_battery=15) != "rest"
+
+
+def test_three_red_flags_mean_rest():
+    # rest is for rare, clearly bad mornings: three of four numbers far off
+    assert call(sleep_h=4.5, hrv=45, body_battery=15) == "rest"
 
 
 def test_planned_rest_day_is_always_rest_day():
@@ -83,7 +102,7 @@ def test_hrv_is_never_flagged_without_an_average():
     assert _level("hrv", hrv=30, hrv_avg=None) == "good"
 
 
-@pytest.mark.parametrize("bb, level", [(90, "good"), (50, "good"), (49, "warn"), (25, "warn"), (24, "bad")])
+@pytest.mark.parametrize("bb, level", [(90, "good"), (40, "good"), (39, "warn"), (20, "warn"), (19, "bad")])
 def test_body_battery(bb, level):
     assert _level("body_battery", body_battery=bb) == level
 
@@ -96,9 +115,9 @@ def test_resting_hr_above_your_average(rhr, level):
 # --- the reason line ------------------------------------------------------------------------
 
 def test_reason_lists_red_flags_first():
-    r = readiness.readiness({**NORMAL, "body_battery": 45, "sleep_h": 4.5})
+    r = readiness.readiness({**NORMAL, "body_battery": 35, "sleep_h": 4.5})
     assert r["reason"].startswith("Slept only 4.5 h")
-    assert "Body Battery 45" in r["reason"]
+    assert "Body Battery 35" in r["reason"]
 
 
 def test_reason_for_a_good_night():

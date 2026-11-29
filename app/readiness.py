@@ -7,10 +7,14 @@ HOW IT DECIDES
 Each of last night's numbers is checked against YOUR OWN normal (your last 30 days),
 not against population averages, and gets a level:
     "good", "warn" (yellow flag) or "bad" (red flag).
-Then:
-    2+ red flags, or 1 red + 2 yellow  → SWAP OR REST
-    1 red flag, or 2+ yellow flags      → GO LIGHTER
-    otherwise                           → TRAIN AS PLANNED
+Then (deliberately hard to trigger: rest is for rare, clearly bad mornings):
+    3+ red flags                                         → SWAP OR REST
+    2 red flags, or 1 red + 2 yellow,
+      or Body Battery under 20 on its own                → GO LIGHTER
+    otherwise (yellow flags alone, or a single red)      → TRAIN AS PLANNED
+
+Body Battery gets extra say: a very low morning charge (< 20) is enough to go
+lighter by itself, because it already blends sleep, HRV and stress into one number.
 
 Why HRV is compared to your 30-day average instead of Garmin's status: Garmin said
 "LOW" on 24 of 27 nights in November. A signal that's always on tells you nothing
@@ -32,13 +36,17 @@ SLEEP_SCORE_WARN = 60     # Garmin sleep score under 60: yellow flag (if hours l
 HRV_WARN_DROP = 0.12      # last night's HRV 12%+ below your 30-day average: yellow
 HRV_BAD_DROP = 0.25       # 25%+ below: red
 
-BB_BAD = 25               # morning Body Battery under 25: red
-BB_WARN = 50              # under 50: yellow
+BB_BAD = 20               # morning Body Battery under 20: red, and enough to go lighter on its own
+BB_WARN = 40              # under 40: yellow
 
 RHR_WARN_UP = 4           # resting HR 4+ bpm above your 30-day average: yellow
 RHR_BAD_UP = 8            # 8+ bpm above: red
 
 BASELINE_DAYS = 30        # "your normal" = the average of this many days before today
+
+REST_MIN_REDS = 3         # red flags needed for "swap or rest"
+LIGHTER_MIN_REDS = 2      # red flags needed for "go lighter" (or 1 red + LIGHTER_YELLOWS_WITH_RED)
+LIGHTER_YELLOWS_WITH_RED = 2
 
 CALLS = {
     "train": ("Train as planned", "Recovery looks normal. Push the last sets."),
@@ -119,9 +127,12 @@ def decide(metrics: list[dict], rest_day: bool = False) -> str:
         return "unknown"
     reds = sum(x["level"] == "bad" for x in metrics)
     yellows = sum(x["level"] == "warn" for x in metrics)
-    if reds >= 2 or (reds == 1 and yellows >= 2):
+    battery_empty = any(x["key"] == "body_battery" and x["level"] == "bad" for x in metrics)
+    if reds >= REST_MIN_REDS:
         return "rest"
-    if reds == 1 or yellows >= 2:
+    if (reds >= LIGHTER_MIN_REDS
+            or (reds == 1 and yellows >= LIGHTER_YELLOWS_WITH_RED)
+            or battery_empty):
         return "lighter"
     return "train"
 

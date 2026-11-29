@@ -504,10 +504,16 @@ A rule-based function, not AI: instant, free, and the same numbers always give t
    |---|---|---|
    | Sleep | < 6.5 h, or score < 60 | < 5 h |
    | HRV | 12% below your 30-day avg | 25% below |
-   | Body Battery (morning) | < 50 | < 25 |
+   | Body Battery (morning) | < 40 | < 20 |
    | Resting HR | 4+ bpm above your avg | 8+ bpm above |
 
-3. **Decision:** 2 reds (or 1 red + 2 yellows) → **Swap or rest**; 1 red or 2 yellows → **Go lighter**; otherwise **Train as planned**. A planned rest day is always "Rest day".
+3. **Decision** (deliberately hard to trigger, since rest is for rare, clearly bad mornings):
+   - **3+ red flags** → **Swap or rest**
+   - **2 reds, or 1 red + 2 yellows, or Body Battery under 20 on its own** → **Go lighter**
+   - otherwise (yellow flags alone, or a single red) → **Train as planned**
+   - A planned rest day is always "Rest day".
+
+   Body Battery gets extra say because it already blends sleep, HRV and stress into one number. Backtested on November: the old rules said go lighter 5 times and rest twice in 30 days; these say go lighter once and never rest.
 
 **Why HRV uses your average, not Garmin's status:** Garmin said "LOW" on 24 of 27 nights in November. A light that's always on can't tell you anything about *today*.
 
