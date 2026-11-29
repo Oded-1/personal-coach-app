@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Progress · Coach</title>
+  <script>try { const t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}</script>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="page">
+    <header class="header reveal">
+      <p class="eyebrow">Drag across a chart to see each day</p>
+      <h1 class="large-title">Progress</h1>
+    </header>
+
+    <!-- Lifts: pick an exercise, see the best set of every session -->
+    <section class="section reveal" style="--i: 1" id="lifts">
+      <h2 class="section-header">Lifts</h2>
+      <div class="card">
+        <label class="picker">
+          <span>Exercise</span>
+          <select id="exercise" aria-label="Exercise"></select>
+        </label>
+        <div class="card padded" style="box-shadow: none; padding: 12px 20px 0; border-radius: 0">
+          <div class="segmented" role="group" aria-label="Time range" id="range">
+            <button type="button" data-days="90">3M</button>
+            <button type="button" data-days="180">6M</button>
+            <button type="button" data-days="3650">All</button>
+          </div>
+        </div>
+        <div id="lift-chart"></div>
+        <div class="stat-row" id="lift-stats"></div>
+      </div>
+      <p class="section-footer">Each point is your best set that session, as estimated 1-rep max (your estimate_1rm). It lets a heavy 5 and a lighter 8 be compared.</p>
+    </section>
+
+    <section class="section reveal" style="--i: 2" id="stalled-section">
+      <h2 class="section-header">Stalled lifts</h2>
+      <div class="card" id="stalled"></div>
+      <p class="section-footer">No new best in 3+ weeks. Tap one to see its chart. Your coach will prescribe a fix in the weekly review.</p>
+    </section>
+
+    <section class="section reveal" style="--i: 3">
+      <h2 class="section-header">Bodyweight</h2>
+      <div class="card">
+        <div id="bw-chart"></div>
+        <details>
+          <summary>Show history</summary>
+          <div id="bw-list"></div>
+        </details>
+      </div>
+      <p class="section-footer" id="bw-footer">Goal: the 7-day average rising 0.25–0.4 kg a week.</p>
+    </section>
+
+    <section class="section reveal" style="--i: 4">
+      <h2 class="section-header">Recovery · last 30 nights</h2>
+      <div class="card"><div id="sleep-chart"></div></div>
+      <div class="card" style="margin-top: 12px"><div id="hrv-chart"></div></div>
+      <div class="card" style="margin-top: 12px"><div id="rhr-chart"></div></div>
+      <p class="section-footer">HRV is a night-to-night signal: compare it with your own average, not with other people.</p>
+    </section>
+  </main>
+
+  <script src="/static/common.js"></script>
+  <script src="/static/charts.js"></script>
+  <script src="/static/progress.js"></script>
+</body>
+</html>

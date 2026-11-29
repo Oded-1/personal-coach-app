@@ -1,14 +1,12 @@
-// Today page. Plain JavaScript, no framework: each section loads its data from
-// our /api routes with fetch() and redraws itself when something changes.
-// Shared helpers ($, api, toast, icon, dayHtml…) live in common.js.
-
-// --- header -----------------------------------------------------------------------------
+// Today page: today's workout, quick log, readiness, this week.
+// Each section loads its own data from our /api routes with fetch().
+// Shared helpers ($, api, toast, icon, dayHtml, timeAgo…) live in common.js.
 
 $("date-line").textContent = new Date().toLocaleDateString("en-GB", {
   weekday: "long", day: "numeric", month: "long",
 });
 
-// --- today's workout ---------------------------------------------------------------------
+// --- 1. today's workout ---------------------------------------------------------------------
 
 async function loadToday() {
   const card = $("workout");
@@ -24,18 +22,7 @@ async function loadToday() {
   }
 }
 
-// --- log: weigh-in + sync ------------------------------------------------------------------
-
-function timeAgo(iso) {
-  if (!iso) return "Never synced";
-  const minutes = Math.round((Date.now() - new Date(iso)) / 60000);
-  if (minutes < 1) return "Synced just now";
-  if (minutes < 60) return `Synced ${minutes} min ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `Synced ${hours} h ago`;
-  const days = Math.round(hours / 24);
-  return `Synced ${days} day${days > 1 ? "s" : ""} ago`;
-}
+// --- 2. log: weigh-in + sync ------------------------------------------------------------------
 
 function drawSyncButton(busy) {
   const btn = $("sync-btn");
@@ -48,9 +35,8 @@ async function loadSyncStatus() {
   try {
     const s = await api("/api/sync");
     drawSyncButton(s.running);
-    $("sync-status").textContent = s.running ? "Syncing…" : timeAgo(s.last_synced);
-    // The app syncs by itself on start; if that's still running, check again shortly.
-    if (s.running) setTimeout(loadSyncStatus, 3000);
+    $("sync-status").textContent = s.running ? "Syncing…" : timeAgo(s.last_synced, "Synced ");
+    if (s.running) setTimeout(loadSyncStatus, 3000);   // the start-up sync may still be running
   } catch { /* leave the status as it was */ }
 }
 
@@ -59,8 +45,10 @@ async function syncNow() {
   $("sync-status").textContent = "Syncing…";
   try {
     const r = await api("/api/sync", { method: "POST" });
-    $("sync-status").textContent = timeAgo(r.last_synced);
+    $("sync-status").textContent = timeAgo(r.last_synced, "Synced ");
     toast(`Synced ${r.counts.activities} activities and ${r.counts.sleep} nights`);
+    loadReadiness();     // new sleep/HRV data may change today's call
+    loadWeek();
   } catch (err) {
     toast(err.message, "bad");
     loadSyncStatus();
@@ -69,70 +57,19 @@ async function syncNow() {
   }
 }
 
-// --- bodyweight -----------------------------------------------------------------------------
-
-// A small line chart drawn as SVG by hand: a soft area, the line, a dashed
-// average and today's point.
-function chart(entries) {
-  const pts = [...entries].reverse();                   // oldest → newest
-  if (pts.length < 2) return "";
-  const w = 300, h = 88;
-  const vals = pts.map((e) => e.weight_kg);
-  const min = Math.min(...vals) - 0.2, max = Math.max(...vals) + 0.2;
-  const x = (i) => (i / (pts.length - 1)) * w;
-  const y = (v) => 6 + (1 - (v - min) / (max - min)) * (h - 12);
-  const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
-  const line = pts.map((e, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(e.weight_kg).toFixed(1)}`).join(" ");
-  const area = `${line} L${w},${h} L0,${h} Z`;
-  const last = pts.length - 1;
-  return `<svg class="chart" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
-      <path class="area" d="${area}"/>
-      <line class="avg" x1="0" x2="${w}" y1="${y(avg)}" y2="${y(avg)}"/>
-      <path class="line" d="${line}"/>
-      <circle class="now" cx="${x(last)}" cy="${y(pts[last].weight_kg)}" r="5"/>
-    </svg>
-    <div class="chart-axis">
-      <span>${niceDate(pts[0].date, { day: "numeric", month: "short" })}</span>
-      <span>Average ${avg.toFixed(1)} kg</span>
-      <span>${niceDate(pts[last].date, { day: "numeric", month: "short" })}</span>
-    </div>`;
-}
-
-function drawWeights(data) {
+function drawWeighFooter(data) {
+  const today = isoDate(new Date());
   const latest = data.entries[0];
-  const shown = data.avg_7d ?? latest?.weight_kg;
-  $("bw-avg").innerHTML = shown != null ? `${shown.toFixed(1)}<span class="unit">kg</span>` : `–<span class="unit">kg</span>`;
-  $("bw-count").textContent = data.entries.length ? `${data.entries.length} in 30 days` : "";
-
-  // Weight going UP is good here (the goal is to gain), so up = green.
-  const c = data.change_7d;
-  $("bw-delta").innerHTML = c == null ? "" :
-    `<span class="pill ${c > 0.05 ? "positive" : c < -0.05 ? "negative" : ""}">${c > 0 ? "+" : ""}${c.toFixed(2)} kg this week</span>`;
-
-  $("bw-chart").innerHTML = data.entries.length > 1
-    ? chart(data.entries)
-    : '<p class="footnote secondary" style="margin-top: 16px">Weigh in each morning, before eating. The trend shows up after a few days.</p>';
-
-  const list = $("bw-list");
-  list.innerHTML = "";
-  for (const e of data.entries.slice(0, 14)) {
-    const row = document.createElement("div");
-    row.className = "row";
-    row.innerHTML = `<span>${niceDate(e.date, { weekday: "long", day: "numeric", month: "short" })}</span>
-      <span class="value">${e.weight_kg.toFixed(1)} kg</span><button class="delete" type="button">Delete</button>`;
-    row.querySelector("button").onclick = () => deleteWeight(e.date);
-    list.appendChild(row);
+  const parts = [];
+  if (latest && latest.date === today) parts.push(`Today: ${latest.weight_kg.toFixed(1)} kg ✓`);
+  else parts.push("Weigh in each morning, before eating.");
+  if (data.avg_7d != null) {
+    let s = `7-day average ${data.avg_7d.toFixed(1)} kg`;
+    if (data.change_7d != null) s += ` (${data.change_7d > 0 ? "+" : ""}${data.change_7d.toFixed(2)} vs last week)`;
+    parts.push(s);
   }
-
-  if (latest) $("weight").placeholder = `${latest.weight_kg.toFixed(1)}`;
-}
-
-async function loadWeights() {
-  try {
-    drawWeights(await api("/api/bodyweight"));
-  } catch (err) {
-    toast(err.message, "bad");
-  }
+  $("weigh-footer").textContent = parts.join(" · ");
+  if (latest) $("weight").placeholder = latest.weight_kg.toFixed(1);
 }
 
 async function saveWeight(event) {
@@ -149,7 +86,7 @@ async function saveWeight(event) {
     toast(`Saved ${data.saved.weight_kg.toFixed(1)} kg`);
     input.value = "";
     input.blur(); // close the phone keyboard
-    drawWeights(data);
+    drawWeighFooter(data);
   } catch (err) {
     toast(err.message, "bad");
   } finally {
@@ -157,25 +94,74 @@ async function saveWeight(event) {
   }
 }
 
-async function deleteWeight(day) {
-  if (!confirm(`Delete the weigh-in for ${niceDate(day)}?`)) return;
+// --- 3. readiness -------------------------------------------------------------------------------
+
+const READY_ICON = { train: "check", lighter: "lighter", rest: "moon", rest_day: "moon", unknown: "question" };
+
+async function loadReadiness() {
+  const card = $("readiness");
   try {
-    drawWeights(await api(`/api/bodyweight/${day}`, { method: "DELETE" }));
-    toast("Deleted");
+    const r = await api("/api/readiness");
+    card.dataset.call = r.call;
+    const metrics = r.metrics.length ? `<div class="metrics">${r.metrics.map((m) => `
+      <div class="metric" data-level="${m.level}">
+        <div class="mv">${esc(m.value)}<small>${esc(m.unit)}</small></div>
+        <div class="ml">${esc(m.label)}</div>
+        <div class="md">${esc(m.detail)}</div>
+      </div>`).join("")}</div>` : "";
+    card.innerHTML = `
+      <div class="ready-head">
+        <div class="ready-icon">${icon(READY_ICON[r.call] || "question", 24)}</div>
+        <div>
+          <div class="ready-title">${esc(r.title)}</div>
+          ${r.reason ? `<p class="ready-reason">${esc(r.reason)}</p>` : ""}
+          <p class="ready-advice">${esc(r.advice)}</p>
+        </div>
+      </div>${metrics}`;
+    $("readiness-footer").textContent = r.call === "unknown" && r.latest_night
+      ? `Latest night in Garmin: ${niceDate(r.latest_night, { weekday: "long", day: "numeric", month: "short" })} morning.`
+      : "Compared with your own last 30 days. Green = normal, orange = a bit off, red = well off.";
   } catch (err) {
-    toast(err.message, "bad");
+    card.innerHTML = `<div class="ready-head"><p class="secondary">${esc(err.message)}</p></div>`;
   }
 }
 
-// --- start-up ---------------------------------------------------------------------------
+// --- 4. this week ------------------------------------------------------------------------------
+
+function progressRow(label, done, planned) {
+  const pct = planned ? Math.min(100, (done / planned) * 100) : 0;
+  return `<div>
+    <div class="prow-top"><span>${label}</span><span class="count">${done} of ${planned}</span></div>
+    <div class="track"><span style="width: ${pct}%"></span></div>
+  </div>`;
+}
+
+async function loadWeek() {
+  try {
+    const w = await api("/api/week-summary");
+    $("week-rows").innerHTML = progressRow("Lifting sessions", w.lifts.done, w.lifts.planned) +
+                               progressRow("Runs", w.runs.done, w.runs.planned);
+    $("week-footer").textContent = w.maybe_not_uploaded
+      ? "Some days look missed. If you trained, upload your Strong export in Settings."
+      : w.last_strong_workout
+        ? `Lifting from Strong, last workout ${niceDate(w.last_strong_workout)}. Runs from Garmin.`
+        : "Upload your Strong export in Settings to track lifting sessions.";
+  } catch (err) {
+    $("week-rows").innerHTML = `<p class="secondary">${esc(err.message)}</p>`;
+  }
+}
+
+// --- start-up -----------------------------------------------------------------------------------
 
 tabbar("today");
 drawSyncButton(false);
 $("sync-btn").addEventListener("click", syncNow);
 $("weigh-form").addEventListener("submit", saveWeight);
 loadToday();
-loadWeights();
 loadSyncStatus();
+api("/api/bodyweight").then(drawWeighFooter).catch(() => {});
+loadReadiness();
+loadWeek();
 api("/api/health")
   .then(() => { $("health").textContent = "Server online"; })
   .catch(() => { $("health").textContent = "Server unreachable"; $("health").className = "negative"; });

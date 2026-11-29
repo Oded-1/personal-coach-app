@@ -16,7 +16,7 @@
       <h1 class="large-title">Today</h1>
     </header>
 
-    <!-- Today's workout: the most important thing on the page -->
+    <!-- 1. Today's workout: the most important thing on the page -->
     <section class="section reveal" style="--i: 1">
       <div class="card" id="workout">
         <div class="workout-head">
@@ -26,7 +26,7 @@
       </div>
     </section>
 
-    <!-- Quick daily log -->
+    <!-- 2. Quick log: weigh-in + sync -->
     <section class="section reveal" style="--i: 2">
       <h2 class="section-header">Log</h2>
       <div class="card">
@@ -43,27 +43,28 @@
           <button id="sync-btn" class="button" type="button"></button>
         </div>
       </div>
+      <p class="section-footer" id="weigh-footer">Weigh in each morning, before eating.</p>
     </section>
 
-    <!-- Bodyweight trend -->
+    <!-- 3. Readiness from last night -->
     <section class="section reveal" style="--i: 3">
-      <h2 class="section-header">Bodyweight <span id="bw-count"></span></h2>
-      <div class="card">
-        <div class="padded" style="padding: 20px 20px 16px">
-          <div class="bw-top">
-            <div>
-              <div class="big-number" id="bw-avg">–<span class="unit">kg</span></div>
-              <p class="footnote secondary" style="margin-top: 6px">7-day average</p>
-            </div>
-            <span id="bw-delta"></span>
-          </div>
-          <div id="bw-chart"></div>
-        </div>
-        <details>
-          <summary>Show history</summary>
-          <div id="bw-list"></div>
-        </details>
+      <h2 class="section-header">Readiness</h2>
+      <div class="card" id="readiness">
+        <div class="ready-head"><span class="skeleton" style="width: 60%"></span></div>
       </div>
+      <p class="section-footer" id="readiness-footer"></p>
+    </section>
+
+    <!-- 4. This week at a glance -->
+    <section class="section reveal" style="--i: 4">
+      <h2 class="section-header">This week</h2>
+      <div class="card">
+        <div class="progress-rows" id="week-rows"><span class="skeleton"></span></div>
+        <a class="row row-button" href="/plan" style="border-top: 0.5px solid var(--separator)">
+          <span>See the full week</span><span class="value">›</span>
+        </a>
+      </div>
+      <p class="section-footer" id="week-footer"></p>
     </section>
 
     <footer id="health">&nbsp;</footer>

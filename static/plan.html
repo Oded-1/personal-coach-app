@@ -24,10 +24,22 @@
       </div>
     </div>
 
-    <!-- Sunday → Saturday, Calendar style: tap a day to jump to it -->
+    <!-- Sunday → Saturday, Calendar style: tap a day to jump to it.
+         The small dot under each date: green = done, red = missed, ring = to do. -->
     <nav class="strip" id="strip" aria-label="Days of the week"></nav>
 
-    <section class="section reveal" id="rules-section" style="--i: 2">
+    <section class="section reveal" style="--i: 2">
+      <h2 class="section-header">Planned vs done</h2>
+      <div class="card">
+        <div class="progress-rows" id="week-rows"><span class="skeleton"></span></div>
+        <div class="banner" id="upload-banner" hidden style="border-top: 0.5px solid var(--separator)">
+          <p>Some days look missed. Trained? Upload your Strong export.</p>
+          <a class="button" href="/settings">Upload</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section reveal" id="rules-section" style="--i: 3">
       <h2 class="section-header">This week's rules</h2>
       <div class="card"><ul class="rules" id="rules"></ul></div>
     </section>

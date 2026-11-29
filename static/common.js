@@ -8,6 +8,11 @@ const ICON_PATHS = {
   today: '<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
   week: '<rect x="3.5" y="4" width="17" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/>',
   settings: '<circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/>',
+  progress: '<path d="M4 19V5M4 19h16"/><path d="M7.5 15l4-4.5 3 3L20 7"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  lighter: '<path d="M12 5v14M6 13l6 6 6-6"/>',
+  moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+  question: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.4 2.4c-.7.3-1 .8-1 1.5v.6M12 17h.01"/>',
   sync: '<path d="M20 11a8 8 0 0 0-14.7-4.3M4 13a8 8 0 0 0 14.7 4.3"/><path d="M20 4v7h-7M4 20v-7h7"/>',
   upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>',
   run: '<circle cx="15" cy="4.5" r="1.8"/><path d="M8 21l3-6 3 2v5M6 12l3-4 4 1 2 4 3 1"/>',
@@ -40,7 +45,8 @@ function setTheme(theme) {
 // --- bottom tab bar: same on every page, current page highlighted ----------------------
 
 function tabbar(current) {
-  const tabs = [["today", "/", "Today"], ["week", "/plan", "Week"], ["settings", "/settings", "Settings"]];
+  const tabs = [["today", "/", "Today"], ["week", "/plan", "Week"], ["progress", "/progress", "Progress"],
+                ["settings", "/settings", "Settings"]];
   const nav = document.createElement("nav");
   nav.className = "tabbar";
   nav.setAttribute("aria-label", "Main");
@@ -94,6 +100,21 @@ function esc(text) {
 }
 
 const range = (r) => String(r).replace("-", "–");   // "8-12" → "8–12"
+
+// "Synced 3 h ago" style relative time.
+function timeAgo(iso, prefix = "") {
+  if (!iso) return "Never";
+  const minutes = Math.round((Date.now() - new Date(iso)) / 60000);
+  if (minutes < 1) return `${prefix}just now`;
+  if (minutes < 60) return `${prefix}${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${prefix}${hours} h ago`;
+  const days = Math.round(hours / 24);
+  return `${prefix}${days} day${days > 1 ? "s" : ""} ago`;
+}
+
+// "2026-11-29" for a JS Date in local time
+const isoDate = (d) => d.toLocaleDateString("en-CA");
 const pad2 = (n) => String(n).padStart(2, "0");      // 3 → "03"
 
 // --- a planned day -----------------------------------------------------------------------
