@@ -509,11 +509,11 @@ A rule-based function, not AI: instant, free, and the same numbers always give t
 
 3. **Decision** (deliberately hard to trigger, since rest is for rare, clearly bad mornings):
    - **3+ red flags** → **Swap or rest**
-   - **2 reds, or 1 red + 2 yellows, or Body Battery under 20 on its own** → **Go lighter**
+   - **2 reds, or 1 red + 2 yellows, or one "severe" flag on its own** → **Go lighter**
    - otherwise (yellow flags alone, or a single red) → **Train as planned**
    - A planned rest day is always "Rest day".
 
-   Body Battery gets extra say because it already blends sleep, HRV and stress into one number. Backtested on November: the old rules said go lighter 5 times and rest twice in 30 days; these say go lighter once and never rest.
+   **Severe** = Body Battery under 20 (it already blends sleep, HRV and stress into one number) or **sleep under 4 h** (too little to train hard on, whatever else says). Backtested on November: the original rules said go lighter 5 times and rest twice in 30 days; these say go lighter twice (Nov 13: HRV 34% low + resting HR +8; Nov 17: 3.2 h of sleep) and never rest.
 
 **Why HRV uses your average, not Garmin's status:** Garmin said "LOW" on 24 of 27 nights in November. A light that's always on can't tell you anything about *today*.
 

@@ -10,11 +10,12 @@ not against population averages, and gets a level:
 Then (deliberately hard to trigger: rest is for rare, clearly bad mornings):
     3+ red flags                                         → SWAP OR REST
     2 red flags, or 1 red + 2 yellow,
-      or Body Battery under 20 on its own                → GO LIGHTER
+      or a "severe" flag on its own                      → GO LIGHTER
     otherwise (yellow flags alone, or a single red)      → TRAIN AS PLANNED
 
-Body Battery gets extra say: a very low morning charge (< 20) is enough to go
-lighter by itself, because it already blends sleep, HRV and stress into one number.
+Two things count as "severe" and are enough to go lighter by themselves:
+  - Body Battery under 20: it already blends sleep, HRV and stress into one number.
+  - Sleep under 4 h: too little to train hard on safely, whatever the other numbers say.
 
 Why HRV is compared to your 30-day average instead of Garmin's status: Garmin said
 "LOW" on 24 of 27 nights in November. A signal that's always on tells you nothing
@@ -29,6 +30,7 @@ from datetime import date, timedelta
 
 # --- thresholds (tune these) -------------------------------------------------------------
 
+SLEEP_SEVERE_H = 4.0      # under 4 h sleep: severe, enough to go lighter on its own
 SLEEP_BAD_H = 5.0         # under 5 h sleep: red flag
 SLEEP_WARN_H = 6.5        # under 6.5 h: yellow flag
 SLEEP_SCORE_WARN = 60     # Garmin sleep score under 60: yellow flag (if hours look fine)
@@ -76,7 +78,7 @@ def check_metrics(m: dict) -> list[dict]:
             level, why = "good", None
         detail = f"score {score}" if score is not None else ""
         out.append({"key": "sleep", "label": "Sleep", "value": f"{h:.1f}", "unit": "h",
-                    "detail": detail, "level": level, "why": why})
+                    "detail": detail, "level": level, "why": why, "severe": h < SLEEP_SEVERE_H})
 
     if m.get("hrv") is not None:
         hrv, avg = m["hrv"], m.get("hrv_avg")
@@ -100,7 +102,7 @@ def check_metrics(m: dict) -> list[dict]:
         else:
             level, why = "good", None
         out.append({"key": "body_battery", "label": "Body Battery", "value": f"{bb}", "unit": "",
-                    "detail": "this morning", "level": level, "why": why})
+                    "detail": "this morning", "level": level, "why": why, "severe": bb < BB_BAD})
 
     if m.get("rhr") is not None:
         rhr, avg = m["rhr"], m.get("rhr_avg")
@@ -127,12 +129,12 @@ def decide(metrics: list[dict], rest_day: bool = False) -> str:
         return "unknown"
     reds = sum(x["level"] == "bad" for x in metrics)
     yellows = sum(x["level"] == "warn" for x in metrics)
-    battery_empty = any(x["key"] == "body_battery" and x["level"] == "bad" for x in metrics)
+    severe = any(x.get("severe") for x in metrics)   # Body Battery < 20 or sleep < 4 h
     if reds >= REST_MIN_REDS:
         return "rest"
     if (reds >= LIGHTER_MIN_REDS
             or (reds == 1 and yellows >= LIGHTER_YELLOWS_WITH_RED)
-            or battery_empty):
+            or severe):
         return "lighter"
     return "train"
 

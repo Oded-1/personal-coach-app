@@ -47,6 +47,15 @@ def test_body_battery_of_20_is_not_red():
     assert call(body_battery=20) == "train"
 
 
+def test_sleep_under_4_hours_alone_goes_lighter():
+    # Nov 17, 2026: 3.2 h of sleep. Too little to train hard, whatever else says.
+    assert call(sleep_h=3.2) == "lighter"
+
+
+def test_sleep_of_4_to_5_hours_alone_still_trains():
+    assert call(sleep_h=4.5) == "train"            # red flag, but not severe
+
+
 def test_two_red_flags_go_lighter():
     assert call(sleep_h=4.5, hrv=45) == "lighter"
 
