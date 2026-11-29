@@ -3,39 +3,33 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Coach · Week</title>
+  <title>Week · Coach</title>
   <script>try { const t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}</script>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <main class="page">
-    <header class="topbar reveal">
-      <span class="brand">Coach<b>/</b>Week</span>
-      <span class="stamp" id="stamp">Sun → Sat</span>
+    <header class="header reveal">
+      <p class="eyebrow" id="source">&nbsp;</p>
+      <h1 class="large-title">Week</h1>
     </header>
 
-    <div class="week-bar reveal" style="--i: 1">
-      <div>
-        <div class="display range" id="range">&nbsp;</div>
-        <div class="src" id="source">&nbsp;</div>
-      </div>
-      <div class="arrows">
-        <button class="btn" id="prev" type="button" aria-label="Previous week"></button>
-        <button class="btn" id="this-week" type="button">Now</button>
-        <button class="btn" id="next" type="button" aria-label="Next week"></button>
+    <div class="week-nav reveal" style="--i: 1">
+      <span class="range" id="range">&nbsp;</span>
+      <div class="buttons">
+        <button class="button" id="prev" type="button" aria-label="Previous week"></button>
+        <button class="button text" id="this-week" type="button">Today</button>
+        <button class="button" id="next" type="button" aria-label="Next week"></button>
       </div>
     </div>
 
-    <!-- Sunday → Saturday: tap a day to jump to it -->
+    <!-- Sunday → Saturday, Calendar style: tap a day to jump to it -->
     <nav class="strip" id="strip" aria-label="Days of the week"></nav>
 
-    <section class="section reveal" id="notes-section" style="--i: 2">
-      <h2 class="label"><span class="n">00</span> This week's rules</h2>
-      <ol class="notes" id="notes"></ol>
+    <section class="section reveal" id="rules-section" style="--i: 2">
+      <h2 class="section-header">This week's rules</h2>
+      <div class="card"><ul class="rules" id="rules"></ul></div>
     </section>
 
     <div id="days"></div>

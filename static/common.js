@@ -5,9 +5,9 @@ const $ = (id) => document.getElementById(id);
 // --- icons: simple line icons as inline SVG (they take the text color) -------------
 
 const ICON_PATHS = {
-  today: '<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M8.5 14.5l2 2 4.5-4.5"/>',
-  week: '<path d="M4 6h16M4 12h16M4 18h10"/>',
-  settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
+  today: '<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  week: '<rect x="3.5" y="4" width="17" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/>',
+  settings: '<circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/>',
   sync: '<path d="M20 11a8 8 0 0 0-14.7-4.3M4 13a8 8 0 0 0 14.7 4.3"/><path d="M20 4v7h-7M4 20v-7h7"/>',
   upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>',
   run: '<circle cx="15" cy="4.5" r="1.8"/><path d="M8 21l3-6 3 2v5M6 12l3-4 4 1 2 4 3 1"/>',
@@ -45,7 +45,7 @@ function tabbar(current) {
   nav.className = "tabbar";
   nav.setAttribute("aria-label", "Main");
   nav.innerHTML = tabs.map(([key, href, label]) =>
-    `<a href="${href}" ${key === current ? 'aria-current="page"' : ""}>${icon(key, 22)}<span>${label}</span></a>`
+    `<a href="${href}" ${key === current ? 'aria-current="page"' : ""}>${icon(key, 25)}<span>${label}</span></a>`
   ).join("");
   document.body.appendChild(nav);
 }
@@ -112,8 +112,12 @@ function dayStats(day) {
 function metaHtml(day) {
   const s = dayStats(day);
   const parts = [];
-  if (s.exercises) parts.push(`<span>${s.exercises} ex</span>`, `<span>${s.sets} sets</span>`, `<span>~${s.minutes} min</span>`);
-  for (const r of s.runs) parts.push(`<span class="hot">+ ${r.kind === "easy" ? "easy" : "tempo"} run</span>`);
+  if (s.exercises) {
+    parts.push(`<span class="pill">${s.exercises} exercises</span>`,
+               `<span class="pill">${s.sets} sets</span>`,
+               `<span class="pill">~${s.minutes} min</span>`);
+  }
+  for (const r of s.runs) parts.push(`<span class="pill blue">${r.kind === "easy" ? "Easy run" : "Tempo run"}</span>`);
   return parts.length ? `<div class="meta">${parts.join("")}</div>` : "";
 }
 
@@ -122,30 +126,41 @@ function metaHtml(day) {
 function dayHtml(day) {
   const parts = [];
   if (day.lifts.length) {
-    parts.push('<ol class="ex">' + day.lifts.map((l, i) => `
-      <li>
-        <span class="i">${pad2(i + 1)}</span>
+    parts.push('<ul class="exercises">' + day.lifts.map((l) => {
+      const sub = [];
+      if (l.effort === "last_set_failure") sub.push('<span class="effort">Last set to failure</span>');
+      if (l.notes) sub.push(esc(l.notes));
+      return `<li>
         <div>
-          <div class="name">${esc(l.exercise)}</div>
-          ${l.notes ? `<div class="note">${esc(l.notes)}</div>` : ""}
-          ${l.effort === "last_set_failure" ? '<span class="tag">Last set to failure</span>' : ""}
+          <div class="ex-name">${esc(l.exercise)}</div>
+          ${sub.length ? `<div class="ex-sub">${sub.join(" · ")}</div>` : ""}
         </div>
-        <div class="dose">
-          <div class="sr">${l.sets}×${esc(range(l.reps))}</div>
-          ${l.weight_kg != null ? `<div class="kg">${l.weight_kg} kg</div>` : '<div class="kg">—</div>'}
+        <div class="ex-dose">
+          <div class="sets">${l.sets} × ${esc(range(l.reps))}</div>
+          ${l.weight_kg != null ? `<div class="kg">${l.weight_kg} kg</div>` : ""}
         </div>
-      </li>`).join("") + "</ol>");
+      </li>`;
+    }).join("") + "</ul>");
   }
   for (const r of day.runs) {
     parts.push(`<div class="run">
-      ${icon("run", 20)}
+      <div class="run-icon">${icon("run", 20)}</div>
       <div>
-        <div class="title">${esc(r.title)}</div>
-        <div class="specs">${r.duration_min} min / HR ${esc(r.heart_rate)}</div>
-        <div class="details">${esc(r.details)}</div>
+        <div class="run-title">${esc(r.title)}</div>
+        <div class="run-specs">${r.duration_min} min · HR ${esc(r.heart_rate)}</div>
+        <div class="run-details">${esc(r.details)}</div>
       </div>
     </div>`);
   }
   if (day.notes) parts.push(`<p class="day-note">${esc(day.notes)}</p>`);
   return parts.join("");
+}
+
+// The top of a workout card: title, focus line and pills.
+function workoutHeadHtml(day, titleTag = "h2") {
+  return `<div class="workout-head">
+    <${titleTag} class="workout-title">${esc(day.title)}</${titleTag}>
+    ${day.focus ? `<p class="workout-focus">${esc(day.focus)}</p>` : ""}
+    ${metaHtml(day)}
+  </div>`;
 }

@@ -4,14 +4,14 @@ const SOURCE_LABEL = {
   seed: "Starting plan",
   coach: "Written by your coach",
   manual: "Saved manually",
-  carried: "Carried over from an earlier week",
+  carried: "Carried over from last plan",
 };
 
 let shownDay = new Date(); // any day inside the week being shown
 let firstLoad = true;
 
 const isoDate = (d) => d.toLocaleDateString("en-CA"); // "YYYY-MM-DD" in local time
-const short = (day) => (day.title === "Rest" ? "Off" : day.title);  // label under each date
+const short = (day) => (day.title === "Rest" ? "Rest" : day.title);
 
 function drawStrip(days) {
   $("strip").innerHTML = days.map((d, i) => `
@@ -34,20 +34,21 @@ async function loadWeek() {
 
     drawStrip(p.days);
 
-    $("notes").innerHTML = p.notes.map((n) => `<li><span>${esc(n)}</span></li>`).join("");
-    $("notes-section").hidden = !p.notes.length;
+    $("rules").innerHTML = p.notes.map((n) => `<li>${esc(n)}</li>`).join("");
+    $("rules-section").hidden = !p.notes.length;
 
     $("days").innerHTML = p.days.map((d, i) => {
       const rest = !d.lifts.length && !d.runs.length;
-      return `<section class="section day reveal${d.is_today ? " today" : ""}${rest ? " rest" : ""}" id="day-${i}" style="--i: ${i + 3}">
-        <h2 class="label"><span class="n">${pad2(i + 1)}</span> ${esc(d.weekday)}</h2>
-        <div class="day-head">
-          <div class="display t">${esc(d.title)}</div>
-          <div class="when">${d.is_today ? "● Today" : niceDate(d.date, fmt)}</div>
+      return `<section class="section day reveal" id="day-${i}" style="--i: ${i + 3}">
+        <h2 class="section-header">
+          <span>${esc(d.weekday)}</span>
+          ${d.is_today ? '<span class="today-badge">Today</span>' : `<span>${niceDate(d.date, fmt)}</span>`}
+        </h2>
+        <div class="card">
+          ${workoutHeadHtml(d, "h3")}
+          ${rest ? "" : dayHtml(d)}
+          ${rest && d.notes ? `<p class="day-note">${esc(d.notes)}</p>` : ""}
         </div>
-        ${d.focus ? `<p class="focus">${esc(d.focus)}</p>` : ""}
-        ${metaHtml(d)}
-        ${dayHtml(d)}
       </section>`;
     }).join("");
 

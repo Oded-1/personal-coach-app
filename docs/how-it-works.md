@@ -470,23 +470,26 @@ Both pages need the same helpers (`api()`, `niceDate()`) and must draw a planned
 - Read `tests/test_plan.py`. The `test_seed_plan_*` tests check **coaching rules** (legs twice, no deadlifts, no quality run before a leg day), not just code. Tests can protect decisions, too.
 
 ### The look (`static/style.css`)
-**Direction: a training log / sports watch.** The first redesign used violet→cyan gradients, glass cards, glowing blobs and emoji, which is the default look most AI-made apps share, so it looked generic. The current design makes deliberate, narrower choices:
-- **One accent color** (signal orange), used only where something matters: section numbers, "last set to failure", today's date, the Save button. Everything else is neutral. Less color makes the color mean something.
-- **Three type roles:** condensed uppercase display type (Barlow Condensed) for titles and big numbers, **monospace (JetBrains Mono) for every number and label** (weights, reps, dates, like a watch or a logbook), and the system font for reading text. Fonts come from Google Fonts; without internet the page falls back to system fonts and still works.
-- **Hairline rules instead of floating cards.** Sections are numbered (`01 TODAY`) with a thin line, and exercises sit in a table with rules between rows.
-- **Line icons as inline SVG** (`icon()` in `common.js`) instead of emoji. They take the text color, so they work in both themes.
-- **A bottom tab bar** (Today / Week / Settings): thumb-reachable, like a real phone app.
+**Direction: Apple (iOS).** History: the first redesign used violet→cyan gradients, glass cards and glowing blobs (the generic AI-app look), and the second was a condensed "training log" style you didn't like. The current one copies how Apple's own apps (Settings, Health, Calendar) are built:
+- **The system font** (`-apple-system` = SF Pro on your Mac and iPhone), in iOS sizes: 34 px large titles, 17 px body, 13 px footnotes. No fonts to download.
+- **Grouped lists:** white rounded cells on a light grey background (`#f2f2f7`; pure black and `#1c1c1e` in dark mode), with thin separators that start a little in from the left, like iOS lists. Small grey section headers above each group, explanation text below.
+- **System blue** (`#007aff`, `#0a84ff` in dark) as the only accent: buttons, links, "Last set to failure", today's circle.
+- **Lots of white space:** big margins between sections. Nothing competes with the workout.
+- **iOS components rebuilt in CSS:** the segmented control (System / Light / Dark), Calendar-style day circles, and a translucent tab bar with `backdrop-filter: blur()`.
+- **Line icons as inline SVG** (`icon()` in `common.js`), which take the text color, so they work in both themes.
 
 **How the theme works**
-- Every color is a token in `:root`. Dark is the default; light is a second set of values.
-- **System** = follow the phone (`@media (prefers-color-scheme: light)`). **Light/Dark** = Settings puts `data-theme="light"` or `"dark"` on `<html>`, and `:root[data-theme="light"]` wins.
+- Every color is a token in `:root`. Light is the default; dark is a second set of values.
+- **System** = follow the phone (`@media (prefers-color-scheme: dark)`). **Light/Dark** = Settings puts `data-theme="light"` or `"dark"` on `<html>`, and `:root[data-theme="dark"]` wins.
 - The choice is saved in `localStorage` (this browser only; your phone and Mac each remember their own). A one-line script in each page's `<head>` applies it **before the page draws**, otherwise you'd see a flash of the wrong theme on every load.
 
 **Motion:** small and quick. Sections fade in one after another (`.reveal` with a `--i` delay), buttons press in, the sync icon spins while syncing. `prefers-reduced-motion` turns all of it off.
 
-**The chart** is hand-drawn SVG (`chart()` in `app.js`): points, a dashed average line, today's point in the accent. It's about 20 lines, and a good look at how chart libraries work under the hood.
+**The chart** is hand-drawn SVG (`chart()` in `app.js`): a soft blue area, the line, a dashed average and today's point. It's about 20 lines, and a good look at how chart libraries work under the hood.
 
 **Bug worth remembering:** `.stats div + div { border-left: … }` was meant for the three stat boxes, but it also matched the label `<div>` *inside* each box, drawing stray lines. `.stats > div + div` (`>` = direct children only) fixed it. CSS selectors match more than you expect.
+
+**Lesson: restart the server after code changes.** Week and Settings once showed 404 errors. The server running in Terminal had been started the night before, so it was still running the *old* Python code that didn't have those routes. Static files (HTML/CSS/JS) are read from disk on every request, so the page *looked* new while the server underneath was old. Python code only reloads on restart. (`python app/main.py` also fails with `No module named 'app'`. Always use `python -m app.main`.)
 
 ---
 

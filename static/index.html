@@ -3,67 +3,65 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Coach · Today</title>
+  <title>Today · Coach</title>
   <!-- Apply the saved theme before anything draws (no flash of the wrong theme) -->
   <script>try { const t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}</script>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <main class="page">
-    <header class="topbar reveal">
-      <span class="brand">Coach<b>/</b>Log</span>
-      <span class="stamp" id="stamp"></span>
+    <header class="header reveal">
+      <p class="eyebrow" id="date-line">&nbsp;</p>
+      <h1 class="large-title">Today</h1>
     </header>
 
-    <!-- 01: today's workout, the most important thing on the page -->
+    <!-- Today's workout: the most important thing on the page -->
     <section class="section reveal" style="--i: 1">
-      <h2 class="label"><span class="n">01</span> Today</h2>
-      <div class="today-head">
-        <div class="datebox"><span class="wd" id="dt-wd"></span><span class="d" id="dt-d"></span></div>
-        <h1 class="display today-title" id="today-title"><span class="skel" style="width: 70%; height: 46px"></span></h1>
-      </div>
-      <p class="today-focus" id="today-focus"></p>
-      <div id="today-meta"></div>
-      <div id="today-body"><span class="skel"></span><span class="skel" style="width: 85%"></span><span class="skel" style="width: 70%"></span></div>
-    </section>
-
-    <!-- 02: quick daily log -->
-    <section class="section reveal" style="--i: 2">
-      <h2 class="label"><span class="n">02</span> Log</h2>
-      <div class="quick">
-        <button id="sync-btn" class="btn" type="button"></button>
-        <form id="weigh-form" class="weigh">
-          <label>
-            <!-- inputmode="decimal" shows the number keypad (with a dot) on phones -->
-            <input id="weight" type="number" inputmode="decimal" step="0.1" min="30" max="250"
-                   placeholder="Bodyweight" aria-label="Bodyweight in kg" required>
-            <span class="unit">kg</span>
-          </label>
-          <button class="btn primary" type="submit">Save</button>
-        </form>
-      </div>
-      <p class="quick-status" id="quick-status">&nbsp;</p>
-    </section>
-
-    <!-- 03: bodyweight trend -->
-    <section class="section reveal" style="--i: 3">
-      <h2 class="label"><span class="n">03</span> Bodyweight</h2>
-      <div class="panel">
-        <div class="bw-top">
-          <div>
-            <div class="display big" id="bw-avg">–<span class="u">kg</span></div>
-            <p class="muted small" id="bw-caption">7-day average</p>
-          </div>
-          <div class="delta" id="bw-delta"></div>
+      <div class="card" id="workout">
+        <div class="workout-head">
+          <span class="skeleton" style="width: 45%; height: 26px"></span>
+          <span class="skeleton" style="width: 70%"></span>
         </div>
-        <div id="bw-chart"></div>
+      </div>
+    </section>
+
+    <!-- Quick daily log -->
+    <section class="section reveal" style="--i: 2">
+      <h2 class="section-header">Log</h2>
+      <div class="card">
+        <form id="weigh-form" class="weigh">
+          <!-- inputmode="decimal" shows the number keypad (with a dot) on phones -->
+          <input id="weight" type="number" inputmode="decimal" step="0.1" min="30" max="250"
+                 placeholder="Bodyweight" aria-label="Bodyweight in kg" required>
+          <span class="unit">kg</span>
+          <button class="button filled" type="submit">Save</button>
+        </form>
+        <div class="row">
+          <span>Garmin</span>
+          <span class="value footnote" id="sync-status">&nbsp;</span>
+          <button id="sync-btn" class="button" type="button"></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bodyweight trend -->
+    <section class="section reveal" style="--i: 3">
+      <h2 class="section-header">Bodyweight <span id="bw-count"></span></h2>
+      <div class="card">
+        <div class="padded" style="padding: 20px 20px 16px">
+          <div class="bw-top">
+            <div>
+              <div class="big-number" id="bw-avg">–<span class="unit">kg</span></div>
+              <p class="footnote secondary" style="margin-top: 6px">7-day average</p>
+            </div>
+            <span id="bw-delta"></span>
+          </div>
+          <div id="bw-chart"></div>
+        </div>
         <details>
-          <summary>History</summary>
-          <ul class="rows" id="bw-list"></ul>
+          <summary>Show history</summary>
+          <div id="bw-list"></div>
         </details>
       </div>
     </section>

@@ -3,75 +3,60 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Coach · Settings</title>
+  <title>Settings · Coach</title>
   <script>try { const t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}</script>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <main class="page">
-    <header class="topbar reveal">
-      <span class="brand">Coach<b>/</b>Settings</span>
-      <span class="stamp">Local only</span>
+    <header class="header reveal">
+      <p class="eyebrow">Personal Coach</p>
+      <h1 class="large-title">Settings</h1>
     </header>
 
     <section class="section reveal" style="--i: 1">
-      <h2 class="label"><span class="n">01</span> Appearance</h2>
-      <div class="panel">
-        <div class="setting">
-          <div>
-            <div class="what">Theme</div>
-            <div class="why">System follows your phone or Mac.</div>
-          </div>
-          <div class="seg" role="group" aria-label="Theme" id="theme">
-            <button type="button" data-theme="system">System</button>
-            <button type="button" data-theme="light">Light</button>
-            <button type="button" data-theme="dark">Dark</button>
-          </div>
+      <h2 class="section-header">Appearance</h2>
+      <div class="card padded">
+        <div class="segmented" role="group" aria-label="Theme" id="theme">
+          <button type="button" data-theme="system">System</button>
+          <button type="button" data-theme="light">Light</button>
+          <button type="button" data-theme="dark">Dark</button>
         </div>
       </div>
+      <p class="section-footer">System follows your iPhone or Mac.</p>
     </section>
 
     <section class="section reveal" style="--i: 2">
-      <h2 class="label"><span class="n">02</span> Strong workouts</h2>
-      <div class="stats">
-        <div><div class="display v" id="st-sets">–</div><div class="k">Sets</div></div>
-        <div><div class="display v" id="st-workouts">–</div><div class="k">Workouts</div></div>
-        <div><div class="display v" id="st-last">–</div><div class="k">Last workout</div></div>
+      <h2 class="section-header">Strong workouts</h2>
+      <div class="card">
+        <div class="stats">
+          <div><div class="v" id="st-sets">–</div><div class="k">Sets</div></div>
+          <div><div class="v" id="st-workouts">–</div><div class="k">Workouts</div></div>
+          <div><div class="v" id="st-last">–</div><div class="k">Last workout</div></div>
+        </div>
+        <!-- A <label> wrapping a hidden file input = an upload "button" row -->
+        <label class="row row-button" style="border-top: 0.5px solid var(--separator)">
+          <span>Upload Strong Export…</span>
+          <input id="strong-file" type="file" accept=".csv,text/csv" hidden>
+        </label>
       </div>
-      <!-- A <label> wrapping a hidden file input = a styled upload button -->
-      <label class="btn primary" id="upload-btn">
-        <span id="upload-icon"></span><span>Upload Strong export</span>
-        <input id="strong-file" type="file" accept=".csv,text/csv" hidden>
-      </label>
-      <p class="muted small" style="margin-top: 10px" id="strong-caption">
-        In Strong: Settings → Export Data. Re-uploading is always safe: the newest export replaces the old one.
-      </p>
+      <p class="section-footer" id="strong-caption">In Strong: Settings → Export Data. Re-uploading is always safe: the newest export replaces the old one.</p>
     </section>
 
     <section class="section reveal" style="--i: 3">
-      <h2 class="label"><span class="n">03</span> Garmin</h2>
-      <div class="panel">
-        <div class="setting">
-          <div>
-            <div class="what">Last sync</div>
-            <div class="why mono" id="garmin-last">–</div>
-          </div>
-          <button class="btn" id="sync-btn" type="button"></button>
+      <h2 class="section-header">Garmin</h2>
+      <div class="card">
+        <div class="row">
+          <span>Last sync</span>
+          <span class="value" id="garmin-last">–</span>
         </div>
-        <div class="setting">
-          <div>
-            <div class="what">Sync on start</div>
-            <div class="why">The app syncs by itself when it starts (at most every 30 min). Turn off with <span class="mono">SYNC_ON_START=false</span> in <span class="mono">.env</span>.</div>
-          </div>
-        </div>
+        <button class="row row-button" id="sync-btn" type="button">Sync Now</button>
       </div>
+      <p class="section-footer">The app also syncs by itself when it starts, at most every 30 minutes. Turn that off with SYNC_ON_START=false in .env.</p>
     </section>
 
-    <footer>Personal Coach · runs on your Mac · data stays local</footer>
+    <footer>Runs on your Mac. Your data never leaves it.</footer>
   </main>
 
   <script src="/static/common.js"></script>
