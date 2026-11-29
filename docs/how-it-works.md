@@ -470,12 +470,23 @@ Both pages need the same helpers (`api()`, `niceDate()`) and must draw a planned
 - Read `tests/test_plan.py`. The `test_seed_plan_*` tests check **coaching rules** (legs twice, no deadlifts, no quality run before a leg day), not just code. Tests can protect decisions, too.
 
 ### The look (`static/style.css`)
-- **Design tokens.** Every color is a CSS variable in `:root` (`--bg`, `--surface`, `--accent-a`…). Light mode is just a second set of values inside `@media (prefers-color-scheme: light)`. Components never use raw colors, so a theme change is one place.
-- **Color per kind of day.** `data-kind="legs"` on an element sets `--kind` to green (push = violet, pull = blue, rest = grey). Everything inside (numbered bubbles, chips, the hero glow) uses `var(--kind)`, so one attribute recolors a whole card.
-- **`color-mix(in srgb, var(--kind) 15%, transparent)`** makes a soft tint of any color without writing a new one.
-- **Glass cards:** a translucent background + `backdrop-filter: blur()` blurs whatever is behind the card (here, the two slowly drifting color glows on `body::before/::after`).
-- **Motion:** `.reveal` fades elements up on load, with a `--i` delay so cards arrive one after another. Buttons shrink slightly on press (`:active { transform: scale(0.96) }`). The sparkline draws itself with the `stroke-dashoffset` trick. **`prefers-reduced-motion`** turns all of it off for people who set "Reduce motion" on their phone.
-- **No chart library for the sparkline:** `sparkline()` in `app.js` turns weigh-ins into an SVG path by hand. It's about 20 lines, and a good example of how charts work under the hood. Gotcha: SVG attributes like `stop-color="…"` can't read CSS variables, so the colors go in `style="stop-color: var(--accent-a)"`.
+**Direction: a training log / sports watch.** The first redesign used violet→cyan gradients, glass cards, glowing blobs and emoji, which is the default look most AI-made apps share, so it looked generic. The current design makes deliberate, narrower choices:
+- **One accent color** (signal orange), used only where something matters: section numbers, "last set to failure", today's date, the Save button. Everything else is neutral. Less color makes the color mean something.
+- **Three type roles:** condensed uppercase display type (Barlow Condensed) for titles and big numbers, **monospace (JetBrains Mono) for every number and label** (weights, reps, dates, like a watch or a logbook), and the system font for reading text. Fonts come from Google Fonts; without internet the page falls back to system fonts and still works.
+- **Hairline rules instead of floating cards.** Sections are numbered (`01 TODAY`) with a thin line, and exercises sit in a table with rules between rows.
+- **Line icons as inline SVG** (`icon()` in `common.js`) instead of emoji. They take the text color, so they work in both themes.
+- **A bottom tab bar** (Today / Week / Settings): thumb-reachable, like a real phone app.
+
+**How the theme works**
+- Every color is a token in `:root`. Dark is the default; light is a second set of values.
+- **System** = follow the phone (`@media (prefers-color-scheme: light)`). **Light/Dark** = Settings puts `data-theme="light"` or `"dark"` on `<html>`, and `:root[data-theme="light"]` wins.
+- The choice is saved in `localStorage` (this browser only; your phone and Mac each remember their own). A one-line script in each page's `<head>` applies it **before the page draws**, otherwise you'd see a flash of the wrong theme on every load.
+
+**Motion:** small and quick. Sections fade in one after another (`.reveal` with a `--i` delay), buttons press in, the sync icon spins while syncing. `prefers-reduced-motion` turns all of it off.
+
+**The chart** is hand-drawn SVG (`chart()` in `app.js`): points, a dashed average line, today's point in the accent. It's about 20 lines, and a good look at how chart libraries work under the hood.
+
+**Bug worth remembering:** `.stats div + div { border-left: … }` was meant for the three stat boxes, but it also matched the label `<div>` *inside* each box, drawing stray lines. `.stats > div + div` (`>` = direct children only) fixed it. CSS selectors match more than you expect.
 
 ---
 
@@ -503,6 +514,7 @@ static/
   common.js      shared helpers + dayHtml()
   app.js         home page
   plan.html/.js  week plan page
+  settings.html/.js  theme, Strong upload, Garmin sync
   style.css      colors (incl. dark mode) + layout
 data/            your data: coach.db, strong_workouts.csv (gitignored)
 tasks/           task files for the parts you write

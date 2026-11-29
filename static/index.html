@@ -3,83 +3,72 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#07080d" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#f4f5fa" media="(prefers-color-scheme: light)">
-  <title>Personal Coach</title>
+  <title>Coach · Today</title>
+  <!-- Apply the saved theme before anything draws (no flash of the wrong theme) -->
+  <script>try { const t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}</script>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <main class="page">
-    <header class="top reveal">
-      <div>
-        <p class="eyebrow" id="today-date"></p>
-        <h1 id="greeting">Hey</h1>
-      </div>
-      <a class="btn ghost" href="/plan">Week plan →</a>
+    <header class="topbar reveal">
+      <span class="brand">Coach<b>/</b>Log</span>
+      <span class="stamp" id="stamp"></span>
     </header>
 
-    <!-- 1. Today's workout: the most important thing on the page -->
-    <section class="card hero reveal" id="today-card" style="--i: 1">
-      <p class="eyebrow">Today's workout</p>
-      <h2 class="hero-title" id="today-title"><span class="skeleton" style="width: 50%; height: 34px"></span></h2>
-      <p class="muted" id="today-focus"></p>
-      <div id="today-chips"></div>
-      <div id="today-body">
-        <span class="skeleton"></span><span class="skeleton" style="width: 80%"></span><span class="skeleton" style="width: 65%"></span>
+    <!-- 01: today's workout, the most important thing on the page -->
+    <section class="section reveal" style="--i: 1">
+      <h2 class="label"><span class="n">01</span> Today</h2>
+      <div class="today-head">
+        <div class="datebox"><span class="wd" id="dt-wd"></span><span class="d" id="dt-d"></span></div>
+        <h1 class="display today-title" id="today-title"><span class="skel" style="width: 70%; height: 46px"></span></h1>
+      </div>
+      <p class="today-focus" id="today-focus"></p>
+      <div id="today-meta"></div>
+      <div id="today-body"><span class="skel"></span><span class="skel" style="width: 85%"></span><span class="skel" style="width: 70%"></span></div>
+    </section>
+
+    <!-- 02: quick daily log -->
+    <section class="section reveal" style="--i: 2">
+      <h2 class="label"><span class="n">02</span> Log</h2>
+      <div class="quick">
+        <button id="sync-btn" class="btn" type="button"></button>
+        <form id="weigh-form" class="weigh">
+          <label>
+            <!-- inputmode="decimal" shows the number keypad (with a dot) on phones -->
+            <input id="weight" type="number" inputmode="decimal" step="0.1" min="30" max="250"
+                   placeholder="Bodyweight" aria-label="Bodyweight in kg" required>
+            <span class="unit">kg</span>
+          </label>
+          <button class="btn primary" type="submit">Save</button>
+        </form>
+      </div>
+      <p class="quick-status" id="quick-status">&nbsp;</p>
+    </section>
+
+    <!-- 03: bodyweight trend -->
+    <section class="section reveal" style="--i: 3">
+      <h2 class="label"><span class="n">03</span> Bodyweight</h2>
+      <div class="panel">
+        <div class="bw-top">
+          <div>
+            <div class="display big" id="bw-avg">–<span class="u">kg</span></div>
+            <p class="muted small" id="bw-caption">7-day average</p>
+          </div>
+          <div class="delta" id="bw-delta"></div>
+        </div>
+        <div id="bw-chart"></div>
+        <details>
+          <summary>History</summary>
+          <ul class="rows" id="bw-list"></ul>
+        </details>
       </div>
     </section>
 
-    <!-- 2. Quick daily actions: one small bar -->
-    <section class="actions reveal" style="--i: 2">
-      <div class="action">
-        <button id="sync-btn" class="btn ghost icon" type="button" aria-label="Sync Garmin">
-          <span class="spin">⟳</span> Sync
-        </button>
-        <span class="status" id="sync-status"></span>
-      </div>
-      <form id="weigh-form" class="weigh">
-        <!-- inputmode="decimal" shows the number keypad (with a dot) on phones -->
-        <input id="weight" type="number" inputmode="decimal" step="0.1" min="30" max="250"
-               placeholder="74.0" aria-label="Bodyweight in kg" required>
-        <span class="unit">kg</span>
-        <button class="btn" type="submit">Weigh in</button>
-      </form>
-    </section>
-
-    <!-- 3+. Data (readiness and this week come in milestone 5) -->
-    <section class="card reveal" style="--i: 3">
-      <div class="card-head">
-        <h2>Bodyweight</h2>
-        <span id="weigh-delta"></span>
-      </div>
-      <div class="big-number" id="weigh-avg">–<span class="unit">kg</span></div>
-      <p class="muted small" id="weigh-caption">7-day average</p>
-      <div id="weigh-spark"></div>
-      <details>
-        <summary>History</summary>
-        <ul class="list" id="weigh-list"></ul>
-      </details>
-    </section>
-
-    <section class="card reveal" style="--i: 4">
-      <div class="card-head">
-        <h2>Strong workouts</h2>
-        <label class="btn ghost">
-          ↑ Upload export
-          <!-- A <label> wrapping a hidden file input = a nice-looking upload button -->
-          <input id="strong-file" type="file" accept=".csv,text/csv" hidden>
-        </label>
-      </div>
-      <div class="tiles">
-        <div class="tile"><div class="value" id="st-sets">–</div><div class="label">Sets</div></div>
-        <div class="tile"><div class="value" id="st-workouts">–</div><div class="label">Workouts</div></div>
-        <div class="tile"><div class="value" id="st-last">–</div><div class="label">Last workout</div></div>
-      </div>
-      <p class="faint small" id="strong-caption">In Strong: Settings → Export Data. Re-uploading is safe: the newest export replaces the old one.</p>
-    </section>
-
-    <footer>Server <span id="health">…</span></footer>
+    <footer id="health">&nbsp;</footer>
   </main>
 
   <script src="/static/common.js"></script>

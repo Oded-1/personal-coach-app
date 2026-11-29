@@ -53,7 +53,12 @@ Early setup. See [CLAUDE.md](CLAUDE.md) for the full spec and build order.
 uv run python -m app.main
 ```
 
-Open http://127.0.0.1:8000. You'll see **today's workout** first, then small **Sync** and **Weigh in** buttons, then your bodyweight and Strong cards. **Week plan →** (top right) shows the whole week. Stop the server with `Ctrl+C`.
+Open http://127.0.0.1:8000. Three tabs at the bottom:
+- **Today:** today's workout, Sync + weigh-in, bodyweight trend.
+- **Week:** the whole week's plan, Sunday → Saturday.
+- **Settings:** theme (System / Light / Dark), Strong upload, Garmin sync.
+
+Stop the server with `Ctrl+C`.
 
 On start, the app syncs Garmin in the background (unless it synced in the last 30 minutes). Turn that off with `SYNC_ON_START=false` in `.env`.
 
@@ -78,7 +83,7 @@ uv run python -m app.garmin status   # what's stored + last sync dates
 
 Lifts are logged in the [Strong](https://www.strong.app/) app and imported from its CSV export (Strong → Settings → Export Data).
 
-- **In the app:** tap **Upload Strong export** and pick the file. The latest export is also saved as `data/strong_workouts.csv`.
+- **In the app:** Settings → **Upload Strong export**, then pick the file. The latest export is also saved as `data/strong_workouts.csv`.
 - **From Terminal:**
   ```bash
   uv run python -m app.strong import data/strong_workouts.csv

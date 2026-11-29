@@ -3,37 +3,39 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#07080d" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#f4f5fa" media="(prefers-color-scheme: light)">
-  <title>Week Plan</title>
+  <title>Coach · Week</title>
+  <script>try { const t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}</script>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <main class="page">
-    <header class="top reveal">
-      <div>
-        <p class="eyebrow" id="week-label">This week</p>
-        <h1>Week plan</h1>
-      </div>
-      <a class="btn ghost" href="/">← Today</a>
+    <header class="topbar reveal">
+      <span class="brand">Coach<b>/</b>Week</span>
+      <span class="stamp" id="stamp">Sun → Sat</span>
     </header>
 
-    <div class="week-head reveal" style="--i: 1">
-      <span class="chip" id="source-chip">…</span>
-      <div class="week-arrows">
-        <button class="btn ghost icon" id="prev" type="button" aria-label="Previous week">←</button>
-        <button class="btn ghost" id="this-week" type="button">This week</button>
-        <button class="btn ghost icon" id="next" type="button" aria-label="Next week">→</button>
+    <div class="week-bar reveal" style="--i: 1">
+      <div>
+        <div class="display range" id="range">&nbsp;</div>
+        <div class="src" id="source">&nbsp;</div>
+      </div>
+      <div class="arrows">
+        <button class="btn" id="prev" type="button" aria-label="Previous week"></button>
+        <button class="btn" id="this-week" type="button">Now</button>
+        <button class="btn" id="next" type="button" aria-label="Next week"></button>
       </div>
     </div>
 
     <!-- Sunday → Saturday: tap a day to jump to it -->
-    <nav class="strip reveal" id="strip" style="--i: 2" aria-label="Days of the week"></nav>
+    <nav class="strip" id="strip" aria-label="Days of the week"></nav>
 
-    <section class="card reveal" id="notes-card" style="--i: 3">
-      <div class="card-head"><h2>This week's focus</h2></div>
-      <ul class="notes" id="notes"></ul>
+    <section class="section reveal" id="notes-section" style="--i: 2">
+      <h2 class="label"><span class="n">00</span> This week's rules</h2>
+      <ol class="notes" id="notes"></ol>
     </section>
 
     <div id="days"></div>

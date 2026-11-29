@@ -63,6 +63,12 @@ def plan_page() -> FileResponse:
     return FileResponse(STATIC_DIR / "plan.html")
 
 
+@app.get("/settings")
+def settings_page() -> FileResponse:
+    """Theme, Strong import and Garmin sync."""
+    return FileResponse(STATIC_DIR / "settings.html")
+
+
 @app.get("/api/health")
 def health() -> dict[str, str]:
     """Tiny 'are you alive?' check. Handy for testing and debugging."""

@@ -1,4 +1,4 @@
-// Week plan page: Sunday → Saturday for one week, with today highlighted.
+// Week page: Sunday → Saturday for one week, today highlighted.
 
 const SOURCE_LABEL = {
   seed: "Starting plan",
@@ -11,14 +11,14 @@ let shownDay = new Date(); // any day inside the week being shown
 let firstLoad = true;
 
 const isoDate = (d) => d.toLocaleDateString("en-CA"); // "YYYY-MM-DD" in local time
+const short = (day) => (day.title === "Rest" ? "Off" : day.title);  // label under each date
 
 function drawStrip(days) {
   $("strip").innerHTML = days.map((d, i) => `
-    <button type="button" data-kind="${kindOf(d)}" class="${d.is_today ? "today" : ""}" data-i="${i}"
-            aria-label="${esc(d.weekday)}: ${esc(d.title)}">
+    <button type="button" class="${d.is_today ? "today" : ""}" data-i="${i}" aria-label="${esc(d.weekday)}: ${esc(d.title)}">
       <span class="wd">${esc(d.weekday.slice(0, 3))}</span>
       <span class="dn">${new Date(d.date + "T12:00:00").getDate()}</span>
-      <span class="dot"></span>
+      <span class="ty">${esc(short(d))}</span>
     </button>`).join("");
   $("strip").querySelectorAll("button").forEach((b) => {
     b.onclick = () => $(`day-${b.dataset.i}`).scrollIntoView({ behavior: "smooth", block: "start" });
@@ -28,35 +28,34 @@ function drawStrip(days) {
 async function loadWeek() {
   try {
     const p = await api(`/api/plan?day=${isoDate(shownDay)}`);
-    const first = p.days[0].date, last = p.days[6].date;
-    $("week-label").textContent = `${niceDate(first, { day: "numeric", month: "short" })} – ${niceDate(last, { day: "numeric", month: "short" })}`;
-    $("source-chip").textContent = SOURCE_LABEL[p.source] || p.source;
+    const fmt = { day: "numeric", month: "short" };
+    $("range").textContent = `${niceDate(p.days[0].date, fmt)} – ${niceDate(p.days[6].date, fmt)}`;
+    $("source").textContent = SOURCE_LABEL[p.source] || p.source;
 
     drawStrip(p.days);
 
-    $("notes").innerHTML = p.notes.map((n) => `<li>${esc(n)}</li>`).join("");
-    $("notes-card").hidden = !p.notes.length;
+    $("notes").innerHTML = p.notes.map((n) => `<li><span>${esc(n)}</span></li>`).join("");
+    $("notes-section").hidden = !p.notes.length;
 
     $("days").innerHTML = p.days.map((d, i) => {
       const rest = !d.lifts.length && !d.runs.length;
-      return `<section class="card day-card reveal${d.is_today ? " today" : ""}${rest ? " rest" : ""}"
-                       id="day-${i}" data-kind="${kindOf(d)}" style="--i: ${i + 3}">
-        <div class="card-head" style="margin-bottom:4px">
-          <span class="chip kind"><span class="dot"></span>${esc(d.weekday)}</span>
-          <span class="muted small">${d.is_today ? "Today" : niceDate(d.date, { day: "numeric", month: "short" })}</span>
+      return `<section class="section day reveal${d.is_today ? " today" : ""}${rest ? " rest" : ""}" id="day-${i}" style="--i: ${i + 3}">
+        <h2 class="label"><span class="n">${pad2(i + 1)}</span> ${esc(d.weekday)}</h2>
+        <div class="day-head">
+          <div class="display t">${esc(d.title)}</div>
+          <div class="when">${d.is_today ? "● Today" : niceDate(d.date, fmt)}</div>
         </div>
-        <div class="day-title">${esc(d.title)}</div>
         ${d.focus ? `<p class="focus">${esc(d.focus)}</p>` : ""}
-        ${statChips(d)}
+        ${metaHtml(d)}
         ${dayHtml(d)}
       </section>`;
     }).join("");
 
-    // First visit, later in the week: jump to today. On Sunday stay at the
-    // top, so the week's focus notes are the first thing you read.
+    // First visit, later in the week: jump to today. On Sunday stay at the top,
+    // so the week's rules are the first thing you read.
     const todayIndex = p.days.findIndex((d) => d.is_today);
     if (firstLoad && todayIndex > 0) {
-      setTimeout(() => $(`day-${todayIndex}`).scrollIntoView({ behavior: "smooth", block: "start" }), 450);
+      setTimeout(() => $(`day-${todayIndex}`).scrollIntoView({ behavior: "smooth", block: "start" }), 400);
     }
     firstLoad = false;
   } catch (err) {
@@ -69,6 +68,9 @@ function moveWeeks(n) {
   loadWeek();
 }
 
+tabbar("week");
+$("prev").innerHTML = icon("left", 16);
+$("next").innerHTML = icon("right", 16);
 $("prev").addEventListener("click", () => moveWeeks(-1));
 $("next").addEventListener("click", () => moveWeeks(1));
 $("this-week").addEventListener("click", () => { shownDay = new Date(); loadWeek(); });
