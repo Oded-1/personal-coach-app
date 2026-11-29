@@ -2,64 +2,84 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#07080d" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f4f5fa" media="(prefers-color-scheme: light)">
   <title>Personal Coach</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <main class="page">
-    <header class="top">
+    <header class="top reveal">
       <div>
-        <h1>Personal Coach</h1>
-        <p class="muted" id="today-date"></p>
+        <p class="eyebrow" id="today-date"></p>
+        <h1 id="greeting">Hey</h1>
       </div>
-      <a class="link" href="/plan">Week plan →</a>
+      <a class="btn ghost" href="/plan">Week plan →</a>
     </header>
 
     <!-- 1. Today's workout: the most important thing on the page -->
-    <section class="card" id="today-card">
-      <p class="muted small">Today</p>
-      <h2 id="today-title">Loading…</h2>
+    <section class="card hero reveal" id="today-card" style="--i: 1">
+      <p class="eyebrow">Today's workout</p>
+      <h2 class="hero-title" id="today-title"><span class="skeleton" style="width: 50%; height: 34px"></span></h2>
       <p class="muted" id="today-focus"></p>
-      <div id="today-body"></div>
+      <div id="today-chips"></div>
+      <div id="today-body">
+        <span class="skeleton"></span><span class="skeleton" style="width: 80%"></span><span class="skeleton" style="width: 65%"></span>
+      </div>
     </section>
 
-    <!-- 2. Quick daily actions: small on purpose -->
-    <section class="actions">
+    <!-- 2. Quick daily actions: one small bar -->
+    <section class="actions reveal" style="--i: 2">
       <div class="action">
-        <button id="sync-btn" class="small-btn" type="button">⟳ Sync</button>
-        <span class="muted small" id="sync-status"></span>
+        <button id="sync-btn" class="btn ghost icon" type="button" aria-label="Sync Garmin">
+          <span class="spin">⟳</span> Sync
+        </button>
+        <span class="status" id="sync-status"></span>
       </div>
-      <form id="weigh-form" class="action">
+      <form id="weigh-form" class="weigh">
         <!-- inputmode="decimal" shows the number keypad (with a dot) on phones -->
         <input id="weight" type="number" inputmode="decimal" step="0.1" min="30" max="250"
-               placeholder="kg" aria-label="Bodyweight in kg" required>
-        <button class="small-btn" type="submit">Weigh in</button>
+               placeholder="74.0" aria-label="Bodyweight in kg" required>
+        <span class="unit">kg</span>
+        <button class="btn" type="submit">Weigh in</button>
       </form>
     </section>
-    <p class="msg small" id="action-msg" role="status"></p>
 
     <!-- 3+. Data (readiness and this week come in milestone 5) -->
-    <section class="card">
-      <h2>Bodyweight</h2>
-      <p class="stat" id="weigh-trend"></p>
-      <ul class="list" id="weigh-list"></ul>
+    <section class="card reveal" style="--i: 3">
+      <div class="card-head">
+        <h2>Bodyweight</h2>
+        <span id="weigh-delta"></span>
+      </div>
+      <div class="big-number" id="weigh-avg">–<span class="unit">kg</span></div>
+      <p class="muted small" id="weigh-caption">7-day average</p>
+      <div id="weigh-spark"></div>
+      <details>
+        <summary>History</summary>
+        <ul class="list" id="weigh-list"></ul>
+      </details>
     </section>
 
-    <section class="card">
-      <h2>Strong workouts</h2>
-      <p class="stat" id="strong-status">Loading…</p>
-      <!-- A <label> wrapping a hidden file input = a nice-looking upload button -->
-      <label class="small-btn">
-        Upload Strong export
-        <input id="strong-file" type="file" accept=".csv,text/csv" hidden>
-      </label>
-      <p class="muted small">In Strong: Settings → Export Data. Re-uploading is safe; the newest export replaces the old one.</p>
-      <p class="msg" id="strong-msg" role="status"></p>
+    <section class="card reveal" style="--i: 4">
+      <div class="card-head">
+        <h2>Strong workouts</h2>
+        <label class="btn ghost">
+          ↑ Upload export
+          <!-- A <label> wrapping a hidden file input = a nice-looking upload button -->
+          <input id="strong-file" type="file" accept=".csv,text/csv" hidden>
+        </label>
+      </div>
+      <div class="tiles">
+        <div class="tile"><div class="value" id="st-sets">–</div><div class="label">Sets</div></div>
+        <div class="tile"><div class="value" id="st-workouts">–</div><div class="label">Workouts</div></div>
+        <div class="tile"><div class="value" id="st-last">–</div><div class="label">Last workout</div></div>
+      </div>
+      <p class="faint small" id="strong-caption">In Strong: Settings → Export Data. Re-uploading is safe: the newest export replaces the old one.</p>
     </section>
 
-    <footer class="muted small">Server: <span id="health">checking…</span></footer>
+    <footer>Server <span id="health">…</span></footer>
   </main>
 
   <script src="/static/common.js"></script>

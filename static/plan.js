@@ -1,43 +1,66 @@
-// Week plan page: shows Sunday → Saturday for one week, with today highlighted.
+// Week plan page: Sunday → Saturday for one week, with today highlighted.
 
 const SOURCE_LABEL = {
-  seed: "starting plan",
-  coach: "written by the coach",
-  manual: "saved manually",
-  carried: "carried over from an earlier week",
+  seed: "Starting plan",
+  coach: "Written by your coach",
+  manual: "Saved manually",
+  carried: "Carried over from an earlier week",
 };
 
 let shownDay = new Date(); // any day inside the week being shown
+let firstLoad = true;
 
 const isoDate = (d) => d.toLocaleDateString("en-CA"); // "YYYY-MM-DD" in local time
+
+function drawStrip(days) {
+  $("strip").innerHTML = days.map((d, i) => `
+    <button type="button" data-kind="${kindOf(d)}" class="${d.is_today ? "today" : ""}" data-i="${i}"
+            aria-label="${esc(d.weekday)}: ${esc(d.title)}">
+      <span class="wd">${esc(d.weekday.slice(0, 3))}</span>
+      <span class="dn">${new Date(d.date + "T12:00:00").getDate()}</span>
+      <span class="dot"></span>
+    </button>`).join("");
+  $("strip").querySelectorAll("button").forEach((b) => {
+    b.onclick = () => $(`day-${b.dataset.i}`).scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+}
 
 async function loadWeek() {
   try {
     const p = await api(`/api/plan?day=${isoDate(shownDay)}`);
-    $("week-label").textContent =
-      `${niceDate(p.days[0].date)} – ${niceDate(p.days[6].date)} · ${SOURCE_LABEL[p.source] || p.source}`;
+    const first = p.days[0].date, last = p.days[6].date;
+    $("week-label").textContent = `${niceDate(first, { day: "numeric", month: "short" })} – ${niceDate(last, { day: "numeric", month: "short" })}`;
+    $("source-chip").textContent = SOURCE_LABEL[p.source] || p.source;
+
+    drawStrip(p.days);
 
     $("notes").innerHTML = p.notes.map((n) => `<li>${esc(n)}</li>`).join("");
     $("notes-card").hidden = !p.notes.length;
 
-    $("days").innerHTML = p.days.map((d) => {
+    $("days").innerHTML = p.days.map((d, i) => {
       const rest = !d.lifts.length && !d.runs.length;
-      return `<section class="card day${d.is_today ? " today" : ""}${rest ? " rest" : ""}">
-        <div class="day-head">
-          <h2>${esc(d.weekday)} · ${esc(d.title)}</h2>
-          <span class="muted small">${d.is_today ? "Today" : niceDate(d.date)}</span>
+      return `<section class="card day-card reveal${d.is_today ? " today" : ""}${rest ? " rest" : ""}"
+                       id="day-${i}" data-kind="${kindOf(d)}" style="--i: ${i + 3}">
+        <div class="card-head" style="margin-bottom:4px">
+          <span class="chip kind"><span class="dot"></span>${esc(d.weekday)}</span>
+          <span class="muted small">${d.is_today ? "Today" : niceDate(d.date, { day: "numeric", month: "short" })}</span>
         </div>
-        ${d.focus ? `<p class="muted">${esc(d.focus)}</p>` : ""}
+        <div class="day-title">${esc(d.title)}</div>
+        ${d.focus ? `<p class="focus">${esc(d.focus)}</p>` : ""}
+        ${statChips(d)}
         ${dayHtml(d)}
       </section>`;
     }).join("");
 
-    // Later in the week, jump to today. On Sunday stay at the top, so the
-    // week's focus notes are the first thing you read.
+    // First visit, later in the week: jump to today. On Sunday stay at the
+    // top, so the week's focus notes are the first thing you read.
     const todayIndex = p.days.findIndex((d) => d.is_today);
-    if (todayIndex > 0) document.querySelector(".day.today").scrollIntoView({ block: "start" });
+    if (firstLoad && todayIndex > 0) {
+      setTimeout(() => $(`day-${todayIndex}`).scrollIntoView({ behavior: "smooth", block: "start" }), 450);
+    }
+    firstLoad = false;
   } catch (err) {
-    show($("plan-msg"), err.message, "bad");
+    toast(err.message, "bad");
   }
 }
 

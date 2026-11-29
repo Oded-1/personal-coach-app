@@ -469,6 +469,14 @@ Both pages need the same helpers (`api()`, `niceDate()`) and must draw a planned
 - Change a weight in `app/seed_plan.json`, restart the app, and see it on the home page. Then put a typo in `"effort"` and restart to see the error.
 - Read `tests/test_plan.py`. The `test_seed_plan_*` tests check **coaching rules** (legs twice, no deadlifts, no quality run before a leg day), not just code. Tests can protect decisions, too.
 
+### The look (`static/style.css`)
+- **Design tokens.** Every color is a CSS variable in `:root` (`--bg`, `--surface`, `--accent-a`…). Light mode is just a second set of values inside `@media (prefers-color-scheme: light)`. Components never use raw colors, so a theme change is one place.
+- **Color per kind of day.** `data-kind="legs"` on an element sets `--kind` to green (push = violet, pull = blue, rest = grey). Everything inside (numbered bubbles, chips, the hero glow) uses `var(--kind)`, so one attribute recolors a whole card.
+- **`color-mix(in srgb, var(--kind) 15%, transparent)`** makes a soft tint of any color without writing a new one.
+- **Glass cards:** a translucent background + `backdrop-filter: blur()` blurs whatever is behind the card (here, the two slowly drifting color glows on `body::before/::after`).
+- **Motion:** `.reveal` fades elements up on load, with a `--i` delay so cards arrive one after another. Buttons shrink slightly on press (`:active { transform: scale(0.96) }`). The sparkline draws itself with the `stroke-dashoffset` trick. **`prefers-reduced-motion`** turns all of it off for people who set "Reduce motion" on their phone.
+- **No chart library for the sparkline:** `sparkline()` in `app.js` turns weigh-ins into an SVG path by hand. It's about 20 lines, and a good example of how charts work under the hood. Gotcha: SVG attributes like `stop-color="…"` can't read CSS variables, so the colors go in `style="stop-color: var(--accent-a)"`.
+
 ---
 
 ## 14. File map and reading order
