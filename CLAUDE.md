@@ -10,25 +10,36 @@ Single user (me). Runs on my Mac. Not deployed anywhere.
 ---
 
 ## About me (the athlete)
-- 18, male. Enlisting in the army May 2027. Free full-time until then.
-- **Main goal:** get stronger and bigger. Running is for cardio and health, not a running goal.
-- **Lifting experience:** 6–12 months, very consistent. Full commercial gym.
-- **Training days:** 6+ per week.
-- **Current split (7-day cycle):** Legs / Push / Pull / Run / Rest / Push / Pull
-  - Some days I also run separately (e.g. run in the morning, lift in the evening). 2–3 runs/week total.
-  - When fatigued I merge Push + Pull into one Upper day to get an extra rest day.
-- **Runs:** mixed: some easy, some intervals or fast.
-- **Lower back:** gets irritated under really heavy loads. **No deadlifts**, and avoid heavy spinal loading in general. I also just prefer other exercises. Prefer machines, supported and unilateral options for legs and back.
-- **Nutrition:** not tracking right now. I think I'm not eating enough.
-- **Known problems:** probably under-eating; some lifts have stalled.
-- **Not known yet (the app should collect these in onboarding/settings):** height, bodyweight + trend, current working weights per lift, easy/hard run paces, typical sleep.
+- 18, male, **175 cm, ~74 kg** (stable for months). Enlisting in the army May 2027 (no fitness test or tryout to prepare for). Free full-time until then.
+- **Main goal:** get stronger and bigger. Specifically: **stronger bench and pull-ups, bigger overall, biceps most of all** (my weakest point). Running is for cardio and health, not a running goal.
+- **Lifting experience:** 6–12 months, very consistent. Full commercial gym (has every leg machine; I mostly use leg press, leg curl, leg extension).
+- **Availability:** can train **6 days a week** (sometimes 5), any session length. **Saturday is always rest** (sometimes moves to Friday).
+- **Effort:** I like taking sets to failure; it fuels my sessions. Don't take that away completely.
+- **Favourite exercises (keep these):** Pull: pull-ups, T-bar row, biceps curls (cable or dumbbell). Push: bench press, incline dumbbell press, fly, overhead press, lateral raises, dips. Abs: crunch machine, leg raises.
+- **Legs:** I don't like training them and skip leg day (soreness from running was also an excuse). Plans must make legs hard to skip: short and simple.
+- **Runs:** 5k best ~26 min, estimated max HR 203. Running is hard to start but I enjoy beach runs.
+- **Lower back:** gets irritated under really heavy loads. **No deadlifts**, and avoid heavy spinal loading in general. I also just prefer other exercises. Prefer machines, supported and unilateral options for legs and back. No other pain.
+- **Nutrition:** clearly under-eating, I estimate ~1800 kcal and ~120 g protein (probably underestimated, since weight is stable). Not tracking: I couldn't find a good tracking app that works in Israel (MyNetDiary doesn't). I'd track if I had a good way.
+- **Sleep:** usually regular; the 3–4 h nights in Nov 2026 were outliers.
+
+### What the data showed (Nov 2026 baseline review)
+- Actually lifting **3–4 sessions/week**, not 6; ~10–15 sets per session.
+- **Legs: 5 sessions in 8 weeks, none Nov 2–29.** Leg press went 65→80 kg × 8 in a month when trained.
+- Bench est. 1RM flat ~95–99 kg for 5 weeks (testing heavy singles/triples). DB OHP, T-bar row and preacher curl trending down (partly a deload in late Nov).
+- **HRV status LOW 24 of 27 nights** in Nov 2026 (below my own baseline): chronic under-recovery.
+- "Zone 2" run averaged 163 bpm and tempo runs 178–184 bpm avg: both runs were hard.
 
 ## Coaching rules (the coach prompt must follow these)
 - **Tone:** blunt. Tell me straight when I'm slacking, under-eating, or doing something that doesn't serve the goal. No fluff, no fake hype.
 - **Authority:** full control. The coach may change the split, swap exercises, change sets/reps/weights and run sessions. It must explain each change in one line.
 - **Priorities, in order:** (1) progressive overload on lifts, (2) enough food/protein to grow, (3) recovery (sleep, HRV, Body Battery), (4) running for cardio without eating into leg recovery.
 - **Known coaching notes to start from:**
-  - Legs are trained once a week vs upper twice. Running does NOT count as leg hypertrophy work. Consider a second leg session.
+  - Legs twice a week: a main leg day plus a short second leg day (~35 min). Running does NOT count as leg hypertrophy work.
+  - **Effort rule (agreed compromise):** isolation and machine exercises may go to failure every set. Big compounds (bench, incline DB press, overhead press, pull-ups, T-bar row, leg press): stop 1 rep short on the early sets, last set to failure. Don't test heavy singles/triples; build reps in the plan's range instead.
+  - **Progression:** double progression. When every set hits the top of the rep range, add the smallest weight jump next session.
+  - **Runs:** one easy run with a **heart-rate cap of 145 bpm** (walk breaks are fine) and one structured quality run (tempo intervals at 175–185 bpm, not all-out). Never put the quality run on the day before a leg day; a truly easy run there is fine.
+  - **Food:** start at ~2,800 kcal and **150 g protein/day**. Use the 7-day average bodyweight: target +0.25–0.4 kg/week. If it hasn't risen after 2 weeks, add ~250 kcal/day. Give concrete food swaps, not just numbers.
+  - If a week only has 5 days, merge Push B + Pull B into one Upper day. **Never drop a leg day to make room.**
   - Use bodyweight trend as the main signal for eating enough. If weight isn't rising slowly, tell me to eat more, with concrete numbers.
   - Flag any lift that hasn't progressed in 3+ weeks and prescribe a fix (rep scheme change, deload, exercise swap).
 - **Never prescribe:** deadlifts or heavy spinal-loaded movements. Respect the lower back.
