@@ -30,7 +30,7 @@ Single user (me). Runs on my Mac. Not deployed anywhere.
 - "Zone 2" run averaged 163 bpm and tempo runs 178–184 bpm avg: both runs were hard.
 
 ## Coaching rules (the coach prompt must follow these)
-- **Tone:** blunt. Tell me straight when I'm slacking, under-eating, or doing something that doesn't serve the goal. No fluff, no fake hype.
+- **Tone:** blunt, and **on my ass**. Tell me straight when I'm slacking, skipping sessions, under-eating, not progressing, or not syncing/uploading my data. Complain, push, hold me accountable so I actually get big. No fluff, no fake hype, no softening. Praise only what's earned, with numbers.
 - **Authority:** full control. The coach may change the split, swap exercises, change sets/reps/weights and run sessions. It must explain each change in one line.
 - **Priorities, in order:** (1) progressive overload on lifts, (2) enough food/protein to grow, (3) recovery (sleep, HRV, Body Battery), (4) running for cardio without eating into leg recovery.
 - **Known coaching notes to start from:**
@@ -88,6 +88,11 @@ Single user (me). Runs on my Mac. Not deployed anywhere.
 - Keep the coaching prompt in version-controlled files: `prompts/weekly_review.md`, `prompts/ask_coach.md`, `prompts/coaching_rules.md` (built from the "Coaching rules" section above).
 - Run the subprocess with a timeout. Show a loading state in the UI. Handle failures gracefully (e.g. CLI not found, usage limit hit) with a clear error message.
 - The coach call is triggered **only by an explicit button click**: never on page load or on a timer (it counts against my Pro usage limits).
+- **Saturday is review day.** On Saturday the app highlights it: sync Garmin, upload Strong, run the weekly review. A review can run **any day** (a check-in on the week so far), but **only a Saturday review writes next week's plan**.
+- **Plans are previewed, never auto-applied:** a coach plan shows with every change + its one-line reason and an **Apply** button.
+- **Ask coach is available anytime** (Coach tab, plus shortcuts like "Ask the coach about today"). Its answer can propose changes to the **current** week (preview + Apply; days already past are never changed).
+- **The coach must know everything:** profile and rules, current plan, planned vs done, full recent training log, lift progress (improvements and plateaus), bodyweight trend, recovery, runs, readiness, its own previous reviews/answers, and **how fresh the data is**. Before each call the app syncs Garmin if the last sync is over 30 minutes old. If data is stale (Strong not uploaded, no weigh-ins, watch not synced), the UI shows it and the coach calls it out.
+- `claude -p` runs from its own empty folder (`data/coach_workdir/`) so it doesn't load this repo's CLAUDE.md, with `--system-prompt-file prompts/coaching_rules.md`, `--output-format json --json-schema …` (answer arrives in `structured_output`), `--no-session-persistence`. Don't use `--bare` (it ignores the Pro login). Install: `curl -fsSL https://claude.ai/install.sh | bash`, then run `claude` once to log in.
 
 ## Security / secrets
 - Garmin API key goes in `.env` (loaded with python-dotenv). The short-lived access token is cached in the gitignored SQLite DB (`kv` table) so the app can renew it without rewriting `.env`. **`.env` must be in `.gitignore`.** No `.env.example` (removed on purpose): the README lists every `.env` variable instead.
@@ -122,7 +127,7 @@ coach-app/
 3. ✅ **Strong import + bodyweight:** parse the Strong CSV into SQLite (CLI command + upload button), and a small weigh-in button + list. (I write the Strong import myself; see `tasks/`.)
 4. ✅ **Plan model + Plan view:** store a weekly plan, seeded with my current split; today's workout at the top of the home page. (Swapped with the dashboard: today's workout is the most important thing on the page, so the plan comes first.)
 5. ✅ **Dashboard + Today card:** readiness, Sync, charts and weekly summary from the DB (planned vs done), lift progress (est. 1RM, top set) and lifts stalled 3+ weeks.
-6. **Coach:** `claude -p` integration, prompts, weekly review + ask coach, saving the results.
+6. ✅ **Coach:** `claude -p` integration, prompts, weekly review + ask coach, saving the results.
 7. **Copy for watch:** intervals.icu text export for run workouts.
 8. **Polish:** settings/onboarding (height, weight, lifts, paces), error handling, tests for the core logic.
 
