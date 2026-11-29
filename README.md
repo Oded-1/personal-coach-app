@@ -53,9 +53,10 @@ Early setup. See [CLAUDE.md](CLAUDE.md) for the full spec and build order.
 uv run python -m app.main
 ```
 
-Open http://127.0.0.1:8000. Three tabs at the bottom:
-- **Today:** today's workout, Sync + weigh-in, bodyweight trend.
-- **Week:** the whole week's plan, Sunday → Saturday.
+Open http://127.0.0.1:8000. Four tabs at the bottom:
+- **Today:** today's workout, weigh-in + Sync, the readiness call (train / go lighter / rest) from last night's sleep, HRV, Body Battery and resting HR, and this week's progress.
+- **Week:** the plan for Sunday → Saturday next to what you actually did (from Strong and Garmin).
+- **Progress:** lift charts (best set per session as est. 1RM), stalled lifts, bodyweight, sleep, HRV and resting HR. Drag across any chart to see the exact value and date.
 - **Settings:** theme (System / Light / Dark), Strong upload, Garmin sync.
 
 Stop the server with `Ctrl+C`.

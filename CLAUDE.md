@@ -117,11 +117,11 @@ coach-app/
 ```
 
 ## Build order (one milestone at a time; stop and let me test after each)
-1. **Setup:** repo skeleton, `.gitignore`, FastAPI "hello" page, README with run instructions for macOS.
-2. **Garmin sync:** auth with personal API key, pull last 30 days of activities, sleep, HRV and daily summaries into SQLite. A CLI command to test it.
-3. **Strong import + bodyweight:** parse the Strong CSV into SQLite (CLI command + upload button), and a small weigh-in button + list. (I write the Strong import myself; see `tasks/`.)
-4. **Plan model + Plan view:** store a weekly plan, seeded with my current split; today's workout at the top of the home page. (Swapped with the dashboard: today's workout is the most important thing on the page, so the plan comes first.)
-5. **Dashboard + Today card:** readiness, Sync, charts and weekly summary from the DB (planned vs done), lift progress (est. 1RM, top set) and lifts stalled 3+ weeks.
+1. ✅ **Setup:** repo skeleton, `.gitignore`, FastAPI "hello" page, README with run instructions for macOS.
+2. ✅ **Garmin sync:** auth with personal API key, pull last 30 days of activities, sleep, HRV and daily summaries into SQLite. A CLI command to test it.
+3. ✅ **Strong import + bodyweight:** parse the Strong CSV into SQLite (CLI command + upload button), and a small weigh-in button + list. (I write the Strong import myself; see `tasks/`.)
+4. ✅ **Plan model + Plan view:** store a weekly plan, seeded with my current split; today's workout at the top of the home page. (Swapped with the dashboard: today's workout is the most important thing on the page, so the plan comes first.)
+5. ✅ **Dashboard + Today card:** readiness, Sync, charts and weekly summary from the DB (planned vs done), lift progress (est. 1RM, top set) and lifts stalled 3+ weeks.
 6. **Coach:** `claude -p` integration, prompts, weekly review + ask coach, saving the results.
 7. **Copy for watch:** intervals.icu text export for run workouts.
 8. **Polish:** settings/onboarding (height, weight, lifts, paces), error handling, tests for the core logic.

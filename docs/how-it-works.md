@@ -493,7 +493,52 @@ Both pages need the same helpers (`api()`, `niceDate()`) and must draw a planned
 
 ---
 
-## 14. File map and reading order
+## 14. Milestone 5: readiness, planned vs done, progress
+
+### Readiness (`app/readiness.py`): **review this one**
+A rule-based function, not AI: instant, free, and the same numbers always give the same answer.
+1. **"Last night" = the rows dated today.** Garmin dates a night by the morning you wake up (a night from Fri 23:41 to Sat 08:55 is dated Saturday). If today's row isn't there yet (your watch hasn't uploaded), the answer is **"No data from last night yet"**. It never quietly uses an older night.
+2. **Each number is compared with *your own* last 30 days,** not population norms, and rated good / warn / bad:
+
+   | Number | Yellow flag | Red flag |
+   |---|---|---|
+   | Sleep | < 6.5 h, or score < 60 | < 5 h |
+   | HRV | 12% below your 30-day avg | 25% below |
+   | Body Battery (morning) | < 50 | < 25 |
+   | Resting HR | 4+ bpm above your avg | 8+ bpm above |
+
+3. **Decision:** 2 reds (or 1 red + 2 yellows) → **Swap or rest**; 1 red or 2 yellows → **Go lighter**; otherwise **Train as planned**. A planned rest day is always "Rest day".
+
+**Why HRV uses your average, not Garmin's status:** Garmin said "LOW" on 24 of 27 nights in November. A light that's always on can't tell you anything about *today*.
+
+All thresholds are named constants at the top of the file. Change one and run `uv run pytest tests/test_readiness.py`. The test names read like the rules ("two yellow flags go lighter"), so you see exactly what your change does.
+
+### Planned vs done (`app/week.py`)
+- A planned lifting day is **done** if Strong has any workout that date; runs come from Garmin (`running`, `treadmill_running`…).
+- **Days:** done / missed (past, planned, nothing logged) / today / upcoming / rest.
+- **`maybe_not_uploaded`:** if a day looks missed but Strong's newest workout is *older* than that day, you probably trained and just haven't uploaded, so the Week page suggests uploading instead of calling you lazy.
+- **Bug found while testing:** `week_summary` once used one date for two jobs, *which week to show* and *what "today" is*. Viewing last week made it think today was last Sunday, so missed days showed as "upcoming". Now they're two parameters, with a test named after the bug.
+
+### Lift progress (`app/progress.py`)
+- **`best_sets`:** for each session, the set with the best estimated 1RM, using **your `estimate_1rm`**. Warm-ups are ignored; bodyweight-only sets are skipped (no weight → no estimate).
+- **`stalled_lifts`:** for lifts you trained in the last 2 weeks with 3+ sessions in the last 90 days, it walks the sessions in order and remembers when the last new best happened. 21+ days ago means stalled. That's the `CLAUDE.md` rule the coach will act on.
+
+### Scrub charts (`static/charts.js`)
+The Apple Health interaction, built by hand (about 200 lines, no library):
+- **Pointer events** (`pointerdown` / `pointermove` / `pointerup`) work the same for mouse, finger and pen. `pointerType` tells them apart: a mouse scrubs on hover, a finger only while touching.
+- **`touch-action: pan-y`** on the chart is what lets you scroll the page up and down while sideways drags move the cursor.
+- **Finding the point under your finger:** `x / width × (number of points − 1)`, rounded, gives the index.
+- **`ResizeObserver`** redraws the chart when its width changes (rotating the phone).
+- **Two bugs found while testing:** `setPointerCapture()` can throw and stop the scrub, so it's now wrapped in `try`. And a `.banner { display: flex }` overrode the HTML `hidden` attribute, so a global `[hidden] { display: none !important }` makes `hidden` always win.
+
+**Try it**
+- On the Progress tab, drag across the bench chart and watch the readout. Tap a stalled lift.
+- In `app/readiness.py`, change `SLEEP_WARN_H = 6.5` to `7.5` and run `uv run pytest tests/test_readiness.py`. Read which tests fail and why. Then change it back (or keep it, if you think 7.5 suits you better!).
+- `curl http://127.0.0.1:8000/api/readiness` shows the raw answer the Today card is drawn from.
+
+---
+
+## 15. File map and reading order
 
 ```
 app/
@@ -505,6 +550,9 @@ app/
   bodyweight.py  weigh-ins + weekly averages
   plan.py        plan shape (Pydantic), storage, carry-over
   seed_plan.json your starting week
+  readiness.py   train / lighter / rest rules        ← review this
+  week.py        planned vs done, recovery trends
+  progress.py    best set per session, stalled lifts
 tests/
   test_garmin.py     tests with a fake Garmin
   test_strong.py     sample CSV in tests/fixtures/
@@ -512,13 +560,16 @@ tests/
   test_bodyweight.py
   test_routes.py     whole requests through the app
   test_plan.py       plan shape, carry-over, coaching rules
+  test_readiness.py  the readiness rules, one test per rule
+  test_progress.py   best sets, stalls, planned vs done
 static/
-  index.html     the page
-  common.js      shared helpers + dayHtml()
-  app.js         home page
-  plan.html/.js  week plan page
-  settings.html/.js  theme, Strong upload, Garmin sync
-  style.css      colors (incl. dark mode) + layout
+  index.html/app.js        Today: workout, log, readiness, this week
+  plan.html/.js            Week: plan vs done
+  progress.html/.js        Progress: lifts, stalls, bodyweight, recovery
+  settings.html/.js        theme, Strong upload, Garmin sync
+  common.js                shared helpers, icons, tab bar, dayHtml()
+  charts.js                the drag-to-scrub charts
+  style.css                colors (incl. dark mode) + layout
 data/            your data: coach.db, strong_workouts.csv (gitignored)
 tasks/           task files for the parts you write
 pyproject.toml   dependencies; uv.lock pins them
