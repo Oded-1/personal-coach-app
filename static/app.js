@@ -1,35 +1,67 @@
-// Home page logic. Plain JavaScript, no framework: each card loads its data from
+// Home page logic. Plain JavaScript, no framework: each section loads its data from
 // our /api routes with fetch() and redraws itself when something changes.
+// Shared helpers ($, api, show, niceDate, esc, dayHtml) live in common.js.
 
-const $ = (id) => document.getElementById(id);
+// --- 1. Today's workout ---------------------------------------------------------------
 
-// fetch() wrapper: parses JSON and turns error responses into exceptions
-// carrying the server's own message ({"error": "..."}).
-async function api(path, options = {}) {
-  const res = await fetch(path, options);
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
-  return data;
+async function loadToday() {
+  try {
+    const t = await api("/api/today");
+    $("today-title").textContent = t.day.title;
+    $("today-focus").textContent = t.day.focus;
+    $("today-body").innerHTML = dayHtml(t.day);
+    $("today-card").classList.toggle("rest", !t.day.lifts.length && !t.day.runs.length);
+  } catch (err) {
+    $("today-title").textContent = "Couldn't load today's plan";
+    $("today-focus").textContent = err.message;
+  }
 }
 
-function show(el, text, kind) {
-  el.textContent = text;
-  el.className = "msg " + (kind || "");
+// --- 2. Sync ---------------------------------------------------------------------------
+
+function timeAgo(iso) {
+  if (!iso) return "never synced";
+  const minutes = Math.round((Date.now() - new Date(iso)) / 60000);
+  if (minutes < 1) return "synced just now";
+  if (minutes < 60) return `synced ${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `synced ${hours} h ago`;
+  return `synced ${Math.round(hours / 24)} d ago`;
 }
 
-function niceDate(iso) {
-  // "2026-11-28" → "Sat 28 Nov". T12:00 avoids timezone edge cases shifting the day.
-  return new Date(iso + "T12:00:00").toLocaleDateString(undefined, {
-    weekday: "short", day: "numeric", month: "short",
-  });
+async function loadSyncStatus() {
+  try {
+    const s = await api("/api/sync");
+    $("sync-status").textContent = s.running ? "syncing…" : timeAgo(s.last_synced);
+    // The app syncs by itself on start; if that's still running, check again shortly.
+    if (s.running) setTimeout(loadSyncStatus, 3000);
+  } catch {
+    $("sync-status").textContent = "";
+  }
 }
 
-// --- Weigh-in -------------------------------------------------------------------
+async function syncNow() {
+  const btn = $("sync-btn");
+  btn.disabled = true;
+  $("sync-status").textContent = "syncing…";
+  try {
+    const r = await api("/api/sync", { method: "POST" });
+    $("sync-status").textContent = timeAgo(r.last_synced);
+    show($("action-msg"), `Synced: ${r.counts.activities} activities, ${r.counts.sleep} nights ✓`, "ok");
+  } catch (err) {
+    show($("action-msg"), err.message, "bad");
+    loadSyncStatus();
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// --- 2. Weigh-in + bodyweight card ---------------------------------------------------------
 
 function drawWeights(data) {
   const trend = $("weigh-trend");
   if (data.avg_7d == null) {
-    trend.textContent = "No weigh-ins yet. Log one each morning, after the bathroom, before eating.";
+    trend.textContent = "No weigh-ins yet. Weigh in each morning, after the bathroom, before eating.";
   } else {
     let text = `7-day average: ${data.avg_7d.toFixed(1)} kg`;
     if (data.change_7d != null) {
@@ -57,7 +89,7 @@ async function loadWeights() {
   try {
     drawWeights(await api("/api/bodyweight"));
   } catch (err) {
-    show($("weigh-msg"), err.message, "bad");
+    show($("action-msg"), err.message, "bad");
   }
 }
 
@@ -72,11 +104,11 @@ async function saveWeight(event) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ weight_kg: parseFloat(input.value) }),
     });
-    show($("weigh-msg"), `Saved ${data.saved.weight_kg.toFixed(1)} kg ✓`, "ok");
+    show($("action-msg"), `Saved ${data.saved.weight_kg.toFixed(1)} kg ✓`, "ok");
     input.value = "";
     drawWeights(data);
   } catch (err) {
-    show($("weigh-msg"), err.message, "bad");
+    show($("action-msg"), err.message, "bad");
   } finally {
     button.disabled = false;
   }
@@ -86,9 +118,9 @@ async function deleteWeight(day) {
   if (!confirm(`Delete the weigh-in for ${niceDate(day)}?`)) return;
   try {
     drawWeights(await api(`/api/bodyweight/${day}`, { method: "DELETE" }));
-    show($("weigh-msg"), "Deleted.", "");
+    show($("action-msg"), "Deleted.", "");
   } catch (err) {
-    show($("weigh-msg"), err.message, "bad");
+    show($("action-msg"), err.message, "bad");
   }
 }
 
@@ -124,11 +156,14 @@ async function uploadStrong(event) {
 
 // --- Start-up -------------------------------------------------------------------------
 
-$("today").textContent = new Date().toLocaleDateString(undefined, {
+$("today-date").textContent = new Date().toLocaleDateString(undefined, {
   weekday: "long", day: "numeric", month: "long",
 });
+$("sync-btn").addEventListener("click", syncNow);
 $("weigh-form").addEventListener("submit", saveWeight);
 $("strong-file").addEventListener("change", uploadStrong);
+loadToday();
+loadSyncStatus();
 loadWeights();
 api("/api/strong").then(drawStrong).catch((err) => show($("strong-msg"), err.message, "bad"));
 api("/api/health")

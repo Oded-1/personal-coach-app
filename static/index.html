@@ -4,25 +4,45 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Personal Coach</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <main class="page">
-    <header>
-      <h1>Personal Coach</h1>
-      <p class="muted" id="today"></p>
+    <header class="top">
+      <div>
+        <h1>Personal Coach</h1>
+        <p class="muted" id="today-date"></p>
+      </div>
+      <a class="link" href="/plan">Week plan →</a>
     </header>
 
-    <!-- Weigh-in: first on the page on purpose. It's the daily reason to open the app. -->
-    <section class="card">
-      <h2>Weigh-in</h2>
-      <form id="weigh-form" class="row">
+    <!-- 1. Today's workout: the most important thing on the page -->
+    <section class="card" id="today-card">
+      <p class="muted small">Today</p>
+      <h2 id="today-title">Loading…</h2>
+      <p class="muted" id="today-focus"></p>
+      <div id="today-body"></div>
+    </section>
+
+    <!-- 2. Quick daily actions: small on purpose -->
+    <section class="actions">
+      <div class="action">
+        <button id="sync-btn" class="small-btn" type="button">⟳ Sync</button>
+        <span class="muted small" id="sync-status"></span>
+      </div>
+      <form id="weigh-form" class="action">
         <!-- inputmode="decimal" shows the number keypad (with a dot) on phones -->
         <input id="weight" type="number" inputmode="decimal" step="0.1" min="30" max="250"
                placeholder="kg" aria-label="Bodyweight in kg" required>
-        <button type="submit">Save</button>
+        <button class="small-btn" type="submit">Weigh in</button>
       </form>
-      <p class="msg" id="weigh-msg" role="status"></p>
+    </section>
+    <p class="msg small" id="action-msg" role="status"></p>
+
+    <!-- 3+. Data (readiness and this week come in milestone 5) -->
+    <section class="card">
+      <h2>Bodyweight</h2>
       <p class="stat" id="weigh-trend"></p>
       <ul class="list" id="weigh-list"></ul>
     </section>
@@ -31,7 +51,7 @@
       <h2>Strong workouts</h2>
       <p class="stat" id="strong-status">Loading…</p>
       <!-- A <label> wrapping a hidden file input = a nice-looking upload button -->
-      <label class="button">
+      <label class="small-btn">
         Upload Strong export
         <input id="strong-file" type="file" accept=".csv,text/csv" hidden>
       </label>
@@ -42,6 +62,7 @@
     <footer class="muted small">Server: <span id="health">checking…</span></footer>
   </main>
 
+  <script src="/static/common.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

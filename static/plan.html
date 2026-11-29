@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Week Plan</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="page">
+    <header class="top">
+      <div>
+        <h1>Week plan</h1>
+        <p class="muted" id="week-label"></p>
+      </div>
+      <a class="link" href="/">← Today</a>
+    </header>
+
+    <nav class="week-nav">
+      <button class="small-btn ghost" id="prev" type="button">← Prev</button>
+      <button class="small-btn ghost" id="this-week" type="button">This week</button>
+      <button class="small-btn ghost" id="next" type="button">Next →</button>
+    </nav>
+
+    <section class="card" id="notes-card">
+      <h2>This week's focus</h2>
+      <ul class="notes" id="notes"></ul>
+    </section>
+
+    <div id="days"></div>
+    <p class="msg" id="plan-msg" role="status"></p>
+  </main>
+
+  <script src="/static/common.js"></script>
+  <script src="/static/plan.js"></script>
+</body>
+</html>
