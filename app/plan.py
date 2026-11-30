@@ -44,12 +44,28 @@ class Lift(BaseModel):
     notes: str = ""
 
 
+class RunStep(BaseModel):
+    """One step the watch guides you through, e.g. 5 min at 175-185 bpm."""
+    label: str                         # "Warmup", "Tempo", "Easy jog", "Cooldown"
+    minutes: float = Field(gt=0, le=240)
+    hr_low: int | None = Field(default=None, ge=60, le=230)    # bpm
+    hr_high: int | None = Field(default=None, ge=60, le=230)   # bpm
+
+
+class RunBlock(BaseModel):
+    """Steps done `repeat` times in a row (repeat = 1 for a normal step)."""
+    name: str = ""                     # e.g. "Main set"; shown on the watch for repeats
+    repeat: int = Field(default=1, ge=1, le=30)
+    steps: list[RunStep] = Field(min_length=1)
+
+
 class Run(BaseModel):
     kind: Literal["easy", "quality", "long"]
     title: str
     duration_min: int = Field(ge=5, le=240)
     heart_rate: str                    # e.g. "under 145" or "175-185 on the hard parts"
-    details: str = ""                  # structure in words; milestone 7 turns it into watch steps
+    details: str = ""                  # the structure in words, for reading
+    blocks: list[RunBlock] = []        # the structure as steps, for the watch (see app/watch.py)
 
 
 class Day(BaseModel):
