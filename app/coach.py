@@ -28,7 +28,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
-from app import bodyweight, db, garmin, plan, progress, readiness, week
+from app import bodyweight, checkins, db, garmin, plan, profile, progress, readiness, week
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 PROMPTS_DIR = ROOT_DIR / "prompts"
@@ -156,7 +156,25 @@ def _training_log(conn, since: date) -> list[dict]:
         })
         tag = "" if r["set_order"].isdigit() else f"{r['set_order']}:"   # W/D/F marked
         w["exercises"].setdefault(r["exercise"], []).append(f"{tag}{r['weight_kg']:g}x{r['reps']}")
+    # Your notes from Strong: on the workout ("Feeling - 6") or on an exercise
+    # ("did incline before bench, benches taken"). They explain what the numbers can't.
+    for n in conn.execute("SELECT workout_start, exercise, note FROM strong_notes WHERE workout_start >= ?",
+                          (since.isoformat(),)):
+        w = workouts.get(n["workout_start"])
+        if w is not None:
+            w.setdefault("notes", []).append(f"{n['exercise']}: {n['note']}" if n["exercise"] else n["note"])
     return [{**w, "exercises": {k: ", ".join(v) for k, v in w["exercises"].items()}} for w in workouts.values()]
+
+
+def _days_since_leg_day(conn, today: date) -> int | None:
+    """Days since the last workout that was mostly leg exercises."""
+    by_day: dict[str, list] = {}
+    for r in conn.execute("SELECT DISTINCT date, exercise FROM strong_sets WHERE date >= ? ORDER BY date",
+                          ((today - timedelta(days=120)).isoformat(),)):
+        by_day.setdefault(r["date"], []).append(week.exercise_kind(r["exercise"]))
+    # A leg day = at least half of that day's exercises are leg exercises.
+    leg_days = [d for d, kinds in by_day.items() if kinds.count("legs") >= max(1, len(kinds) / 2)]
+    return (today - date.fromisoformat(max(leg_days))).days if leg_days else None
 
 
 def _lift_progress(conn, today: date) -> list[dict]:
@@ -225,7 +243,12 @@ def build_snapshot(conn: sqlite3.Connection, today: date, kind: str, question: s
             {"date": (today - timedelta(days=i)).isoformat(),
              "call": readiness.readiness(readiness.last_night(conn, today - timedelta(days=i)))["call"]}
             for i in range(1, 8)],
+        "profile": profile.for_coach(conn, today),
+        "checkins_last_14_days": list(checkins.between(conn, today - timedelta(days=13), today).values()),
         "training_log_last_28_days": _training_log(conn, today - timedelta(days=27)),
+        "todays_logged_workout": progress.workout_summary(conn, today),
+        "personal_records_last_28_days": progress.personal_records(conn, today - timedelta(days=27), today),
+        "days_since_last_leg_day": _days_since_leg_day(conn, today),
         "lift_progress": _lift_progress(conn, today),
         "stalled_lifts": progress.stalled_lifts(conn, today),
         "bodyweight": {**bodyweight.recent(conn, days=28, today=today), "target_gain_per_week_kg": "0.25-0.4"},
@@ -265,7 +288,20 @@ def coach_available() -> dict:
     try:
         r = subprocess.run([exe, "auth", "status"], capture_output=True, text=True, timeout=20)
         ok = r.returncode == 0
-        value = {"ready": ok, "problem": None if ok else "Claude Code isn't logged in. Run `claude` in Terminal once and log in with your Pro account."}
+        value = {"ready": ok, "problem": None if ok else "Claude Code isn't logged in. Run `claude auth login` in Terminal and log in with your Pro account."}
+        # `claude auth status` prints JSON; loginExpiresAt says when the login ends.
+        # Only that one field is read: nothing personal (email etc.) leaves this function.
+        try:
+            expires = json.loads(r.stdout).get("loginExpiresAt")
+        except (json.JSONDecodeError, AttributeError):
+            expires = None
+        value["login_expires_at"] = expires
+        if ok and expires:
+            days = (datetime.fromisoformat(expires.replace("Z", "+00:00")) - datetime.now(timezone.utc)).days
+            value["login_days_left"] = days
+            if days <= 7:
+                value["warning"] = (f"Your Claude login ends in {max(days, 0)} day{'s' if days != 1 else ''}. "
+                                    "Run `claude auth login` in Terminal to renew it, or the coach stops working.")
     except (OSError, subprocess.TimeoutExpired):
         value = {"ready": True, "problem": None}   # can't check; let the real call report problems
     _auth_cache.update(at=time.time(), value=value)
