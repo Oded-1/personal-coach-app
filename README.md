@@ -6,7 +6,7 @@ Single user, runs on my Mac, not deployed anywhere.
 
 ## Status
 
-Early setup. See [CLAUDE.md](CLAUDE.md) for the full spec and build order.
+Milestones 1–8 done: Garmin sync, Strong import, plan, dashboard, AI coach, watch sync and polish. See [CLAUDE.md](CLAUDE.md) for the full spec.
 
 ## Tech
 
@@ -54,15 +54,17 @@ uv run python -m app.main
 ```
 
 Open http://127.0.0.1:8000. Five tabs at the bottom:
-- **Today:** today's workout, weigh-in + Sync, the readiness call (train / go lighter / rest) from last night's sleep, HRV, Body Battery and resting HR, and this week's progress.
+- **Today:** today's workout (or what you logged, with PRs and notes) and a quick check-in (Done / Skipped + why / Did something else), weigh-in + Sync, the readiness call (train / go lighter / rest) from last night's sleep, HRV, Body Battery and resting HR, and this week's progress.
 - **Week:** the plan for Sunday → Saturday next to what you actually did (from Strong and Garmin).
-- **Progress:** lift charts (best set per session as est. 1RM), stalled lifts, bodyweight, sleep, HRV and resting HR. Drag across any chart to see the exact value and date.
+- **Progress:** recent PRs, lift charts (best set per session as est. 1RM), stalled lifts, bodyweight, sleep, HRV and resting HR. Drag across any chart to see the exact value and date.
 - **Coach:** ask your AI coach anything, run the weekly review (Saturday = review day + next week's plan), and approve or dismiss its plan changes.
-- **Settings:** theme (System / Light / Dark), Strong upload, Garmin sync.
+- **Settings:** a setup checklist, theme (System / Light / Dark), your profile (height, birth year, weight-gain target, rest day, goal, max HR), coach login status, watch, Strong upload, Garmin sync, the phone link and a database backup.
 
 Stop the server with `Ctrl+C`.
 
-On start, the app syncs Garmin in the background (unless it synced in the last 30 minutes). Turn that off with `SYNC_ON_START=false` in `.env`.
+On start, the app syncs Garmin in the background (unless it synced in the last 30 minutes). Turn that off with `SYNC_ON_START=false` in `.env`. Opening the Today page also syncs quietly if the last sync is over 2 hours old.
+
+Banners tell you when something needs you: no weigh-in today, a newer Strong export in Downloads, the coach login running out within a week, or the server not answering (offline).
 
 Quick backend check from another Terminal tab: `curl http://127.0.0.1:8000/api/health` should print `{"status":"ok"}`.
 
@@ -91,6 +93,14 @@ Lifts are logged in the [Strong](https://www.strong.app/) app and imported from 
   uv run python -m app.strong import data/strong_workouts.csv
   ```
 - Re-importing is always safe: the newest export replaces everything (Strong exports your full history every time).
+- **Notes:** turn on notes in Strong's export. Workout and exercise notes are imported and the coach reads them.
+- **Newer export in Downloads:** the app spots `strong_workouts*.csv` in `~/Downloads` and offers a one-tap import (Today banner or Settings).
+- **Copied into `data/`:** a newer `data/strong_workouts.csv` is imported automatically on start.
+- **One workout at a time:** in Strong open a workout → Share → copy as text, then **Log a workout from Strong…** on Today (or Settings) and paste it, or pick the `.txt` file. You see a preview before saving; adding the same workout again replaces it.
+
+## Check-ins
+
+On Today (and on each past day in Week) mark the planned workout **Done**, **Skipped** (tired / sick / no time / sore / injury / other + a note) or **Did something else**. Strong data always wins over a check-in, but a check-in counts before you've uploaded Strong. The coach sees every check-in and its reason. A workout counts as the planned one if it shares an exercise or mostly trains the same thing (e.g. seated leg press on leg day).
 
 ## Training plan
 
@@ -127,6 +137,7 @@ INTERVALS_API_KEY=your-key
 Restart the app, then Settings → **Test connection** should show Garmin connected and upload on.
 
 - **Week tab → Send week to Garmin:** runs go as step-by-step workouts with heart-rate targets (% of your max HR); gym days as named workouts ("Push A") with the exercises in the notes; rest days send nothing; past days are never changed. Sending again updates instead of duplicating, and removes workouts that left the plan. The card says when the plan changed since the last send.
+- **Auto-send:** turn on "Send to Garmin after applying a coach plan" in Settings → Watch and applying a coach plan sends it right away.
 - **Copy workout** under each run shows the exact workout text, to paste into intervals.icu by hand.
 - **Progress → Runs:** time in each heart-rate zone per run, "too hard" flags for easy runs over their cap, and running efficiency (metres per heartbeat) over time. The coach gets the same analysis.
 
@@ -144,14 +155,18 @@ Tests use fake data and a temporary database, so they never call Garmin or Claud
 
 ### Using it from your phone
 
-Set `ALLOW_LAN=true` in `.env` and restart. Find your Mac's IP with `ipconfig getifaddr en0`, then open `http://<that IP>:8000` on your phone (same Wi-Fi only). macOS may ask whether to allow incoming connections; click Allow.
+Set `ALLOW_LAN=true` in `.env` and restart. Settings → **On your phone** shows the address to open (same Wi-Fi only; or find your Mac's IP with `ipconfig getifaddr en0`). macOS may ask whether to allow incoming connections; click Allow. In Safari use Share → **Add to Home Screen** to get it as an app icon.
+
+## Backup
+
+Settings → **Download backup** saves a copy of the whole database (`coach-backup-<date>.db`). To restore, stop the app and put the file back as `data/coach.db`.
 
 ## Project layout
 
 ```
 app/        Python backend (FastAPI)
 static/     web pages, CSS, JS
-prompts/    coach prompt files (milestone 6)
+prompts/    coach prompt files
 tests/      tests
 ```
 

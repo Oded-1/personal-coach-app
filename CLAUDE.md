@@ -85,8 +85,10 @@ Single user (me). Runs on my Mac. Not deployed anywhere.
 - Cache pulled data in SQLite. Sync on demand ("Sync" button) plus on app start. Don't hammer the API.
 
 ### Lifts and bodyweight
-- **Lifts come from the Strong app's CSV export** (Strong → Settings → Export Data). It's the source of truth for sets/reps/weight; Garmin's strength data is unreliable (exercise names are guessed). Columns: `Date, Workout Name, Duration, Exercise Name, Set Order, Weight, Reps, Distance, Seconds, RPE`. Weights are in kg. Gotchas: `Set Order` can be `W`/`D`/`F` (warm-up/drop/failure), not just numbers; weight 0 = bodyweight exercise; `Duration` is unreliable (forgot-to-end workouts show 18h+).
+- **Lifts come from the Strong app's CSV export** (Strong → Settings → Export Data). It's the source of truth for sets/reps/weight; Garmin's strength data is unreliable (exercise names are guessed). Columns: `Date, Workout Name, Duration, Exercise Name, Set Order, Weight, Reps, Distance, Seconds, RPE`. Weights are in kg. With notes turned on, the export also has `Notes` and `Workout Notes` columns (imported into `strong_notes`; the coach reads them). Single workouts can also be pasted as Strong's shared text. Gotchas: `Set Order` can be `W`/`D`/`F` (warm-up/drop/failure), not just numbers; weight 0 = bodyweight exercise; `Duration` is unreliable (forgot-to-end workouts show 18h+).
 - **Bodyweight** is entered in the app (weigh-in button).
+- **Check-ins:** each day can be marked done / skipped (with a reason) / swapped. Strong data beats a check-in.
+- **Each week keeps its own plan:** the current week's plan is saved the first time the app sees that week, so applying a new plan never rewrites history.
 
 ## Coach integration (no API credits)
 - The coach runs through the **Claude Code CLI in headless mode** (`claude -p`), using my logged-in Pro account.
@@ -135,7 +137,7 @@ coach-app/
 5. ✅ **Dashboard + Today card:** readiness, Sync, charts and weekly summary from the DB (planned vs done), lift progress (est. 1RM, top set) and lifts stalled 3+ weeks.
 6. ✅ **Coach:** `claude -p` integration, prompts, weekly review + ask coach, saving the results.
 7. ✅ **Watch:** send the week to Garmin through the intervals.icu API (runs as structured HR workouts, gym days as named workouts), Copy workout fallback, run analysis (zones, too-hard easy runs, efficiency) for the coach and Progress tab.
-8. **Polish:** settings/onboarding (height, weight, lifts, paces), error handling, tests for the core logic.
+8. ✅ **Polish:** check-ins (done / skipped + reason / swapped), Strong notes + single workouts shared as text, auto-import, PRs, profile settings + setup checklist, backup, auto-sync, PWA, error handling, tests.
 
 ## How to work with me
 - Work milestone by milestone. Before coding each one, give a short plan (a few bullets) and wait for my OK.

@@ -630,14 +630,59 @@ Garmin's activity data already had **time in each HR zone, cadence, training eff
 
 ---
 
-## 17. File map and reading order
+## 17. Milestone 8: polish
+
+The goal: the app knows what you actually did, even before you export from Strong, and nags you less by doing more on its own.
+
+### Check-ins (`app/checkins.py`)
+One row per day in `checkins`: `done`, `skipped` (with a reason from a fixed list) or `swapped`. Why a fixed list of reasons? The coach can count them ("3 skips for 'tired' in 2 weeks") much more reliably than free text. Future dates are refused: you can't skip tomorrow yet.
+
+**Strong beats a check-in.** If Strong has sets for that day, the sets decide. A check-in fills the gap until you upload (`marked_only` in `week_summary`).
+
+### Smarter planned vs done (`week.matches_plan`)
+Before, a workout only counted if it shared an exercise name with the plan. Now each exercise gets a kind (`exercise_kind`: legs / push / pull / core) from words in its name, and a workout matches if it shares an exercise **or** at least half of it is the planned day's kind. Order matters in `_KIND_WORDS`: "Leg Raise" has "leg" in it but is core, and "Reverse Fly" has "fly" but is back work, so the specific words are checked first.
+
+### Notes and single workouts (`app/strong.py`)
+- **Notes:** an export with notes has two extra columns. The workout note repeats on every row, so it's kept once. Strong writes line breaks as a literal `\n`, which `_clean_note` turns into real ones. An old export without the columns keeps the notes you already have.
+- **Shared text:** a workout shared as text is parsed line by line with a regex (`SET_LINE`). The date line is the tricky bit: `"%B %d, %Y at %I:%M %p"`. Pounds become kg, `+10 kg` is added weight, tags like `[Drop Set]` become Strong's `D`. Lines it can't read are listed in `problems` instead of being silently dropped.
+- **Same workout twice:** the text has minutes, the CSV has seconds. `import_workout` replaces anything that starts in the same minute, so the CSV and the text never double up.
+
+### Auto-import and a lesson about time
+On start, `maybe_autoimport` imports `data/strong_workouts.csv` if the file changed since the last import. The first version compared the file's modified time with the import time and re-imported **forever**: file times have fractions of a second, the saved time didn't. The fix: store the file's exact modified time (`remember_file`) and compare like with like.
+
+### PRs (`progress.personal_records`, `workout_summary`)
+A PR = a session whose best est. 1RM beats every earlier session of that exercise. The very first session isn't a PR (there's nothing to beat). Today's card and the Week tab show 🏆 badges; Progress lists recent ones.
+
+### Profile (`app/profile.py`)
+Height, birth year, gain target, rest day, goal and the auto-send switch, validated by a Pydantic model and stored as JSON in the `kv` table. No new table needed for one small settings object. The coach gets it with your age worked out.
+
+### Remembering each week's plan (`plan.remember_week`)
+A week without a saved plan borrows the latest one. That meant applying next week's plan quietly rewrote **last** week's history too. Now the app saves the current week's plan the first time it sees the week, so history stays put.
+
+### Errors, offline and backup
+- A global exception handler in `main.py` turns any crash into `{"error": "..."}` JSON, so the page can always show a message instead of breaking.
+- `api()` in `common.js` shows an "offline" banner when the server doesn't answer, and hides it once it does.
+- `/api/backup` uses SQLite's own backup API, which copies the database safely even while it's in use. Copying the file by hand could catch it halfway through a write.
+
+### Phone app (PWA)
+`manifest.webmanifest` + icons + a few `<meta>` tags = Safari's "Add to Home Screen" gives an app icon that opens full screen. No service worker: the app needs your Mac running anyway.
+
+### The coach sees more
+The snapshot now has notes, check-ins, recent PRs, your profile, today's logged workout and `days_since_last_leg_day`. `check_plan` also warns when a plan has no leg day.
+
+### Tests
+`tests/conftest.py` points `strong.DOWNLOADS` at a temp folder for **every** test (an `autouse` fixture), so no test can read your real Downloads. `test_strong_more.py` and `test_milestone8.py` cover the rest.
+
+---
+
+## 18. File map and reading order
 
 ```
 app/
   main.py        web server + routes              ← read 1st
   db.py          SQLite tables + helpers          ← read 2nd
   garmin.py      Garmin client, parsing, sync     ← read 3rd, top to bottom
-  strong.py      Strong CSV import (yours)
+  strong.py      Strong CSV import (yours) + notes, shared text, auto-import
   lifts.py       estimate_1rm (yours)
   bodyweight.py  weigh-ins + weekly averages
   plan.py        plan shape (Pydantic), storage, carry-over
@@ -648,6 +693,8 @@ app/
   coach.py       snapshot → claude -p → validate → save
   watch.py       run steps → intervals.icu workout text, gym notes
   intervals.py   send the week to intervals.icu → Garmin
+  checkins.py    done / skipped / swapped per day
+  profile.py     your profile (kv table, Pydantic)
 prompts/
   coaching_rules.md  the coach's system prompt: you, the rules, the tone   ← edit to change the coach
   weekly_review.md   the weekly review task
@@ -663,15 +710,19 @@ tests/
   test_progress.py   best sets, stalls, planned vs done
   test_coach.py      the coach with a fake runner and a fake `claude`
   test_watch.py      workout text, sending (fake intervals.icu), run analysis
+  test_strong_more.py notes, shared workouts, auto-import
+  test_milestone8.py check-ins, matching, PRs, profile, new routes
+  conftest.py        keeps every test away from your real Downloads
 static/
   index.html/app.js        Today: workout, log, readiness, this week
   plan.html/.js            Week: plan vs done
   progress.html/.js        Progress: lifts, stalls, bodyweight, recovery
   coach.html/.js           Coach: ask, weekly review, freshness, Apply
-  settings.html/.js        theme, Strong upload, Garmin sync
+  settings.html/.js        checklist, theme, profile, coach, watch, Strong, Garmin, phone, backup
   common.js                shared helpers, icons, tab bar, dayHtml()
   charts.js                the drag-to-scrub charts
   style.css                colors (incl. dark mode) + layout
+  manifest.webmanifest     Add to Home Screen (+ icon-*.png)
 data/            your data: coach.db, strong_workouts.csv (gitignored)
 tasks/           task files for the parts you write
 pyproject.toml   dependencies; uv.lock pins them
