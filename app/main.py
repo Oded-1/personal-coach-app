@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
-from app import bodyweight, coach, db, garmin, plan, progress, readiness, strong, week
+from app import bodyweight, coach, db, garmin, intervals, plan, progress, readiness, strong, week
 
 # Read settings/secrets from .env into environment variables.
 # Existing environment variables win, so .env never overrides something set on purpose.
@@ -248,6 +248,81 @@ def get_stalled():
     conn = db.connect()
     try:
         return progress.stalled_lifts(conn, date.today())
+    finally:
+        conn.close()
+
+
+# --- watch (intervals.icu → Garmin) and runs -------------------------------------------------
+
+def _intervals_error(e: Exception) -> JSONResponse:
+    if isinstance(e, intervals.IntervalsError):
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return JSONResponse({"error": "Couldn't reach intervals.icu. Check your internet."}, status_code=502)
+
+
+@app.get("/api/watch/status")
+def watch_status(day: date | None = None):
+    conn = db.connect()
+    try:
+        return intervals.status(conn, day or date.today(), date.today())
+    finally:
+        conn.close()
+
+
+@app.post("/api/watch/test")
+def watch_test():
+    """Read-only check of the intervals.icu key and its Garmin connection."""
+    try:
+        return intervals.test_connection()
+    except (intervals.IntervalsError, httpx.HTTPError) as e:
+        return _intervals_error(e)
+
+
+@app.post("/api/watch/send")
+def watch_send(day: date | None = None):
+    """Send the week containing `day` (default: this week) to intervals.icu → Garmin.
+    Only ever runs from a button click: it writes to an outside service."""
+    conn = db.connect()
+    try:
+        return intervals.send_week(conn, day or date.today(), date.today())
+    except (intervals.IntervalsError, httpx.HTTPError) as e:
+        return _intervals_error(e)
+    finally:
+        conn.close()
+
+
+@app.get("/api/watch/previews")
+def watch_previews(day: date | None = None):
+    """Each run's workout text, for the "Copy workout" fallback."""
+    conn = db.connect()
+    try:
+        return intervals.previews(conn, day or date.today())
+    finally:
+        conn.close()
+
+
+class MaxHr(BaseModel):
+    max_hr: int
+
+
+@app.post("/api/settings/max-hr")
+def save_max_hr(body: MaxHr):
+    conn = db.connect()
+    try:
+        return {"max_hr": intervals.set_max_hr(conn, body.max_hr)}
+    except intervals.IntervalsError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    finally:
+        conn.close()
+
+
+@app.get("/api/runs")
+def get_runs(days: int = 90):
+    """Runs with zones, cadence, efficiency and how they compare to the plan."""
+    conn = db.connect()
+    try:
+        today = date.today()
+        return week.run_details(conn, today - timedelta(days=max(7, min(days, 365)) - 1), today)
     finally:
         conn.close()
 
