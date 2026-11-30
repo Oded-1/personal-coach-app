@@ -1,8 +1,12 @@
 """This week, planned vs done.
 
-Lifting comes from Strong (only as fresh as your last upload); runs come from Garmin.
-A planned lifting day counts as done if that day's Strong workout shares at least one
-exercise with the plan; a different workout that day is "swapped".
+Lifting comes from Strong (only as fresh as your last upload); runs come from Garmin;
+check-ins ("did it" / "skipped, sick") come from you.
+
+A planned lifting day counts as done if that day's Strong workout matches the plan:
+it shares an exercise with it, or most of its exercises train the same muscles (a
+Seated Leg Press workout on a Leg Press day is still leg day). A different workout
+that day is "swapped". A check-in fills the gap before Strong is uploaded.
 """
 
 import json
@@ -10,9 +14,50 @@ import re
 import sqlite3
 from datetime import date, timedelta
 
-from app import plan
+from app import checkins, plan
 
 RUN_TYPES = ("running", "treadmill_running", "trail_running", "track_running", "indoor_running")
+
+# Rough muscle group from an exercise name. Order matters: "Leg Raise" is abs, not legs;
+# "Leg Press" is legs, not push; "Reverse Fly" is back (pull), not chest (push).
+_KIND_WORDS = [
+    ("core", ("crunch", "leg raise", "plank", "sit up", "ab wheel", "russian twist")),
+    ("legs", ("leg ", "squat", "lunge", "calf", "hip ", "glute", "hamstring", "quad", "step up", "abductor", "adductor")),
+    ("pull", ("reverse fly", "rear delt", "face pull")),
+    ("push", ("bench", "press", "fly", "flye", "dip", "triceps", "tricep", "lateral raise", "push up", "pushup", "chest")),
+    ("pull", ("pull", "row", "curl", "lat ", "chin", "shrug", "biceps", "bicep")),
+]
+
+
+def exercise_kind(name: str) -> str | None:
+    n = f"{name.lower()} "
+    for kind, words in _KIND_WORDS:
+        if any(w in n for w in words):
+            return kind
+    return None
+
+
+def day_kind(title: str) -> str | None:
+    t = title.lower()
+    for kind in ("legs", "push", "pull"):
+        if t.startswith(kind):
+            return kind
+    return "upper" if t.startswith("upper") else None
+
+
+def matches_plan(planned_title: str, planned_names: set[str], logged_names: list[str]) -> bool:
+    """Is the logged workout the planned session? Shared exercise, or mostly the same muscles."""
+    logged = {n.lower() for n in logged_names}
+    if planned_names & logged:
+        return True
+    kind = day_kind(planned_title)
+    kinds = [exercise_kind(n) for n in logged_names]
+    known = [k for k in kinds if k]
+    if not kind or not known:
+        return False
+    if kind == "upper":
+        return sum(k in ("push", "pull") for k in known) / len(known) >= 0.5
+    return sum(k == kind for k in known) / len(known) >= 0.5
 
 
 def pace(avg_speed_mps: float | None) -> str | None:
@@ -52,27 +97,26 @@ def week_summary(conn: sqlite3.Connection, day: date, today: date) -> dict:
             "avg_hr": round(r["avg_hr"]) if r["avg_hr"] else None,
         })
 
+    checks = checkins.between(conn, p.week_start, p.week_start + timedelta(days=6))
+
     days, lifts_planned, lifts_done, runs_planned, runs_done = [], 0, 0, 0, 0
     for i, d in enumerate(p.days):
         day = p.date_of(i)
         iso = day.isoformat()
         planned_lift = bool(d.lifts)
         did_lift = iso in lifted
-        # A workout only counts as the planned one if it shares at least one exercise
-        # with the plan. Bench + fly on a Legs day is a different workout, not Legs done.
+        check = checks.get(iso)
+        # A workout only counts as the planned one if it matches it: bench + fly on a
+        # Legs day is a different workout, not Legs done.
         planned_names = {lift.exercise.lower() for lift in d.lifts}
-        logged_names = {n.lower() for n in lifted[iso]["names"]} if did_lift else set()
-        matches_plan = bool(planned_names & logged_names)
-        if planned_lift:
-            lifts_planned += 1
-            lifts_done += matches_plan
-        runs_planned += len(d.runs)
-        runs_done += len(runs.get(iso, []))
+        is_match = did_lift and matches_plan(d.title, planned_names, lifted[iso]["names"])
 
-        if planned_lift and did_lift and not matches_plan:
+        if planned_lift and did_lift and not is_match:
             status = "swapped"            # trained, but not the planned session
         elif did_lift or (runs.get(iso) and not planned_lift):
             status = "done"
+        elif check and check["status"] in ("done", "swapped", "skipped"):
+            status = check["status"]      # you said so; Strong may not be uploaded yet
         elif not planned_lift and not d.runs:
             status = "rest"
         elif day > today:
@@ -82,11 +126,19 @@ def week_summary(conn: sqlite3.Connection, day: date, today: date) -> dict:
         else:
             status = "missed"
 
+        if planned_lift:
+            lifts_planned += 1
+            lifts_done += bool(is_match or (not did_lift and check and check["status"] == "done"))
+        runs_planned += len(d.runs)
+        runs_done += len(runs.get(iso, []))
+
         days.append({
             "date": iso,
             "weekday": plan.WEEKDAYS[i],
             "title": d.title,
             "status": status,
+            "checkin": check,
+            "marked_only": bool(check and check["status"] == "done" and not did_lift and planned_lift),
             "lifted": ({k: lifted[iso][k] for k in ("sets", "exercises")} | {"exercise_names": lifted[iso]["names"]})
                       if did_lift else None,
             "runs": runs.get(iso, []),

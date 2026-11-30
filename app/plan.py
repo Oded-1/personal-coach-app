@@ -136,6 +136,19 @@ def get_week(conn: sqlite3.Connection, day: date) -> WeekPlan:
     return load_seed(day)
 
 
+def remember_week(conn: sqlite3.Connection, today: date) -> None:
+    """Save this week's plan if it isn't saved yet (a carried-over or seed plan).
+
+    Why: an unsaved week is computed from whatever the latest plan is. Without this,
+    once you change the plan, past weeks would be judged against the new plan instead
+    of the one you were actually following. Saving it as the week starts freezes it.
+    """
+    ws = week_start(today).isoformat()
+    if conn.execute("SELECT 1 FROM plans WHERE week_start = ?", (ws,)).fetchone():
+        return
+    save_plan(conn, get_week(conn, today))
+
+
 def week_view(plan: WeekPlan, today: date) -> dict:
     """The plan as JSON for the page: each day gets its date, weekday and an is_today flag."""
     return {

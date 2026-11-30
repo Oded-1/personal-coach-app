@@ -43,6 +43,50 @@ def best_sets(conn: sqlite3.Connection, exercise: str, since: date | None = None
     return list(best.values())
 
 
+def personal_records(conn: sqlite3.Connection, since: date, until: date | None = None) -> list[dict]:
+    """New bests (est. 1RM) set between `since` and `until`, newest first.
+
+    A session is a PR if its best set beats every earlier session of that exercise
+    (all history, not just recent). An exercise's very first session isn't a PR:
+    there's nothing to beat yet.
+    """
+    until = until or date.max
+    out = []
+    for ex in exercises(conn):
+        best = None
+        for s in best_sets(conn, ex["exercise"]):                 # all history, oldest first
+            d = date.fromisoformat(s["date"])
+            if best is not None and s["e1rm"] > best["e1rm"] and since <= d <= until:
+                out.append({"exercise": ex["exercise"], "date": s["date"], "set": f"{s['weight_kg']:g} kg × {s['reps']}",
+                            "e1rm": s["e1rm"], "previous_e1rm": best["e1rm"],
+                            "previous_set": f"{best['weight_kg']:g} kg × {best['reps']}", "previous_date": best["date"]})
+            if best is None or s["e1rm"] > best["e1rm"]:
+                best = s
+    return sorted(out, key=lambda r: r["date"], reverse=True)
+
+
+def workout_summary(conn: sqlite3.Connection, day: date) -> dict | None:
+    """What you did on `day` in Strong: each exercise's sets and best set, PRs, notes."""
+    rows = conn.execute(
+        "SELECT workout_start, workout_name, exercise, set_order, weight_kg, reps FROM strong_sets "
+        "WHERE date = ? ORDER BY workout_start, id", (day.isoformat(),)).fetchall()
+    if not rows:
+        return None
+    prs = {p["exercise"]: p for p in personal_records(conn, day, day)}
+    exs: dict[str, dict] = {}
+    for r in rows:
+        e = exs.setdefault(r["exercise"], {"exercise": r["exercise"], "sets": []})
+        tag = "" if r["set_order"].isdigit() else f" ({r['set_order']})"
+        e["sets"].append(f"{r['weight_kg']:g}×{r['reps']}{tag}")
+    for e in exs.values():
+        e["pr"] = prs.get(e["exercise"])
+    starts = sorted({r["workout_start"] for r in rows})
+    notes = [{"exercise": n["exercise"], "note": n["note"]} for n in conn.execute(
+        f"SELECT exercise, note FROM strong_notes WHERE workout_start IN ({','.join('?' for _ in starts)})", starts)]
+    return {"date": day.isoformat(), "name": rows[0]["workout_name"], "set_count": len(rows),
+            "exercises": list(exs.values()), "prs": list(prs.values()), "notes": notes}
+
+
 def stalled_lifts(conn: sqlite3.Connection, today: date) -> list[dict]:
     """Lifts you're still training whose best est. 1RM hasn't improved in STALL_DAYS+.
 
