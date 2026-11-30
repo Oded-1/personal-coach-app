@@ -20,6 +20,8 @@ SAMPLE = Path(__file__).parent / "fixtures" / "strong_sample.csv"
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("COACH_DB", str(tmp_path / "test.db"))
+    # Never look at the real ~/Downloads from a test.
+    monkeypatch.setattr("app.strong.DOWNLOADS", tmp_path / "Downloads")
     return TestClient(app)
 
 
@@ -82,5 +84,6 @@ def test_empty_upload_is_rejected(client):
 
 def test_strong_status_before_any_import(client):
     assert client.get("/api/strong").json() == {
-        "sets": 0, "workouts": 0, "last_workout": None, "imported_at": None,
+        "sets": 0, "workouts": 0, "last_workout": None, "notes": 0, "imported_at": None,
+        "auto_imported": None, "download": None,
     }

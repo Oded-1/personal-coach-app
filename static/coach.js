@@ -5,6 +5,7 @@ let status = null;          // last /api/coach/status
 let polling = null;         // id of the coach run we're waiting for
 
 const QUICK = [
+  "Quick check: how should today's session go?",
   "Rate my week so far",
   "Am I eating enough?",
   "Why is my bench stuck?",
@@ -65,6 +66,9 @@ function drawStatus(s, runs) {
 
   if (!s.ready) {
     $("fresh").insertAdjacentHTML("beforeend", `<div class="row"><span class="footnote secondary">${esc(s.problem)}</span></div>`);
+  }
+  if (s.warning) {   // e.g. the Claude login ends within a week
+    $("fresh").insertAdjacentHTML("afterbegin", `<div class="row"><span class="footnote negative">${esc(s.warning)}</span></div>`);
   }
 }
 
@@ -181,8 +185,10 @@ function wireButtons() {
     b.onclick = async () => {
       b.disabled = true;
       try {
-        await api(`/api/coach/runs/${b.dataset.apply}/apply`, { method: "POST" });
-        toast("Plan applied. It's on your Week tab.");
+        const r = await api(`/api/coach/runs/${b.dataset.apply}/apply`, { method: "POST" });
+        if (r.garmin && r.garmin.error) toast(`Plan applied, but sending to Garmin failed: ${r.garmin.error}`, "bad");
+        else if (r.garmin) toast(`Plan applied and sent to your watch (${r.garmin.sent} workouts).`);
+        else toast("Plan applied. Send it to your watch from the Week tab.");
       } catch (err) {
         toast(err.message, "bad");
       }

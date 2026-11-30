@@ -19,7 +19,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
-from app import bodyweight, coach, db, garmin, intervals, plan, progress, readiness, strong, week
+from app import (bodyweight, checkins, coach, db, garmin, intervals, plan, profile, progress, readiness,
+                 strong, week)
 
 # Read settings/secrets from .env into environment variables.
 # Existing environment variables win, so .env never overrides something set on purpose.
@@ -38,8 +39,16 @@ STARTUP_SYNC_MIN_GAP = timedelta(minutes=30)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Code that runs when the server starts (before `yield`) and stops (after).
-    On start: sync Garmin in a background thread, so the page opens instantly
-    instead of waiting for Garmin."""
+    On start: freeze this week's plan, import a newly copied-in Strong export, and sync
+    Garmin in a background thread (so the page opens instantly instead of waiting)."""
+    conn = db.connect()
+    try:
+        plan.remember_week(conn, date.today())
+        strong.maybe_autoimport(conn, db.db_path().parent)
+    except Exception as e:                      # never block start-up over this
+        print(f"Start-up housekeeping failed: {e}")
+    finally:
+        conn.close()
     if _should_sync_on_start():
         threading.Thread(target=_startup_sync, daemon=True).start()
     yield
@@ -49,6 +58,17 @@ app = FastAPI(title="Personal Coach", lifespan=lifespan)
 
 # Everything in static/ (CSS, JS, later Chart.js pages) is served under /static/...
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@app.exception_handler(Exception)
+async def unexpected_error(request: Request, exc: Exception):
+    """Safety net: any crash in an /api route becomes a readable JSON message
+    ({"error": ...}) that the page can show, instead of a bare "Internal Server Error".
+    The full traceback still prints in the Terminal for debugging."""
+    import traceback
+    traceback.print_exception(exc)
+    return JSONResponse({"error": f"Something went wrong on the server ({exc.__class__.__name__}). "
+                                  "Check the Terminal running the app for details."}, status_code=500)
 
 
 @app.get("/")
@@ -112,6 +132,21 @@ def sync_garmin():
         _sync_lock.release()
 
 
+AUTO_SYNC_AFTER = timedelta(hours=2)
+
+
+@app.post("/api/sync/auto")
+def sync_auto():
+    """Called when you open the app: sync in the background if the last sync is over
+    2 hours old. About 4 Garmin requests, so it stays well clear of "hammering"."""
+    last = _last_synced()
+    stale = last is None or dt.now(timezone.utc) - dt.fromisoformat(last) > AUTO_SYNC_AFTER
+    if not stale or not os.getenv("GARMIN_API_KEY") or _sync_lock.locked():
+        return {"started": False, "last_synced": last}
+    threading.Thread(target=_startup_sync, daemon=True).start()
+    return {"started": True, "last_synced": last}
+
+
 @app.get("/api/sync")
 def sync_status():
     """When Garmin was last synced, and whether a sync is running right now."""
@@ -153,6 +188,7 @@ def get_today():
     """Today's planned workout (from this week's plan)."""
     conn = db.connect()
     try:
+        plan.remember_week(conn, date.today())       # freeze the week's plan once it starts
         return plan.today_view(conn, date.today())
     finally:
         conn.close()
@@ -398,9 +434,18 @@ def coach_run(run_id: int):
 
 @app.post("/api/coach/runs/{run_id}/apply")
 def coach_apply(run_id: int):
+    """Apply a proposed plan. If "send to Garmin automatically" is on in Settings,
+    the plan's week is sent to the watch right away."""
     conn = db.connect()
     try:
-        return coach.apply_plan(conn, run_id, date.today())
+        week_view = coach.apply_plan(conn, run_id, date.today())
+        sent = None
+        if profile.get(conn).auto_send_garmin and intervals.api_key():
+            try:
+                sent = intervals.send_week(conn, date.fromisoformat(week_view["week_start"]), date.today())
+            except (intervals.IntervalsError, httpx.HTTPError) as e:
+                sent = {"error": str(e) if isinstance(e, intervals.IntervalsError) else "Couldn't reach intervals.icu."}
+        return {**week_view, "garmin": sent}
     except coach.CoachError as e:
         return _coach_error(e)
     finally:
@@ -471,26 +516,60 @@ def _strong_status(conn) -> dict:
         "SELECT COUNT(*) AS sets, COUNT(DISTINCT workout_start) AS workouts, MAX(date) AS last_workout "
         "FROM strong_sets"
     ).fetchone()
-    return {**dict(row), "imported_at": db.kv_get(conn, "strong_imported_at")}
+    notes = conn.execute("SELECT COUNT(*) FROM strong_notes").fetchone()[0]
+    return {**dict(row), "notes": notes, "imported_at": db.kv_get(conn, "strong_imported_at")}
+
+
+def _download_info(conn) -> dict | None:
+    """The newest strong_workouts*.csv in ~/Downloads, and whether it's newer than the last import."""
+    path = strong.newest_download()
+    if not path:
+        return None
+    modified = dt.fromtimestamp(path.stat().st_mtime).astimezone()
+    imported = db.kv_get(conn, "strong_imported_at")
+    return {"name": path.name, "modified_at": modified.isoformat(timespec="seconds"),
+            "newer_than_import": imported is None or modified > dt.fromisoformat(imported)}
 
 
 @app.get("/api/strong")
 def get_strong_status():
     conn = db.connect()
     try:
-        return _strong_status(conn)
+        auto = strong.maybe_autoimport(conn, db.db_path().parent)   # picks up a copied-in export
+        return {**_strong_status(conn), "auto_imported": auto, "download": _download_info(conn)}
     finally:
         conn.close()
 
 
+def _import_csv_bytes(conn, body: bytes) -> dict:
+    """Full export → DB. Written to a temp file first and only swapped in if it parses,
+    so a wrong file can't clobber a good export."""
+    data_dir = db.db_path().parent
+    data_dir.mkdir(parents=True, exist_ok=True)
+    tmp_path = data_dir / "strong_upload.tmp.csv"
+    tmp_path.write_bytes(body)
+    try:
+        sets = strong.parse_strong_csv(tmp_path)
+        notes = strong.parse_strong_notes(tmp_path) if strong.csv_has_notes(tmp_path) else None
+    except (KeyError, ValueError, UnicodeDecodeError):
+        # KeyError = a Strong column is missing (wrong file); ValueError = a bad number.
+        tmp_path.unlink(missing_ok=True)
+        raise strong.StrongTextError("That doesn't look like a Strong export. In Strong: Settings → Export Data.")
+    if not sets:
+        tmp_path.unlink(missing_ok=True)
+        raise strong.StrongTextError("The file has no sets in it.")
+    tmp_path.replace(data_dir / "strong_workouts.csv")  # swap in the new export
+    strong.import_sets(conn, sets, notes)
+    db.kv_set(conn, "strong_imported_at", db.now_iso())
+    strong.remember_file(conn, data_dir / "strong_workouts.csv")   # so auto-import won't redo it
+    return {"kind": "export", "sets": len(sets), "workouts": len({s["workout_start"] for s in sets}),
+            "notes": len(notes) if notes is not None else None}
+
+
 @app.post("/api/strong/import")
 async def import_strong(request: Request):
-    """Upload a Strong CSV export (the raw file as the request body).
-
-    Uses your parse_strong_csv + import_sets. The file is saved next to the DB as
-    strong_workouts.csv (gitignored), so the latest export is always on disk too.
-    It's written to a temp file first and only replaces the old one if it parses,
-    so a wrong file can't clobber a good one.
+    """Upload from Strong: a full CSV export, or one workout's shared text (.txt).
+    The kind is detected from the content.
 
     `async def` here (unlike /api/sync) because reading the uploaded body is an
     async operation in FastAPI. The import itself takes milliseconds.
@@ -500,32 +579,175 @@ async def import_strong(request: Request):
         return JSONResponse({"error": "No file received."}, status_code=400)
     if len(body) > MAX_UPLOAD_BYTES:
         return JSONResponse({"error": "File is too big for a Strong export."}, status_code=413)
-
-    data_dir = db.db_path().parent
-    data_dir.mkdir(parents=True, exist_ok=True)
-    tmp_path = data_dir / "strong_upload.tmp.csv"
-    tmp_path.write_bytes(body)
-    try:
-        sets = strong.parse_strong_csv(tmp_path)
-    except (KeyError, ValueError, UnicodeDecodeError):
-        # KeyError = a Strong column is missing (wrong file); ValueError = a bad number.
-        tmp_path.unlink(missing_ok=True)
-        return JSONResponse(
-            {"error": "That doesn't look like a Strong export. In Strong: Settings → Export Data."},
-            status_code=400,
-        )
-    if not sets:
-        tmp_path.unlink(missing_ok=True)
-        return JSONResponse({"error": "The file has no sets in it."}, status_code=400)
-
-    tmp_path.replace(data_dir / "strong_workouts.csv")  # swap in the new export
+    text = body.decode("utf-8-sig", errors="replace")
     conn = db.connect()
     try:
-        strong.import_sets(conn, sets)
-        db.kv_set(conn, "strong_imported_at", db.now_iso())
-        return _strong_status(conn)
+        if strong.looks_like_csv(text):
+            result = _import_csv_bytes(conn, body)
+        else:
+            try:
+                parsed = strong.parse_strong_text(text)
+            except strong.StrongTextError:
+                raise strong.StrongTextError("That's not a Strong export (Settings → Export Data) or a workout "
+                                             "shared from Strong as text.")
+            result = strong.import_workout(conn, parsed)
+        return {**_strong_status(conn), "result": result}
+    except strong.StrongTextError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
     finally:
         conn.close()
+
+
+class WorkoutText(BaseModel):
+    text: str
+
+
+@app.post("/api/strong/preview")
+def preview_workout(body: WorkoutText):
+    """Read pasted workout text without saving: what will be added."""
+    try:
+        return strong.summarize(strong.parse_strong_text(body.text))
+    except strong.StrongTextError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
+@app.post("/api/strong/workout")
+def save_workout(body: WorkoutText):
+    conn = db.connect()
+    try:
+        return strong.import_workout(conn, strong.parse_strong_text(body.text))
+    except strong.StrongTextError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    finally:
+        conn.close()
+
+
+@app.post("/api/strong/import-download")
+def import_download():
+    """Import the newest Strong export in ~/Downloads (AirDropped from your phone)."""
+    path = strong.newest_download()
+    if not path:
+        return JSONResponse({"error": "No strong_workouts…csv in your Downloads folder."}, status_code=404)
+    conn = db.connect()
+    try:
+        return {**_strong_status(conn), "result": _import_csv_bytes(conn, path.read_bytes()), "file": path.name}
+    except strong.StrongTextError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    finally:
+        conn.close()
+
+
+# --- check-ins: did I do today's workout? -------------------------------------------------------
+
+class Checkin(BaseModel):
+    status: str
+    reason: str | None = None
+    note: str | None = None
+    date: datetime.date | None = None     # see WeighIn for why it's spelled datetime.date
+
+
+@app.post("/api/checkin")
+def post_checkin(body: Checkin):
+    conn = db.connect()
+    try:
+        return checkins.set_checkin(conn, body.date or date.today(), body.status, body.reason, body.note)
+    except checkins.CheckinError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    finally:
+        conn.close()
+
+
+@app.delete("/api/checkin/{day}")
+def delete_checkin(day: date):
+    conn = db.connect()
+    try:
+        checkins.clear_checkin(conn, day)
+        return {"ok": True}
+    finally:
+        conn.close()
+
+
+@app.get("/api/today/log")
+def today_log():
+    """What actually happened today: your check-in, and the Strong workout with PRs."""
+    conn = db.connect()
+    try:
+        today = date.today()
+        strong.maybe_autoimport(conn, db.db_path().parent)
+        return {"checkin": checkins.between(conn, today, today).get(today.isoformat()),
+                "workout": progress.workout_summary(conn, today)}
+    finally:
+        conn.close()
+
+
+@app.get("/api/progress/prs")
+def get_prs(days: int = 28):
+    conn = db.connect()
+    try:
+        today = date.today()
+        return progress.personal_records(conn, today - timedelta(days=max(1, min(days, 3650)) - 1), today)
+    finally:
+        conn.close()
+
+
+# --- profile, backup, phone access ---------------------------------------------------------------
+
+@app.get("/api/profile")
+def get_profile():
+    conn = db.connect()
+    try:
+        return profile.get(conn).model_dump()
+    finally:
+        conn.close()
+
+
+@app.post("/api/profile")
+async def save_profile(request: Request):
+    try:
+        changes = await request.json()
+    except ValueError:
+        return JSONResponse({"error": "Send the profile as JSON."}, status_code=400)
+    conn = db.connect()
+    try:
+        return profile.save(conn, changes if isinstance(changes, dict) else {}).model_dump()
+    except profile.ProfileError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    finally:
+        conn.close()
+
+
+@app.get("/api/backup")
+def backup():
+    """Download a copy of your whole database. It's gitignored, so this is your backup.
+    sqlite3's backup() makes a consistent copy even while the app is using the DB."""
+    import sqlite3, tempfile
+    out = Path(tempfile.mkdtemp()) / f"coach-backup-{date.today().isoformat()}.db"
+    src = db.connect()
+    dst = sqlite3.connect(out)
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+    return FileResponse(out, filename=out.name, media_type="application/octet-stream")
+
+
+@app.get("/api/network")
+def network():
+    """The address to open on your phone (when LAN access is on)."""
+    import socket
+    ip = None
+    try:
+        # Opening a UDP "connection" sends nothing; it just makes the OS pick the
+        # network interface (and so the IP) it would use to reach the internet.
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 80))         # a reserved documentation address; never contacted
+            ip = s.getsockname()[0]
+    except OSError:
+        pass
+    port = int(os.getenv("PORT") or 8000)
+    return {"lan_enabled": _is_true(os.getenv("ALLOW_LAN")), "ip": ip,
+            "url": f"http://{ip}:{port}" if ip else None}
 
 
 def _is_true(value: str | None) -> bool:

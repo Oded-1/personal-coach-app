@@ -6,7 +6,9 @@ const SOURCE_LABEL = {
   manual: "Saved manually",
   carried: "Carried over from last plan",
 };
-const STATUS_LABEL = { done: "Done ✓", swapped: "Different workout", missed: "Missed", today: "Today", upcoming: "", rest: "" };
+const STATUS_LABEL = { done: "Done ✓", swapped: "Different workout", skipped: "Skipped", missed: "Missed", today: "Today", upcoming: "", rest: "" };
+const REASON_LABEL = { tired: "tired", sick: "sick", no_time: "no time", sore: "sore", injury: "injury", other: "other" };
+let prsByDate = {};
 
 let shownDay = new Date(); // any day inside the week being shown
 let firstLoad = true;
@@ -39,20 +41,57 @@ function progressRow(label, done, planned) {
 function doneHtml(s) {
   const lines = [];
   if (s.lifted && s.status === "swapped") {
-    lines.push(`Did a different workout: ${s.lifted.exercise_names.slice(0, 4).join(", ")}${s.lifted.exercise_names.length > 4 ? "…" : ""}`);
+    lines.push(esc(`Did a different workout: ${s.lifted.exercise_names.slice(0, 4).join(", ")}${s.lifted.exercise_names.length > 4 ? "…" : ""}`));
   } else if (s.lifted) {
-    lines.push(`✓ Logged ${s.lifted.sets} sets, ${s.lifted.exercises} exercises in Strong`);
+    const prs = prsByDate[s.date] || [];
+    lines.push(esc(`✓ Logged ${s.lifted.sets} sets, ${s.lifted.exercises} exercises in Strong`) +
+      (prs.length ? ` <span class="pr">🏆 ${prs.map((p) => esc(p.exercise)).join(", ")}</span>` : ""));
+  } else if (s.marked_only) {
+    lines.push("✓ Marked done · upload Strong to log the sets");
+  }
+  if (s.status === "skipped" && s.checkin) {
+    lines.push(esc(`Skipped${s.checkin.reason ? ` · ${REASON_LABEL[s.checkin.reason] || s.checkin.reason}` : ""}${s.checkin.note ? ` · ${s.checkin.note}` : ""}`));
   }
   for (const r of s.runs) {
-    lines.push(`✓ Ran ${r.km} km in ${r.minutes} min${r.pace ? ` · ${r.pace}/km` : ""}${r.avg_hr ? ` · ${r.avg_hr} bpm avg` : ""}`);
+    lines.push(esc(`✓ Ran ${r.km} km in ${r.minutes} min${r.pace ? ` · ${r.pace}/km` : ""}${r.avg_hr ? ` · ${r.avg_hr} bpm avg` : ""}`));
   }
-  return lines.map((l) => `<div class="done-line">${esc(l)}</div>`).join("");
+  // Past or today, nothing logged: quick check-in buttons right on the day.
+  if (["missed", "today"].includes(s.status)) {
+    lines.push(`<span class="btns"><button class="button" type="button" data-checkin="done" data-date="${s.date}">Mark done</button>
+      <button class="button" type="button" data-checkin="skipped" data-date="${s.date}">Skipped</button></span>`);
+  }
+  if (s.checkin && ["done", "skipped", "swapped"].includes(s.status) && !s.lifted) {
+    lines.push(`<button class="copy-link" type="button" data-uncheck="${s.date}">Undo</button>`);
+  }
+  return lines.map((l) => `<div class="done-line ${s.status === "skipped" ? "skip" : ""}">${l}</div>`).join("");
+}
+
+function wireCheckins() {
+  document.querySelectorAll("[data-checkin]").forEach((b) => {
+    b.onclick = async () => {
+      try {
+        await api("/api/checkin", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: b.dataset.checkin, date: b.dataset.date, reason: b.dataset.checkin === "skipped" ? "other" : null }) });
+        toast(b.dataset.checkin === "done" ? "Marked done" : "Marked skipped. Add the reason from Today next time.");
+        loadWeek();
+      } catch (err) { toast(err.message, "bad"); }
+    };
+  });
+  document.querySelectorAll("[data-uncheck]").forEach((b) => {
+    b.onclick = async () => {
+      await api(`/api/checkin/${b.dataset.uncheck}`, { method: "DELETE" }).catch((e) => toast(e.message, "bad"));
+      loadWeek();
+    };
+  });
 }
 
 async function loadWeek() {
   try {
     const day = isoDate(shownDay);
-    const [p, s] = await Promise.all([api(`/api/plan?day=${day}`), api(`/api/week-summary?day=${day}`)]);
+    const [p, s, prs] = await Promise.all([api(`/api/plan?day=${day}`), api(`/api/week-summary?day=${day}`),
+                                           api("/api/progress/prs?days=60").catch(() => [])]);
+    prsByDate = {};
+    for (const pr of prs) (prsByDate[pr.date] ||= []).push(pr);
     const fmt = { day: "numeric", month: "short" };
     $("range").textContent = `${niceDate(p.days[0].date, fmt)} – ${niceDate(p.days[6].date, fmt)}`;
     $("source").textContent = SOURCE_LABEL[p.source] || p.source;
@@ -92,6 +131,7 @@ async function loadWeek() {
     firstLoad = false;
     loadWatch();
     addCopyLinks();
+    wireCheckins();
   } catch (err) {
     toast(err.message, "bad");
   }

@@ -8,18 +8,117 @@ $("date-line").textContent = new Date().toLocaleDateString("en-GB", {
 
 // --- 1. today's workout ---------------------------------------------------------------------
 
+const REASON_LABEL = { tired: "Tired", sick: "Sick", no_time: "No time", sore: "Sore", injury: "Injury", other: "Other" };
+let skipOpen = false;
+
+// What you actually did today, from Strong: each exercise, its sets, PRs and your notes.
+function loggedHtml(w) {
+  const prs = w.prs.length ? ` · 🏆 ${w.prs.length} PR${w.prs.length > 1 ? "s" : ""}` : "";
+  return `<div class="logged">
+    <h3>Logged in Strong · ${w.set_count} sets${prs}</h3>
+    <ul>${w.exercises.map((e) => `<li>${esc(e.exercise)}${prBadge(e.pr)}<div class="sets">${esc(e.sets.join(", "))}</div></li>`).join("")}</ul>
+    ${w.notes.map((n) => `<p class="note-line">📝 ${n.exercise ? `${esc(n.exercise)}: ` : ""}${esc(n.note)}</p>`).join("")}
+  </div>`;
+}
+
+// "Did you do today's workout?" Done / Skipped (why?) / Did something else.
+function checkinHtml(day, log) {
+  if (log.workout) return "";                       // Strong already shows it was done
+  const c = log.checkin;
+  if (c) {
+    const text = c.status === "done" ? '<span class="ok">✓ Marked done</span> <span class="secondary footnote">Upload Strong to log the sets</span>'
+      : c.status === "skipped" ? `<span class="skip">Skipped${c.reason ? ` · ${REASON_LABEL[c.reason] || c.reason}` : ""}</span>${c.note ? ` <span class="secondary footnote">${esc(c.note)}</span>` : ""}`
+      : '<span class="skip">Did something else</span>';
+    return `<div class="checkin"><div class="state"><div>${text}</div><button class="button" type="button" data-undo>Undo</button></div></div>`;
+  }
+  const isRest = !day.lifts.length && !day.runs.length;
+  if (isRest) return "";
+  return `<div class="checkin">
+    <p class="q">Did you do it?</p>
+    <div class="btns">
+      <button class="button filled" type="button" data-check="done">Done ✓</button>
+      <button class="button" type="button" data-check="skipped">Skipped</button>
+      <button class="button" type="button" data-check="swapped">Did something else</button>
+    </div>
+    ${skipOpen ? `<div class="reasons">${Object.entries(REASON_LABEL).map(([k, v]) => `<button class="chip-btn" type="button" data-reason="${k}">${v}</button>`).join("")}</div>
+      <input class="note" id="skip-note" placeholder="Anything to add? (optional)" maxlength="200">` : ""}
+  </div>`;
+}
+
+async function checkIn(status, reason = null) {
+  try {
+    const note = $("skip-note")?.value || null;
+    await api("/api/checkin", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status, reason, note }) });
+    skipOpen = false;
+    toast(status === "done" ? "Marked done. Upload Strong when you can." : status === "skipped" ? "Noted. Your coach will see why." : "Noted.");
+    loadToday();
+    loadWeek();
+  } catch (err) {
+    toast(err.message, "bad");
+  }
+}
+
 async function loadToday() {
   const card = $("workout");
   try {
-    const t = await api("/api/today");
+    const [t, log] = await Promise.all([api("/api/today"), api("/api/today/log")]);
     const rest = !t.day.lifts.length && !t.day.runs.length;
-    card.innerHTML = workoutHeadHtml(t.day) +
-      (rest ? '<p class="rest-message">Nothing to lift today. Eat well and sleep early.</p>' : "") +
-      dayHtml(t.day);
+    const planned = dayHtml(t.day);
+    let body;
+    if (log.workout) {
+      // Done: show what you did first; the plan folds away underneath.
+      body = loggedHtml(log.workout) + (planned ? `<details><summary>Show the plan</summary>${planned}</details>` : "");
+    } else {
+      body = (rest ? '<p class="rest-message">Nothing to lift today. Eat well and sleep early.</p>' : "") + planned;
+    }
+    card.innerHTML = workoutHeadHtml(t.day) + body + checkinHtml(t.day, log);
+    card.querySelectorAll("[data-check]").forEach((b) => {
+      b.onclick = () => {
+        if (b.dataset.check === "skipped") { skipOpen = !skipOpen; loadToday(); return; }
+        checkIn(b.dataset.check);
+      };
+    });
+    card.querySelectorAll("[data-reason]").forEach((b) => { b.onclick = () => checkIn("skipped", b.dataset.reason); });
+    card.querySelector("[data-undo]")?.addEventListener("click", async () => {
+      await api(`/api/checkin/${isoDate(new Date())}`, { method: "DELETE" }).catch((e) => toast(e.message, "bad"));
+      loadToday();
+      loadWeek();
+    });
   } catch (err) {
     card.innerHTML = `<div class="workout-head"><h2 class="workout-title">No plan</h2>
       <p class="workout-focus">${esc(err.message)}</p></div>`;
   }
+}
+
+// --- nudges: weigh in, new Strong export in Downloads -------------------------------------------
+
+async function loadNudges() {
+  const items = [];
+  try {
+    const [bw, st] = await Promise.all([api("/api/bodyweight?days=1"), api("/api/strong")]);
+    if (!bw.entries.some((e) => e.date === isoDate(new Date()))) {
+      items.push(`<div class="nudge"><span>⚖️ You haven't weighed in today.</span><a class="button" href="#weigh-form" id="nudge-weigh">Weigh in</a></div>`);
+    }
+    if (st.auto_imported) toast(`Imported your new Strong export: ${st.auto_imported.sets} sets`);
+    if (st.download && st.download.newer_than_import) {
+      const when = new Date(st.download.modified_at).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+      items.push(`<div class="nudge"><span>New Strong export in Downloads (${when})</span><button class="button filled" type="button" id="nudge-import">Import</button></div>`);
+    }
+  } catch { /* nudges are optional */ }
+  $("nudges").innerHTML = items.join("");
+  $("nudge-weigh")?.addEventListener("click", (e) => { e.preventDefault(); $("weight").focus(); $("weight").scrollIntoView({ block: "center" }); });
+  $("nudge-import")?.addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    try {
+      const r = await api("/api/strong/import-download", { method: "POST" });
+      toast(`Imported ${r.result.sets} sets from ${r.result.workouts} workouts${r.result.notes ? ` and ${r.result.notes} notes` : ""}`);
+      loadNudges(); loadToday(); loadWeek();
+    } catch (err) {
+      toast(err.message, "bad");
+      e.target.disabled = false;
+    }
+  });
 }
 
 // --- 2. log: weigh-in + sync ------------------------------------------------------------------
@@ -87,6 +186,7 @@ async function saveWeight(event) {
     input.value = "";
     input.blur(); // close the phone keyboard
     drawWeighFooter(data);
+    loadNudges();                    // the "weigh in" nudge goes away
   } catch (err) {
     toast(err.message, "bad");
   } finally {
@@ -174,12 +274,35 @@ async function loadCoachBanner() {
 
 // --- start-up -----------------------------------------------------------------------------------
 
+// Opening the app syncs Garmin by itself if the last sync is over 2 hours old, then
+// refreshes everything that depends on it (last night's readiness, runs this week).
+async function autoSync() {
+  try {
+    const r = await api("/api/sync/auto", { method: "POST" });
+    if (!r.started) return;
+    drawSyncButton(true);
+    $("sync-status").textContent = "Syncing…";
+    const wait = async () => {
+      const s = await api("/api/sync");
+      if (s.running) { setTimeout(wait, 2500); return; }
+      drawSyncButton(false);
+      $("sync-status").textContent = timeAgo(s.last_synced, "Synced ");
+      loadReadiness();
+      loadWeek();
+    };
+    setTimeout(wait, 2500);
+  } catch { /* the manual Sync button still works */ }
+}
+
 tabbar("today");
 drawSyncButton(false);
 $("sync-btn").addEventListener("click", syncNow);
 $("weigh-form").addEventListener("submit", saveWeight);
+$("log-workout").addEventListener("click", () => openLogWorkout(() => { loadToday(); loadWeek(); }));
+loadNudges();
 loadToday();
 loadSyncStatus();
+autoSync();
 api("/api/bodyweight").then(drawWeighFooter).catch(() => {});
 loadReadiness();
 loadWeek();

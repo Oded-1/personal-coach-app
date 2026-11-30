@@ -6,6 +6,12 @@
   <title>Settings · Coach</title>
   <script>try { const t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}</script>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="/static/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/static/icon-180.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -14,6 +20,13 @@
       <p class="eyebrow">Personal Coach</p>
       <h1 class="large-title">Settings</h1>
     </header>
+
+    <!-- First-run checklist: only shown until everything is set up -->
+    <section class="section reveal" id="setup-section" hidden style="--i: 1">
+      <h2 class="section-header">Set up</h2>
+      <div class="card" id="setup"></div>
+      <p class="section-footer">This list disappears once everything's done.</p>
+    </section>
 
     <section class="section reveal" style="--i: 1">
       <h2 class="section-header">Appearance</h2>
@@ -28,31 +41,50 @@
     </section>
 
     <section class="section reveal" style="--i: 2">
-      <h2 class="section-header">Heart rate</h2>
-      <div class="card">
-        <form class="weigh" id="maxhr-form">
-          <label class="footnote secondary" for="maxhr" style="white-space: nowrap">Max HR</label>
-          <input id="maxhr" type="number" inputmode="numeric" min="150" max="230" step="1" aria-label="Max heart rate">
-          <span class="unit">bpm</span>
-          <button class="button filled" type="submit">Save</button>
-        </form>
-      </div>
-      <p class="section-footer">Watch workouts set heart-rate targets as % of this. Keep it the same as in intervals.icu.</p>
+      <h2 class="section-header">Profile</h2>
+      <form class="card" id="profile-form">
+        <div class="field-grid">
+          <div class="field"><label for="p-height">Height (cm)</label><input id="p-height" type="number" inputmode="numeric" min="120" max="230"></div>
+          <div class="field"><label for="p-birth">Birth year</label><input id="p-birth" type="number" inputmode="numeric" min="1940" max="2020"></div>
+        </div>
+        <div class="field-grid" style="border-top: 0.5px solid var(--separator)">
+          <div class="field"><label for="p-gmin">Gain target min (kg/week)</label><input id="p-gmin" type="number" inputmode="decimal" step="0.05" min="0" max="1.5"></div>
+          <div class="field"><label for="p-gmax">Gain target max (kg/week)</label><input id="p-gmax" type="number" inputmode="decimal" step="0.05" min="0" max="1.5"></div>
+        </div>
+        <div class="field-grid" style="border-top: 0.5px solid var(--separator)">
+          <div class="field"><label for="p-rest">Rest day</label>
+            <select id="p-rest"><option>Saturday</option><option>Friday</option><option>Sunday</option></select></div>
+          <div class="field"><label for="maxhr">Max heart rate (bpm)</label><input id="maxhr" type="number" inputmode="numeric" min="150" max="230"></div>
+        </div>
+        <div class="field" style="border-top: 0.5px solid var(--separator)"><label for="p-goal">Goal</label><input id="p-goal" type="text" maxlength="200"></div>
+        <div class="padded" style="padding: 4px 16px 16px"><button class="button filled large" type="submit">Save profile</button></div>
+      </form>
+      <p class="section-footer">Your coach reads these. Max heart rate sets the watch's heart-rate zones; keep it the same as in intervals.icu.</p>
     </section>
 
-    <section class="section reveal" style="--i: 2">
+    <section class="section reveal" style="--i: 3">
+      <h2 class="section-header">Coach</h2>
+      <div class="card">
+        <div class="row"><span>Claude Code</span><span class="value" id="coach-state">–</span></div>
+        <div class="row"><span>Login ends</span><span class="value" id="coach-expiry">–</span></div>
+      </div>
+      <p class="section-footer" id="coach-footer">The coach runs through Claude Code with your Pro login. To renew the login: run <code>claude auth login</code> in Terminal.</p>
+    </section>
+
+    <section class="section reveal" style="--i: 3">
       <h2 class="section-header">Watch (intervals.icu → Garmin)</h2>
       <div class="card">
         <div class="row"><span>intervals.icu key</span><span class="value" id="iv-key">–</span></div>
         <div class="row"><span>Garmin connected</span><span class="value" id="iv-garmin">–</span></div>
         <div class="row"><span>Upload workouts to Garmin</span><span class="value" id="iv-upload">–</span></div>
         <div class="row"><span>Max HR in intervals.icu</span><span class="value" id="iv-maxhr">–</span></div>
+        <label class="row"><span>Send to Garmin after applying a coach plan</span><input type="checkbox" class="toggle" id="auto-send"></label>
         <button class="row row-button" id="iv-test" type="button">Test connection</button>
       </div>
-      <p class="section-footer">The app sends your plan to intervals.icu, which passes it to Garmin Connect and your watch. Send from the Week tab. Set up: create a key in intervals.icu → Settings → Developer Settings, put it in .env as INTERVALS_API_KEY, restart the app.</p>
+      <p class="section-footer">The app sends your plan to intervals.icu, which passes it to Garmin Connect and your watch. Send from the Week tab, or turn on the switch above. Set up: create a key in intervals.icu → Settings → Developer Settings, put it in .env as INTERVALS_API_KEY, restart the app.</p>
     </section>
 
-    <section class="section reveal" style="--i: 3">
+    <section class="section reveal" style="--i: 4">
       <h2 class="section-header">Strong workouts</h2>
       <div class="card">
         <div class="stats">
@@ -62,14 +94,16 @@
         </div>
         <!-- A <label> wrapping a hidden file input = an upload "button" row -->
         <label class="row row-button" style="border-top: 0.5px solid var(--separator)">
-          <span>Upload Strong Export…</span>
-          <input id="strong-file" type="file" accept=".csv,text/csv" hidden>
+          <span>Upload export (.csv) or one workout (.txt)…</span>
+          <input id="strong-file" type="file" accept=".csv,.txt,text/csv,text/plain" hidden>
         </label>
+        <button class="row row-button" id="import-download" type="button" hidden></button>
+        <button class="row row-button" id="log-workout" type="button">Paste a workout from Strong…</button>
       </div>
-      <p class="section-footer" id="strong-caption">In Strong: Settings → Export Data. Re-uploading is always safe: the newest export replaces the old one.</p>
+      <p class="section-footer" id="strong-caption">In Strong: Settings → Export Data (turn on notes so your coach can read them). Re-uploading is always safe: the newest export replaces the old one.</p>
     </section>
 
-    <section class="section reveal" style="--i: 3">
+    <section class="section reveal" style="--i: 4">
       <h2 class="section-header">Garmin</h2>
       <div class="card">
         <div class="row">
@@ -78,10 +112,26 @@
         </div>
         <button class="row row-button" id="sync-btn" type="button">Sync Now</button>
       </div>
-      <p class="section-footer">The app also syncs by itself when it starts, at most every 30 minutes. Turn that off with SYNC_ON_START=false in .env.</p>
+      <p class="section-footer">The app syncs by itself when it starts and when you open it (if the last sync is over 2 hours old). Turn the start-up sync off with SYNC_ON_START=false in .env.</p>
     </section>
 
-    <footer>Runs on your Mac. Your data never leaves it.</footer>
+    <section class="section reveal" style="--i: 5">
+      <h2 class="section-header">On your phone</h2>
+      <div class="card">
+        <div class="row"><span>Address</span><span class="value" id="lan-url">–</span></div>
+      </div>
+      <p class="section-footer" id="lan-footer"></p>
+    </section>
+
+    <section class="section reveal" style="--i: 5">
+      <h2 class="section-header">Backup</h2>
+      <div class="card">
+        <a class="row row-button" href="/api/backup" download>Download a backup of all your data</a>
+      </div>
+      <p class="section-footer">One file with everything: plans, workouts, weigh-ins, Garmin data, coach answers. Your data isn't on GitHub (on purpose), so this is your backup. Keep a copy somewhere safe now and then.</p>
+    </section>
+
+    <footer>Runs on your Mac. Your data never leaves it, except what you send to Claude and intervals.icu.</footer>
   </main>
 
   <script src="/static/common.js"></script>

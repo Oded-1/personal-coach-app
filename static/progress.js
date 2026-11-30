@@ -51,6 +51,32 @@ async function loadLift() {
     <div><div class="v">${pts.length}</div><div class="k">Sessions</div></div>` : "";
 }
 
+// --- recent PRs -------------------------------------------------------------------------------
+
+async function loadPRs() {
+  const prs = await api("/api/progress/prs?days=30");
+  const card = $("prs");
+  if (!prs.length) {
+    card.innerHTML = '<div class="row"><span class="secondary">No new bests in the last 30 days. Time to beat one.</span></div>';
+    return;
+  }
+  card.innerHTML = prs.slice(0, 10).map((p) => `
+    <div class="row stalled-row" data-ex="${esc(p.exercise)}" role="button" tabindex="0">
+      <div>
+        <div class="what">${esc(p.exercise)}</div>
+        <div class="sub">${esc(p.set)} → est. 1RM ${p.e1rm} kg (was ${p.previous_e1rm}, ${esc(p.previous_set)})</div>
+      </div>
+      <span class="value positive">${niceDate(p.date, { day: "numeric", month: "short" })}</span>
+    </div>`).join("");
+  card.querySelectorAll(".stalled-row").forEach((row) => {
+    row.onclick = () => {
+      $("exercise").value = row.dataset.ex;
+      loadLift();
+      $("lifts").scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+  });
+}
+
 // --- stalled lifts ----------------------------------------------------------------------------
 
 async function loadStalled() {
@@ -188,6 +214,7 @@ document.querySelectorAll("#range button").forEach((b) => {
 $("exercise").addEventListener("change", loadLift);
 
 loadExercises().then(loadLift).catch((err) => toast(err.message, "bad"));
+loadPRs().catch((err) => toast(err.message, "bad"));
 loadStalled().catch((err) => toast(err.message, "bad"));
 loadRuns().catch((err) => toast(err.message, "bad"));
 loadBodyweight().catch((err) => toast(err.message, "bad"));

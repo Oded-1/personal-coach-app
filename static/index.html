@@ -7,6 +7,13 @@
   <!-- Apply the saved theme before anything draws (no flash of the wrong theme) -->
   <script>try { const t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}</script>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <!-- Add to Home Screen: app icon, full screen, status bar colour -->
+  <link rel="manifest" href="/static/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/static/icon-180.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -15,6 +22,9 @@
       <p class="eyebrow" id="date-line">&nbsp;</p>
       <h1 class="large-title">Today</h1>
     </header>
+
+    <!-- Small nudges: weigh in, a new Strong export waiting in Downloads -->
+    <div id="nudges"></div>
 
     <!-- Saturday review day, or a coach plan waiting for approval -->
     <section class="section reveal" id="coach-banner" hidden style="--i: 1">
@@ -53,6 +63,7 @@
           <span class="value footnote" id="sync-status">&nbsp;</span>
           <button id="sync-btn" class="button" type="button"></button>
         </div>
+        <button class="row row-button" id="log-workout" type="button">Log a workout from Strong…</button>
       </div>
       <p class="section-footer" id="weigh-footer">Weigh in each morning, before eating.</p>
     </section>

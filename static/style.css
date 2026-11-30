@@ -334,6 +334,108 @@ a { color: var(--blue); text-decoration: none; }
   -webkit-user-select: text;
 }
 
+/* "can't reach the app" */
+.offline {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  padding: 10px 20px;
+  background: var(--red);
+  color: #fff;
+  font-size: 14px;
+  text-align: center;
+}
+.offline a { color: #fff; text-decoration: underline; }
+.offline code { font-size: 12px; }
+
+.pr {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, #ffcc00 22%, transparent);
+  color: #b38600;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+:root[data-theme="dark"] .pr { color: #ffd60a; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .pr { color: #ffd60a; } }
+
+/* Log a workout sheet */
+.paste {
+  width: 100%;
+  border: 0.5px solid var(--separator);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--bg);
+  color: var(--label);
+  font: 14px/1.45 ui-monospace, "SF Mono", Menlo, monospace;
+  resize: vertical;
+}
+.lw-card { padding: 12px 14px; border-radius: 10px; background: var(--fill); font-size: 14px; }
+.lw-card ul { margin: 6px 0 0; padding-left: 18px; }
+
+/* check-in buttons + logged workout */
+.checkin { position: relative; padding: 14px 20px 18px; }
+.checkin::before { content: ""; position: absolute; top: 0; left: 20px; right: 0; height: 0.5px; background: var(--separator); }
+.checkin .q { font-size: 13px; color: var(--secondary); margin-bottom: 8px; }
+.checkin .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.checkin .state { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 15px; }
+.checkin .state .ok { color: var(--green); font-weight: 600; }
+.checkin .state .skip { color: #ff9f0a; font-weight: 600; }
+.checkin .reasons { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.checkin input.note {
+  width: 100%;
+  margin-top: 10px;
+  padding: 9px 12px;
+  border: 0.5px solid var(--separator);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--label);
+  font: inherit;
+  font-size: 15px;
+}
+.logged { position: relative; padding: 14px 20px 6px; }
+.logged::before { content: ""; position: absolute; top: 0; left: 20px; right: 0; height: 0.5px; background: var(--separator); }
+.logged h3 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.02em; color: var(--secondary); margin-bottom: 6px; }
+.logged li { font-size: 15px; padding: 3px 0; }
+.logged ul { list-style: none; margin: 0; padding: 0; }
+.logged .sets { color: var(--secondary); font-size: 13px; }
+.note-line { font-size: 14px; color: var(--secondary); padding: 4px 0 10px; }
+
+.nudge {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  background: var(--blue-tint);
+  font-size: 15px;
+}
+
+.field-grid { display: grid; grid-template-columns: 1fr 1fr; }
+.field { display: flex; flex-direction: column; gap: 4px; padding: 12px 16px; }
+.field + .field { border-left: 0.5px solid var(--separator); }
+.field label { font-size: 12px; color: var(--secondary); }
+.field input, .field select {
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--label);
+  font: inherit;
+  font-size: 17px;
+  font-weight: 500;
+  padding: 0;
+}
+.toggle { appearance: none; -webkit-appearance: none; width: 51px; height: 31px; border-radius: 999px; background: var(--fill); position: relative; cursor: pointer; transition: background-color 0.2s var(--ease); flex: none; }
+.toggle::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.2); transition: transform 0.2s var(--ease); }
+.toggle:checked { background: var(--green); }
+.toggle:checked::after { transform: translateX(20px); }
+code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.9em; }
+
 /* watch card on the Week tab */
 .watch-card .row .value { flex: 1; }
 .watch-state { font-size: 15px; }
@@ -558,6 +660,10 @@ details .row + .row::before { left: 20px; }
 .strip .st.done { background: var(--green); }
 .strip .st.missed { background: var(--red); }
 .strip .st.swapped { background: #ff9f0a; }
+.strip .st.skipped { background: #ff9f0a; }
+.done-line.skip { color: #ff9f0a; }
+.done-line .btns { display: flex; gap: 8px; }
+.status.skipped { color: #ff9f0a; }
 .strip .st.upcoming, .strip .st.today { border: 1.5px solid var(--tertiary); }
 .strip .st.rest { background: transparent; }
 

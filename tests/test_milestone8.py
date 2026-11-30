@@ -1,0 +1,221 @@
+"""Tests for check-ins, smarter planned-vs-done, PRs, profile, plan memory and the
+new routes (milestone 8)."""
+
+from datetime import date
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import checkins, coach, db, plan, profile, progress, week
+from app.main import app
+
+SUNDAY = date(2026, 11, 29)
+WEDNESDAY = date(2026, 12, 2)
+FIX = Path(__file__).parent / "fixtures"
+
+
+@pytest.fixture
+def conn(tmp_path):
+    c = db.connect(tmp_path / "test.db")
+    yield c
+    c.close()
+
+
+def add_set(conn, day, exercise, weight, reps, order="1", time="18:00:00"):
+    conn.execute(
+        "INSERT INTO strong_sets (workout_start, date, workout_name, exercise, set_order, weight_kg, reps, rpe) "
+        "VALUES (?, ?, 'W', ?, ?, ?, ?, NULL)", (f"{day} {time}", day, exercise, order, weight, reps))
+    conn.commit()
+
+
+# --- check-ins --------------------------------------------------------------------------------
+
+def test_checkin_saves_and_clears(conn):
+    checkins.set_checkin(conn, SUNDAY, "skipped", "sick", "fever", today=SUNDAY)
+    assert checkins.between(conn, SUNDAY, SUNDAY)["2026-11-29"]["reason"] == "sick"
+    checkins.clear_checkin(conn, SUNDAY)
+    assert checkins.between(conn, SUNDAY, SUNDAY) == {}
+
+
+@pytest.mark.parametrize("status, reason, day", [
+    ("maybe", None, SUNDAY),                  # unknown status
+    ("skipped", "lazy", SUNDAY),              # unknown reason
+    ("done", None, date(2026, 12, 25)),       # in the future
+])
+def test_bad_checkins_are_rejected(conn, status, reason, day):
+    with pytest.raises(checkins.CheckinError):
+        checkins.set_checkin(conn, day, status, reason, today=SUNDAY)
+
+
+def test_skipped_checkin_shows_on_the_week(conn):
+    checkins.set_checkin(conn, date(2026, 11, 30), "skipped", "sick", today=WEDNESDAY)
+    monday = week.week_summary(conn, WEDNESDAY, WEDNESDAY)["days"][1]
+    assert (monday["status"], monday["checkin"]["reason"]) == ("skipped", "sick")
+
+
+def test_marked_done_counts_before_strong_is_uploaded(conn):
+    checkins.set_checkin(conn, date(2026, 11, 30), "done", today=WEDNESDAY)
+    s = week.week_summary(conn, WEDNESDAY, WEDNESDAY)
+    assert s["days"][1]["status"] == "done" and s["days"][1]["marked_only"] is True
+    assert s["lifts"]["done"] == 1
+
+
+def test_strong_data_beats_a_checkin(conn):
+    checkins.set_checkin(conn, date(2026, 11, 30), "skipped", "tired", today=WEDNESDAY)
+    add_set(conn, "2026-11-30", "Bench Press (Barbell)", 80, 6)        # Monday = Push A
+    assert week.week_summary(conn, WEDNESDAY, WEDNESDAY)["days"][1]["status"] == "done"
+
+
+# --- smarter planned vs done ---------------------------------------------------------------------
+
+@pytest.mark.parametrize("name, kind", [
+    ("Seated Leg Press (Machine)", "legs"), ("Leg Raise", "core"), ("Lying Leg Curl (Machine)", "legs"),
+    ("Reverse Fly (Machine)", "pull"), ("Chest Fly", "push"), ("Shoulder Press (Machine)", "push"),
+    ("Preacher curl (Plate Loaded)", "pull"), ("Farmers Walk", None),
+])
+def test_exercise_kind(name, kind):
+    assert week.exercise_kind(name) == kind
+
+
+def test_a_similar_workout_counts_as_the_planned_one(conn):
+    # Planned Legs A has "Leg Press"; you did the seated version and abductors: still leg day.
+    add_set(conn, "2026-11-29", "Seated Leg Press (Machine)", 100, 12)
+    add_set(conn, "2026-11-29", "Hip Abductor (Machine)", 60, 15)
+    assert week.week_summary(conn, SUNDAY, SUNDAY)["days"][0]["status"] == "done"
+
+
+def test_push_work_on_a_leg_day_is_still_swapped(conn):
+    add_set(conn, "2026-11-29", "Shoulder Press (Machine)", 60, 8)
+    add_set(conn, "2026-11-29", "Chest Fly", 60, 12)
+    assert week.week_summary(conn, SUNDAY, SUNDAY)["days"][0]["status"] == "swapped"
+
+
+# --- PRs ------------------------------------------------------------------------------------------
+
+def test_a_session_beating_every_earlier_one_is_a_pr(conn):
+    add_set(conn, "2026-11-01", "Bench Press (Barbell)", 80, 6)
+    add_set(conn, "2026-11-08", "Bench Press (Barbell)", 77.5, 6)        # not better
+    add_set(conn, "2026-11-15", "Bench Press (Barbell)", 82.5, 6)        # new best
+    prs = progress.personal_records(conn, date(2026, 11, 1))
+    assert [(p["date"], p["set"]) for p in prs] == [("2026-11-15", "82.5 kg × 6")]
+    assert prs[0]["previous_set"] == "80 kg × 6"
+
+
+def test_the_first_session_is_not_a_pr(conn):
+    add_set(conn, "2026-11-01", "Bench Press (Barbell)", 80, 6)
+    assert progress.personal_records(conn, date(2026, 1, 1)) == []
+
+
+def test_workout_summary_marks_prs_and_carries_notes(conn):
+    add_set(conn, "2026-11-01", "Bench Press (Barbell)", 80, 6)
+    add_set(conn, "2026-11-30", "Bench Press (Barbell)", 85, 6, time="18:14:30")
+    conn.execute("INSERT INTO strong_notes VALUES ('2026-11-30 18:14:30', 'Bench Press (Barbell)', 'felt strong')")
+    conn.commit()
+    s = progress.workout_summary(conn, date(2026, 11, 30))
+    assert s["exercises"][0]["pr"]["set"] == "85 kg × 6"
+    assert s["notes"] == [{"exercise": "Bench Press (Barbell)", "note": "felt strong"}]
+
+
+# --- profile ------------------------------------------------------------------------------------------
+
+def test_profile_defaults_and_save(conn):
+    assert profile.get(conn).height_cm == 175
+    p = profile.save(conn, {"height_cm": 176, "rest_day": "Friday"})
+    assert (p.height_cm, p.rest_day, p.gain_max_kg_week) == (176, "Friday", 0.4)
+
+
+@pytest.mark.parametrize("changes", [{"height_cm": 50}, {"rest_day": "Monday"},
+                                     {"gain_min_kg_week": 0.6, "gain_max_kg_week": 0.3}])
+def test_bad_profile_values_are_rejected(conn, changes):
+    with pytest.raises(profile.ProfileError):
+        profile.save(conn, changes)
+
+
+def test_coach_gets_age_from_birth_year(conn):
+    assert profile.for_coach(conn, date(2026, 11, 30))["age"] == 18
+
+
+# --- remembering each week's plan ------------------------------------------------------------------------
+
+def test_a_week_keeps_its_plan_after_the_plan_changes(conn):
+    plan.remember_week(conn, SUNDAY)                                        # week starts: frozen
+    newer = plan.load_seed(date(2026, 12, 6)).model_copy(update={"notes": ["new plan"], "source": "coach"})
+    plan.save_plan(conn, newer)
+    assert plan.get_week(conn, SUNDAY).notes != ["new plan"]               # last week unchanged
+    assert plan.get_week(conn, date(2026, 12, 6)).notes == ["new plan"]
+
+
+# --- coach sees the new data --------------------------------------------------------------------------------
+
+def test_coach_snapshot_has_notes_checkins_prs_and_profile(conn, tmp_path, monkeypatch):
+    monkeypatch.setenv("COACH_DB", str(tmp_path / "test.db"))
+    add_set(conn, "2026-11-29", "Leg Press", 70, 10)
+    conn.execute("INSERT INTO strong_notes VALUES ('2026-11-29 18:00:00', NULL, 'Feeling - 6')")
+    conn.commit()
+    checkins.set_checkin(conn, date(2026, 11, 30), "skipped", "tired", today=WEDNESDAY)
+    s = coach.build_snapshot(conn, WEDNESDAY, "ask", "x")
+    assert s["training_log_last_28_days"][0]["notes"] == ["Feeling - 6"]
+    assert s["checkins_last_14_days"][0]["reason"] == "tired"
+    assert s["profile"]["age"] == 18
+    assert s["days_since_last_leg_day"] == 3
+    assert "personal_records_last_28_days" in s
+
+
+# --- routes -------------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("COACH_DB", str(tmp_path / "test.db"))
+    monkeypatch.delenv("GARMIN_API_KEY", raising=False)
+    return TestClient(app)
+
+
+def test_checkin_route(client):
+    assert client.post("/api/checkin", json={"status": "done"}).status_code == 200
+    assert client.get("/api/today/log").json()["checkin"]["status"] == "done"
+    assert client.post("/api/checkin", json={"status": "nope"}).status_code == 400
+
+
+def test_preview_and_save_a_shared_workout(client):
+    text = (FIX / "strong_shared_workout.txt").read_text()
+    preview = client.post("/api/strong/preview", json={"text": text}).json()
+    assert (preview["name"], preview["set_count"], len(preview["exercises"])) == ("Pull", 8, 3)
+    saved = client.post("/api/strong/workout", json={"text": text}).json()
+    assert saved["sets"] == 8 and saved["notes"] == 1
+
+
+def test_upload_detects_a_shared_workout_txt(client):
+    r = client.post("/api/strong/import", content=(FIX / "strong_shared_workout.txt").read_bytes()).json()
+    assert r["result"]["kind"] == "workout" and r["sets"] == 8
+
+
+def test_upload_of_an_export_with_notes(client):
+    r = client.post("/api/strong/import", content=(FIX / "strong_sample_with_notes.csv").read_bytes()).json()
+    assert (r["result"]["kind"], r["notes"]) == ("export", 2)
+
+
+def test_profile_route(client):
+    assert client.post("/api/profile", json={"height_cm": 177}).json()["height_cm"] == 177
+    assert client.post("/api/profile", json={"height_cm": 5}).status_code == 400
+
+
+def test_backup_downloads_a_database_file(client):
+    r = client.get("/api/backup")
+    assert r.status_code == 200
+    assert r.content.startswith(b"SQLite format 3")
+    assert "coach-backup-" in r.headers["content-disposition"]
+
+
+def test_auto_sync_does_nothing_without_a_garmin_key(client):
+    assert client.post("/api/sync/auto").json()["started"] is False
+
+
+def test_network_route(client):
+    assert set(client.get("/api/network").json()) == {"lan_enabled", "ip", "url"}
+
+
+def test_unexpected_errors_come_back_as_readable_json(client, monkeypatch):
+    monkeypatch.setattr("app.main.profile.get", lambda conn: 1 / 0)
+    r = TestClient(app, raise_server_exceptions=False).get("/api/profile")
+    assert r.status_code == 500 and "ZeroDivisionError" in r.json()["error"]

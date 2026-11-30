@@ -1,4 +1,5 @@
-// Settings page: theme, Strong import, Garmin sync.
+// Settings page: setup checklist, theme, profile, coach, watch, Strong, Garmin,
+// phone access, backup.
 
 // --- theme --------------------------------------------------------------------------------
 
@@ -16,96 +17,94 @@ document.querySelectorAll("#theme button").forEach((b) => {
   });
 });
 
-// --- Strong -------------------------------------------------------------------------------
-
-function drawStrong(s) {
-  $("st-sets").textContent = s.sets || "0";
-  $("st-workouts").textContent = s.workouts || "0";
-  $("st-last").textContent = s.last_workout ? niceDate(s.last_workout, { day: "numeric", month: "short" }) : "–";
-  if (s.imported_at) {
-    const when = new Date(s.imported_at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
-    $("strong-caption").textContent = `Last imported ${when}. In Strong: Settings → Export Data. Re-uploading is always safe.`;
-  }
-}
-
-async function uploadStrong(event) {
-  const file = event.target.files[0];
-  if (!file) return;
-  toast(`Importing ${file.name}…`);
-  try {
-    // Send the raw file as the request body; the server parses it with parse_strong_csv.
-    const s = await api("/api/strong/import", { method: "POST", body: file });
-    toast(`Imported ${s.sets} sets from ${s.workouts} workouts`);
-    drawStrong(s);
-  } catch (err) {
-    toast(err.message, "bad");
-  } finally {
-    event.target.value = ""; // so choosing the same file again still triggers an upload
-  }
-}
-
-// --- Garmin -------------------------------------------------------------------------------
-
-function drawSync(lastSynced, busy) {
-  $("garmin-last").textContent = busy ? "Syncing…" : lastSynced
-    ? new Date(lastSynced).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })
-    : "Never";
-  $("sync-btn").disabled = busy;
-}
-
-async function loadSync() {
-  try {
-    const s = await api("/api/sync");
-    drawSync(s.last_synced, s.running);
-    if (s.running) setTimeout(loadSync, 3000);
-  } catch (err) {
-    toast(err.message, "bad");
-  }
-}
-
-async function syncNow() {
-  drawSync(null, true);
-  try {
-    const r = await api("/api/sync", { method: "POST" });
-    drawSync(r.last_synced, false);
-    toast(`Synced ${r.counts.activities} activities and ${r.counts.sleep} nights`);
-  } catch (err) {
-    toast(err.message, "bad");
-    loadSync();
-  }
-}
-
-// --- heart rate + watch -------------------------------------------------------------------
+// --- profile -------------------------------------------------------------------------------
 
 let appMaxHr = null;
+let profileData = null;
 
-async function loadWatchSettings() {
+async function loadProfile() {
   try {
-    const s = await api("/api/watch/status");
-    appMaxHr = s.max_hr;
-    $("maxhr").value = s.max_hr;
-    $("iv-key").textContent = s.configured ? "Set" : "Missing";
-    $("iv-key").className = `value ${s.configured ? "" : "negative"}`;
-    $("iv-test").disabled = !s.configured;
+    const [p, w] = await Promise.all([api("/api/profile"), api("/api/watch/status")]);
+    profileData = p;
+    appMaxHr = w.max_hr;
+    $("p-height").value = p.height_cm ?? "";
+    $("p-birth").value = p.birth_year ?? "";
+    $("p-gmin").value = p.gain_min_kg_week;
+    $("p-gmax").value = p.gain_max_kg_week;
+    $("p-rest").value = p.rest_day;
+    $("p-goal").value = p.goal;
+    $("maxhr").value = w.max_hr;
+    $("auto-send").checked = p.auto_send_garmin;
+    $("iv-key").textContent = w.configured ? "Set" : "Missing";
+    $("iv-key").className = `value ${w.configured ? "" : "negative"}`;
+    $("iv-test").disabled = !w.configured;
+    $("auto-send").disabled = !w.configured;
   } catch (err) {
     toast(err.message, "bad");
   }
 }
 
-async function saveMaxHr(event) {
+async function saveProfile(event) {
   event.preventDefault();
+  const num = (id) => ($(id).value === "" ? null : Number($(id).value));
   try {
-    const r = await api("/api/settings/max-hr", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ max_hr: parseInt($("maxhr").value, 10) }),
+    await api("/api/profile", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        height_cm: num("p-height"), birth_year: num("p-birth"),
+        gain_min_kg_week: num("p-gmin"), gain_max_kg_week: num("p-gmax"),
+        rest_day: $("p-rest").value, goal: $("p-goal").value,
+      }),
     });
-    appMaxHr = r.max_hr;
-    toast(`Max HR saved: ${r.max_hr} bpm. Re-send your week so the watch gets the new zones.`);
+    const newMax = parseInt($("maxhr").value, 10);
+    if (newMax && newMax !== appMaxHr) {
+      await api("/api/settings/max-hr", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ max_hr: newMax }) });
+      appMaxHr = newMax;
+      toast("Profile saved. Max HR changed: re-send your week so the watch gets the new zones.");
+    } else {
+      toast("Profile saved");
+    }
   } catch (err) {
     toast(err.message, "bad");
   }
 }
+
+async function saveAutoSend() {
+  try {
+    await api("/api/profile", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ auto_send_garmin: $("auto-send").checked }) });
+    toast($("auto-send").checked ? "Applied coach plans will go to your watch automatically" : "Auto-send off");
+  } catch (err) {
+    toast(err.message, "bad");
+    $("auto-send").checked = !$("auto-send").checked;
+  }
+}
+
+// --- coach ---------------------------------------------------------------------------------
+
+async function loadCoach() {
+  try {
+    const s = await api("/api/coach/status");
+    $("coach-state").textContent = s.ready ? "Ready ✓" : "Not set up";
+    $("coach-state").className = `value ${s.ready ? "positive" : "negative"}`;
+    if (s.login_expires_at) {
+      const when = new Date(s.login_expires_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+      $("coach-expiry").textContent = `${when} (${s.login_days_left} days)`;
+      $("coach-expiry").className = `value ${s.login_days_left <= 7 ? "negative" : ""}`;
+    } else {
+      $("coach-expiry").textContent = s.ready ? "Unknown" : "–";
+    }
+    if (s.warning) $("coach-footer").textContent = s.warning;
+    else if (!s.ready && s.problem) $("coach-footer").textContent = s.problem;
+    return s;
+  } catch (err) {
+    toast(err.message, "bad");
+    return null;
+  }
+}
+
+// --- watch ---------------------------------------------------------------------------------
 
 async function testConnection() {
   const btn = $("iv-test");
@@ -130,14 +129,164 @@ async function testConnection() {
   }
 }
 
+// --- Strong -------------------------------------------------------------------------------
+
+function drawStrong(s) {
+  $("st-sets").textContent = s.sets || "0";
+  $("st-workouts").textContent = s.workouts || "0";
+  $("st-last").textContent = s.last_workout ? niceDate(s.last_workout, { day: "numeric", month: "short" }) : "–";
+  const parts = [];
+  if (s.imported_at) {
+    const when = new Date(s.imported_at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+    parts.push(`Last imported ${when}${s.notes ? `, with ${s.notes} note${s.notes > 1 ? "s" : ""}` : ""}.`);
+  }
+  parts.push("In Strong: Settings → Export Data (turn on notes so your coach can read them). Re-uploading is always safe.");
+  $("strong-caption").textContent = parts.join(" ");
+  const btn = $("import-download");
+  if (s.download) {
+    const when = new Date(s.download.modified_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    btn.hidden = false;
+    btn.textContent = `Import ${s.download.name} from Downloads (${when})${s.download.newer_than_import ? " · new" : ""}`;
+  } else {
+    btn.hidden = true;
+  }
+}
+
+async function loadStrong() {
+  try {
+    const s = await api("/api/strong");
+    if (s.auto_imported) toast(`Imported your new Strong export: ${s.auto_imported.sets} sets`);
+    drawStrong(s);
+    return s;
+  } catch (err) {
+    toast(err.message, "bad");
+    return null;
+  }
+}
+
+function describeImport(r) {
+  return r.kind === "workout"
+    ? `${r.replaced ? "Updated" : "Added"} ${r.name} (${niceDate(r.date)}): ${r.sets} sets${r.problems.length ? `, skipped ${r.problems.length} line(s)` : ""}`
+    : `Imported ${r.sets} sets from ${r.workouts} workouts${r.notes ? ` and ${r.notes} notes` : ""}`;
+}
+
+async function uploadStrong(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  toast(`Importing ${file.name}…`);
+  try {
+    // The raw file is the request body; the server tells a full export from one workout.
+    const s = await api("/api/strong/import", { method: "POST", body: file });
+    toast(describeImport(s.result));
+    drawStrong(s);
+    loadSetup();
+  } catch (err) {
+    toast(err.message, "bad");
+  } finally {
+    event.target.value = ""; // so choosing the same file again still triggers an upload
+  }
+}
+
+async function importDownload() {
+  const btn = $("import-download");
+  btn.disabled = true;
+  try {
+    const s = await api("/api/strong/import-download", { method: "POST" });
+    toast(describeImport(s.result));
+    drawStrong({ ...s, download: { ...s.download, newer_than_import: false } });
+    loadStrong();
+    loadSetup();
+  } catch (err) {
+    toast(err.message, "bad");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// --- Garmin -------------------------------------------------------------------------------
+
+function drawSync(lastSynced, busy) {
+  $("garmin-last").textContent = busy ? "Syncing…" : lastSynced
+    ? new Date(lastSynced).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })
+    : "Never";
+  $("sync-btn").disabled = busy;
+}
+
+async function loadSync() {
+  try {
+    const s = await api("/api/sync");
+    drawSync(s.last_synced, s.running);
+    if (s.running) setTimeout(loadSync, 3000);
+    return s;
+  } catch (err) {
+    toast(err.message, "bad");
+    return null;
+  }
+}
+
+async function syncNow() {
+  drawSync(null, true);
+  try {
+    const r = await api("/api/sync", { method: "POST" });
+    drawSync(r.last_synced, false);
+    toast(`Synced ${r.counts.activities} activities and ${r.counts.sleep} nights`);
+    loadSetup();
+  } catch (err) {
+    toast(err.message, "bad");
+    loadSync();
+  }
+}
+
+// --- phone ---------------------------------------------------------------------------------
+
+async function loadNetwork() {
+  try {
+    const n = await api("/api/network");
+    if (n.lan_enabled && n.url) {
+      $("lan-url").textContent = n.url;
+      $("lan-footer").textContent = "On the same Wi-Fi, open this address in Safari, then Share → Add to Home Screen to use it like an app.";
+    } else {
+      $("lan-url").textContent = "Off";
+      $("lan-footer").textContent = "To use the app on your phone, set ALLOW_LAN=true in .env and restart. Then this shows the address to open.";
+    }
+  } catch { /* optional */ }
+}
+
+// --- first-run checklist ------------------------------------------------------------------------
+
+async function loadSetup() {
+  try {
+    const [sync, st, bw, coach, watch] = await Promise.all([
+      api("/api/sync"), api("/api/strong"), api("/api/bodyweight?days=30"), api("/api/coach/status"), api("/api/watch/status"),
+    ]);
+    const items = [
+      [!!sync.last_synced, "Garmin synced", "Put GARMIN_API_KEY in .env, restart, then Sync Now"],
+      [st.sets > 0, "Strong workouts imported", "Upload your Strong export below"],
+      [bw.entries.length > 0, "First weigh-in", "Weigh in on the Today tab"],
+      [coach.ready, "Coach ready", "Install Claude Code and run claude auth login"],
+      [watch.configured, "Watch connected", "Add INTERVALS_API_KEY to .env (see Watch)"],
+    ];
+    const missing = items.filter(([ok]) => !ok).length;
+    $("setup-section").hidden = missing === 0;
+    $("setup").innerHTML = items.map(([ok, done, todo]) =>
+      `<div class="row"><span>${ok ? "✓" : "○"} ${esc(ok ? done : todo)}</span></div>`).join("");
+  } catch { /* the checklist is optional */ }
+}
+
 // --- start-up -----------------------------------------------------------------------------
 
 tabbar("settings");
 drawTheme();
+$("profile-form").addEventListener("submit", saveProfile);
+$("auto-send").addEventListener("change", saveAutoSend);
 $("strong-file").addEventListener("change", uploadStrong);
+$("import-download").addEventListener("click", importDownload);
+$("log-workout").addEventListener("click", () => openLogWorkout(() => loadStrong()));
 $("sync-btn").addEventListener("click", syncNow);
-api("/api/strong").then(drawStrong).catch((err) => toast(err.message, "bad"));
-loadSync();
-$("maxhr-form").addEventListener("submit", saveMaxHr);
 $("iv-test").addEventListener("click", testConnection);
-loadWatchSettings();
+loadProfile();
+loadCoach();
+loadStrong();
+loadSync();
+loadNetwork();
+loadSetup();

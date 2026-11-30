@@ -22,3 +22,6 @@ dev = [
 [tool.pytest.ini_options]
 pythonpath = ["."]  # so tests can `import app`
 testpaths = ["tests"]
+# FastAPI's TestClient warns that its httpx backend is deprecated in favour of a
+# newer package. It's their internals, not our code, so keep the test output clean.
+filterwarnings = ["ignore:Using `httpx` with `starlette.testclient` is deprecated"]

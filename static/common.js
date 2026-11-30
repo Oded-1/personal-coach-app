@@ -64,11 +64,34 @@ function tabbar(current) {
 // fetch() wrapper: parses JSON and turns error responses into exceptions
 // carrying the server's own message ({"error": "..."}).
 async function api(path, options = {}) {
-  const res = await fetch(path, options);
+  let res;
+  try {
+    res = await fetch(path, options);
+  } catch {
+    // fetch() itself failing means the server isn't reachable at all (stopped, or
+    // the phone left the Wi-Fi). Show it once, at the top, instead of random errors.
+    setOffline(true);
+    throw new Error("Can't reach the app. Is it still running on your Mac?");
+  }
+  setOffline(false);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data;
 }
+
+function setOffline(offline) {
+  let el = document.getElementById("offline");
+  if (!offline) { el?.remove(); return; }
+  if (el) return;
+  el = document.createElement("div");
+  el.id = "offline";
+  el.className = "offline";
+  el.setAttribute("role", "alert");
+  el.innerHTML = `Can't reach the app. Check it's running on your Mac (<code>uv run python -m app.main</code>), then <a href="">reload</a>.`;
+  document.body.prepend(el);
+}
+
+const prBadge = (pr) => (pr ? `<span class="pr" title="New best: est. 1RM ${pr.e1rm} kg, was ${pr.previous_e1rm}">🏆 PR</span>` : "");
 
 // Toast: a small message that slides up above the tab bar and disappears by itself.
 let toastTimer;
@@ -245,6 +268,67 @@ function showCopySheet(title, text, hint) {
   el.querySelector("[data-copy]").onclick = async () => {
     toast((await copyText(text)) ? "Copied" : "Couldn't copy. Select the text and copy it by hand.", "");
   };
+}
+
+// "Log a workout": paste the text Strong shares for one workout → preview → save.
+function openLogWorkout(onSaved) {
+  document.getElementById("sheet")?.remove();
+  const el = document.createElement("div");
+  el.id = "sheet";
+  el.className = "sheet-backdrop";
+  el.innerHTML = `<div class="sheet" role="dialog" aria-label="Log a workout">
+    <div class="sheet-head"><strong>Log a workout</strong><button class="button" type="button" data-close>Cancel</button></div>
+    <p class="footnote secondary">In Strong: open the workout → Share → copy as text, then paste it here. Or pick the .txt file.</p>
+    <textarea class="paste" id="lw-text" rows="8" placeholder="Push&#10;Monday, November 30, 2026 at 6:14 PM&#10;&#10;Bench Press (Barbell)&#10;Set 1: 77.5 kg × 6"></textarea>
+    <label class="button" style="justify-self: start">Choose .txt file<input type="file" id="lw-file" accept=".txt,text/plain" hidden></label>
+    <div id="lw-preview"></div>
+    <button class="button filled large" type="button" id="lw-save" disabled>Save workout</button>
+  </div>`;
+  document.body.appendChild(el);
+  const text = el.querySelector("#lw-text");
+  const save = el.querySelector("#lw-save");
+  const previewBox = el.querySelector("#lw-preview");
+  let timer;
+  const preview = async () => {
+    save.disabled = true;
+    if (!text.value.trim()) { previewBox.innerHTML = ""; return; }
+    try {
+      const p = await api("/api/strong/preview", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: text.value }),
+      });
+      const when = new Date(p.workout_start.replace(" ", "T")).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+      previewBox.innerHTML = `<div class="lw-card">
+        <strong>${esc(p.name)}</strong> <span class="secondary">· ${when} · ${p.exercises.length} exercises · ${p.set_count} sets</span>
+        <ul>${p.exercises.map((e) => `<li>${esc(e.exercise)}: ${e.sets} set${e.sets === 1 ? "" : "s"}, best ${Math.round(e.top.weight_kg * 10) / 10} kg × ${e.top.reps}</li>`).join("")}</ul>
+        ${p.notes.length ? `<p class="footnote">📝 ${p.notes.map((n) => esc(n.note)).join(" · ")}</p>` : ""}
+        ${p.problems.length ? `<p class="footnote negative">Skipped: ${p.problems.map(esc).join("; ")}</p>` : ""}
+      </div>`;
+      save.disabled = false;
+    } catch (err) {
+      previewBox.innerHTML = `<p class="footnote negative">${esc(err.message)}</p>`;
+    }
+  };
+  text.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(preview, 300); });
+  el.querySelector("#lw-file").addEventListener("change", async (e) => {
+    const f = e.target.files[0];
+    if (f) { text.value = await f.text(); preview(); }
+  });
+  save.onclick = async () => {
+    save.disabled = true;
+    try {
+      const r = await api("/api/strong/workout", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: text.value }),
+      });
+      toast(`${r.replaced ? "Updated" : "Saved"} ${r.name}: ${r.sets} sets${r.notes ? `, ${r.notes} note${r.notes > 1 ? "s" : ""}` : ""}`);
+      el.remove();
+      onSaved?.(r);
+    } catch (err) {
+      toast(err.message, "bad");
+      save.disabled = false;
+    }
+  };
+  el.addEventListener("click", (e) => { if (e.target === el || e.target.closest("[data-close]")) el.remove(); });
+  setTimeout(() => text.focus(), 50);
 }
 
 // The top of a workout card: title, focus line and pills.
