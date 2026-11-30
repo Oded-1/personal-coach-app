@@ -346,8 +346,9 @@ def check_plan(body: PlanBody, week_start: date) -> tuple[plan.WeekPlan, list[st
     for i, d in enumerate(wp.days):
         if d.runs and (is_legs[i] or is_legs[(i - 1) % 7] or is_legs[(i + 1) % 7]):
             warnings.append(f"{plan.WEEKDAYS[i]} has a run on or next to a leg day.")
-    if sum(is_legs) < 2:
-        warnings.append("Fewer than two leg days this week.")
+    if sum(is_legs) == 0:
+        # The one non-negotiable: at least one hard leg day a week (Legs B is optional).
+        warnings.append("No leg day this week. At least one hard leg day is non-negotiable.")
     if wp.days[6].lifts or wp.days[6].runs:
         warnings.append("Saturday isn't a rest day.")
     return wp, warnings

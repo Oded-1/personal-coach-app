@@ -467,7 +467,7 @@ Both pages need the same helpers (`api()`, `niceDate()`) and must draw a planned
 **Try it**
 - Open http://127.0.0.1:8000/docs and call `POST /api/plan` with a broken plan (e.g. `"week_start": "2026-11-30"`, a Monday) to see the validation error.
 - Change a weight in `app/seed_plan.json`, restart the app, and see it on the home page. Then put a typo in `"effort"` and restart to see the error.
-- Read `tests/test_plan.py`. The `test_seed_plan_*` tests check **coaching rules** (legs twice, no deadlifts, no quality run before a leg day), not just code. Tests can protect decisions, too.
+- Read `tests/test_plan.py`. The `test_seed_plan_*` tests check **coaching rules** (two leg days in the default week, no deadlifts, no run next to a leg day), not just code. Tests can protect decisions, too.
 
 ### The look (`static/style.css`)
 **Direction: Apple (iOS).** History: the first redesign used violet→cyan gradients, glass cards and glowing blobs (the generic AI-app look), and the second was a condensed "training log" style you didn't like. The current one copies how Apple's own apps (Settings, Health, Calendar) are built:
@@ -573,7 +573,7 @@ claude -p "Do the task…"  --output-format json  --json-schema {…}
 
 **4. Never trust the output blindly.** Even with a schema, the answer is validated again with Pydantic. A plan must pass the same `WeekPlan` model as the seed plan (7 days, Sunday start, valid efforts…) **plus coaching checks in code**:
 - **Hard rule:** any exercise containing "deadlift" rejects the whole answer. Your lower back isn't up to a language model's judgment.
-- **Soft rules → warnings shown on the preview:** a run next to a leg day, fewer than two leg days, Saturday not a rest day.
+- **Soft rules → warnings shown on the preview:** a run next to a leg day, **no leg day at all** (one hard leg day a week is the non-negotiable; Legs B is optional), Saturday not a rest day.
 
 **5. A human approves every change.** Plans are stored as `proposed` and only become real when you press **Apply**. When applying this week's plan, days already past are kept as they were: the coach can't rewrite history.
 

@@ -34,13 +34,14 @@ Single user (me). Runs on my Mac. Not deployed anywhere.
 - **Authority:** full control. The coach may change the split, swap exercises, change sets/reps/weights and run sessions. It must explain each change in one line.
 - **Priorities, in order:** (1) progressive overload on lifts, (2) enough food/protein to grow, (3) recovery (sleep, HRV, Body Battery), (4) running for cardio without eating into leg recovery.
 - **Known coaching notes to start from:**
-  - Legs twice a week: a main leg day plus a short second leg day (~35 min). Running does NOT count as leg hypertrophy work.
+  - **Legs: at least ONE hard, quality leg day every week is non-negotiable** (Legs A). A short second leg day (Legs B, ~35 min) is the goal, but it's the first thing to drop when a week gets short. Running does NOT count as leg hypertrophy work.
+  - **A missed leg day does not reshuffle the week.** Don't push my push/pull days later to fit legs in. Keep push and pull as planned (I can rearrange them myself), then either add the missed leg session at the end of the week or skip it, as long as one hard leg day still happens that week.
   - **Effort rule (agreed compromise):** isolation and machine exercises may go to failure every set. Big compounds (bench, incline DB press, overhead press, pull-ups, T-bar row, leg press): stop 1 rep short on the early sets, last set to failure. Don't test heavy singles/triples; build reps in the plan's range instead.
   - **Progression:** double progression. When every set hits the top of the rep range, add the smallest weight jump next session.
   - **Runs:** one easy run with a **heart-rate cap of 145 bpm** (walk breaks are fine) and one structured quality run (tempo intervals at 175–185 bpm, not all-out). **No run on a leg day or the day before or after one** (my preference). Current layout: Sun Legs A · Mon Push A · Tue Pull A + easy run · Wed Push B + tempo run · Thu Pull B · Fri Legs B · Sat rest.
   - **Pull A is built on my best back session (Nov 28, 2026):** weighted pull-ups (+15 kg × 8), T-bar row 50 kg × 8, pullovers, rear delts, cable hammer curls, DB curls. Keep its shape; progress its weights.
   - **Food:** start at ~2,800 kcal and **150 g protein/day**. Use the 7-day average bodyweight: target +0.25–0.4 kg/week. If it hasn't risen after 2 weeks, add ~250 kcal/day. Give concrete food swaps, not just numbers.
-  - If a week only has 5 days, merge Push B + Pull B into one Upper day. **Never drop a leg day to make room.**
+  - If a week only has 5 days, **drop Legs B** (keep Legs A hard) rather than merging push and pull. Merge Push B + Pull B into one Upper day only if there's no other way to fit one hard leg day.
   - Use bodyweight trend as the main signal for eating enough. If weight isn't rising slowly, tell me to eat more, with concrete numbers.
   - Flag any lift that hasn't progressed in 3+ weeks and prescribe a fix (rep scheme change, deload, exercise swap).
 - **Never prescribe:** deadlifts or heavy spinal-loaded movements. Respect the lower back.

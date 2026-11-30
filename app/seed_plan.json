@@ -4,8 +4,8 @@
     "Effort: big compounds (bench, incline DB, overhead press, pull-ups, T-bar, leg press) stop 1 rep short on early sets, last set to failure. Isolations: failure every set is fine.",
     "Progress: when every set hits the top of the rep range, add the smallest weight jump next time. No heavy singles or triples; build reps instead.",
     "Runs never touch a leg day: no run the day before or after legs, so your legs are fresh for both leg sessions.",
-    "Legs B is short on purpose (~35 min). It's the session to never skip. Need Friday off? Do it Saturday, and keep Sunday's Legs A 2 reps short of failure.",
-    "5-day week? Merge Push B + Pull B into one Upper day. Never drop a leg day to make room."
+    "Legs A is the one that must happen: one hard, quality leg day every week, no exceptions. Legs B (~35 min) is the bonus; it's the first session to drop if the week gets short.",
+    "Missed a leg day? Don't shift push/pull days to fit it in. Add it at the end of the week, or skip it, as long as one hard leg day happens. Short week: drop Legs B, keep Legs A."
   ],
   "days": [
     {
@@ -77,7 +77,7 @@
     },
     {
       "title": "Legs B",
-      "focus": "Short second leg day (~35 min). Don't skip it",
+      "focus": "Short second leg day (~35 min). The bonus leg day",
       "lifts": [
         {"exercise": "Seated Leg Press (Machine)", "sets": 3, "reps": "10-15", "weight_kg": 100, "effort": "last_set_failure"},
         {"exercise": "Seated Leg Curl (Machine)", "sets": 3, "reps": "10-12", "weight_kg": 65},

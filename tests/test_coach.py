@@ -128,6 +128,18 @@ def test_soft_rule_breaks_become_warnings():
     assert any("Saturday" in w for w in row["response"]["warnings"])
 
 
+def test_one_leg_day_is_enough_but_zero_is_flagged():
+    one = plan_body()
+    one["days"][5] = {"title": "Rest", "focus": "", "lifts": [], "runs": [], "notes": ""}   # drop Legs B
+    row = run_and_wait("review", review_answer(one), SATURDAY)
+    assert not any("leg day" in w for w in row["response"]["warnings"])
+
+    none = plan_body(title="Push C")                   # Legs A renamed: no leg day left
+    none["days"][5] = {"title": "Rest", "focus": "", "lifts": [], "runs": [], "notes": ""}
+    row = run_and_wait("review", review_answer(none), SATURDAY)
+    assert any("No leg day" in w for w in row["response"]["warnings"])
+
+
 def test_only_one_coach_call_at_a_time():
     started = coach._lock.acquire()
     try:
