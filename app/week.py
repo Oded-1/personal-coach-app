@@ -1,9 +1,12 @@
 """This week, planned vs done.
 
 Lifting comes from Strong (only as fresh as your last upload); runs come from Garmin.
-A planned lifting day counts as done if Strong has any workout on that date.
+A planned lifting day counts as done if that day's Strong workout shares at least one
+exercise with the plan; a different workout that day is "swapped".
 """
 
+import json
+import re
 import sqlite3
 from datetime import date, timedelta
 
@@ -104,6 +107,61 @@ def week_summary(conn: sqlite3.Connection, day: date, today: date) -> dict:
         "last_strong_workout": last_strong,
         "maybe_not_uploaded": maybe_not_uploaded,
     }
+
+
+def _hr_cap(run) -> int | None:
+    """The highest bpm the plan allows for a run (from its steps, or its HR text)."""
+    highs = [s.hr_high for b in run.blocks for s in b.steps if s.hr_high]
+    if highs:
+        return max(highs)
+    nums = [int(n) for n in re.findall(r"\b(\d{2,3})\b", run.heart_rate) if 60 <= int(n) <= 230]
+    return max(nums) if nums else None
+
+
+def run_details(conn: sqlite3.Connection, since: date, today: date) -> list[dict]:
+    """Every run since `since`, analysed: zones, cadence, efficiency, and vs the plan.
+
+    - zones_pct: share of the run's time in Garmin's heart-rate zones 1-5.
+    - m_per_beat: metres covered per heartbeat (speed ÷ heart rate). At the same effort,
+      a rising number means your aerobic fitness is improving.
+    - planned / hr_cap / too_hard: what the plan said that day. An easy run whose average
+      HR is over its cap was not easy.
+    """
+    marks = ",".join("?" for _ in RUN_TYPES)
+    out = []
+    for r in conn.execute(
+        f"SELECT activity_id, date, type_key, distance_m, duration_s, avg_speed_mps, avg_hr, max_hr, raw "
+        f"FROM garmin_activities WHERE date >= ? AND date <= ? AND type_key IN ({marks}) ORDER BY start_local",
+        (since.isoformat(), today.isoformat(), *RUN_TYPES),
+    ):
+        raw = json.loads(r["raw"])
+        zones = [raw.get(f"hrTimeInZone_{z}") or 0 for z in range(1, 6)]
+        total = sum(zones)
+        run_day = date.fromisoformat(r["date"])
+        p = plan.get_week(conn, run_day)
+        planned_runs = p.days[(run_day - p.week_start).days].runs
+        planned = planned_runs[0] if planned_runs else None
+        cap = _hr_cap(planned) if planned else None
+        m_per_beat = (round(r["avg_speed_mps"] * 60 / r["avg_hr"], 2)
+                      if r["avg_speed_mps"] and r["avg_hr"] else None)
+        out.append({
+            "date": r["date"],
+            "type": r["type_key"],
+            "km": round((r["distance_m"] or 0) / 1000, 2),
+            "minutes": round((r["duration_s"] or 0) / 60),
+            "pace": pace(r["avg_speed_mps"]),
+            "avg_hr": round(r["avg_hr"]) if r["avg_hr"] else None,
+            "max_hr": round(r["max_hr"]) if r["max_hr"] else None,
+            "zones_pct": [round(z / total * 100) for z in zones] if total else None,
+            "cadence": round(raw["averageRunningCadenceInStepsPerMinute"]) if raw.get("averageRunningCadenceInStepsPerMinute") else None,
+            "aerobic_effect": raw.get("aerobicTrainingEffect"),
+            "anaerobic_effect": raw.get("anaerobicTrainingEffect"),
+            "m_per_beat": m_per_beat,
+            "planned": planned.kind if planned else None,
+            "hr_cap": cap,
+            "too_hard": bool(planned and planned.kind == "easy" and cap and r["avg_hr"] and r["avg_hr"] > cap),
+        })
+    return out
 
 
 def recovery_trend(conn: sqlite3.Connection, today: date, days: int = 30) -> dict:

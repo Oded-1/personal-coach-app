@@ -193,17 +193,6 @@ def _recovery(conn, today: date, days: int = 14) -> list[dict]:
     return [{"date": d, **v} for d, v in sorted(rows.items())]
 
 
-def _runs(conn, since: date) -> list[dict]:
-    marks = ",".join("?" for _ in week.RUN_TYPES)
-    return [{
-        "date": r["date"], "type": r["type_key"], "km": round((r["distance_m"] or 0) / 1000, 2),
-        "minutes": round((r["duration_s"] or 0) / 60), "pace_min_per_km": week.pace(r["avg_speed_mps"]),
-        "avg_hr": r["avg_hr"], "max_hr": r["max_hr"],
-    } for r in conn.execute(
-        f"SELECT date, type_key, distance_m, duration_s, avg_speed_mps, avg_hr, max_hr FROM garmin_activities "
-        f"WHERE date >= ? AND type_key IN ({marks}) ORDER BY start_local", (since.isoformat(), *week.RUN_TYPES))]
-
-
 def _coach_history(conn) -> dict:
     reviews, asks = [], []
     for r in conn.execute("SELECT kind, created_at, question, response_json FROM coach_runs "
@@ -241,7 +230,7 @@ def build_snapshot(conn: sqlite3.Connection, today: date, kind: str, question: s
         "stalled_lifts": progress.stalled_lifts(conn, today),
         "bodyweight": {**bodyweight.recent(conn, days=28, today=today), "target_gain_per_week_kg": "0.25-0.4"},
         "recovery_last_14_days": _recovery(conn, today),
-        "runs_last_28_days": _runs(conn, today - timedelta(days=27)),
+        "runs_last_28_days": week.run_details(conn, today - timedelta(days=27), today),
         "coach_history": _coach_history(conn),
     }
     if is_saturday and kind == "review":
