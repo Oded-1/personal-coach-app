@@ -105,6 +105,24 @@ CREATE INDEX IF NOT EXISTS idx_strong_workout_start ON strong_sets(workout_start
 
 -- One weigh-in per day: date is the primary key, so logging again the same day
 -- replaces that day's number (fixes typos, and keeps the trend line one point per day).
+-- Notes from Strong: on one exercise ("did incline before bench, benches taken")
+-- or on the whole workout (exercise NULL), e.g. "Feeling - 6". The coach reads them.
+CREATE TABLE IF NOT EXISTS strong_notes (
+    workout_start TEXT NOT NULL,
+    exercise      TEXT,                -- NULL = a note on the whole workout
+    note          TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_strong_notes_start ON strong_notes(workout_start);
+
+-- "Did I do today's workout?" One check-in per day, set from the Today/Week tabs.
+CREATE TABLE IF NOT EXISTS checkins (
+    date        TEXT PRIMARY KEY,
+    status      TEXT NOT NULL,         -- done / skipped / swapped
+    reason      TEXT,                  -- for skipped: tired / sick / no_time / sore / other
+    note        TEXT,
+    created_at  TEXT NOT NULL
+);
+
 -- One training plan per week, stored as a JSON document (see app/plan.py for
 -- its shape). Keyed by the week's Sunday.
 CREATE TABLE IF NOT EXISTS plans (
