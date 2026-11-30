@@ -38,7 +38,21 @@
       </a>
     </section>
 
-    <section class="section reveal" style="--i: 2">
+    <!-- Send this week's plan to the Garmin watch (via intervals.icu) -->
+    <section class="section reveal watch-card" style="--i: 2" id="watch-section">
+      <h2 class="section-header">On your watch</h2>
+      <div class="card">
+        <div class="row">
+          <span class="watch-state" id="watch-state">&nbsp;</span>
+        </div>
+        <div class="padded" style="padding: 4px 16px 16px">
+          <button class="button filled large" id="send-btn" type="button">Send week to Garmin</button>
+        </div>
+      </div>
+      <p class="section-footer" id="watch-footer">Runs arrive as step-by-step workouts with heart-rate targets; gym days as named workouts with your exercises. Your watch picks them up on its next sync.</p>
+    </section>
+
+    <section class="section reveal" style="--i: 3">
       <h2 class="section-header">Planned vs done</h2>
       <div class="card">
         <div class="progress-rows" id="week-rows"><span class="skeleton"></span></div>

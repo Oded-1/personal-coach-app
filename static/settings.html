@@ -28,6 +28,31 @@
     </section>
 
     <section class="section reveal" style="--i: 2">
+      <h2 class="section-header">Heart rate</h2>
+      <div class="card">
+        <form class="weigh" id="maxhr-form">
+          <label class="footnote secondary" for="maxhr" style="white-space: nowrap">Max HR</label>
+          <input id="maxhr" type="number" inputmode="numeric" min="150" max="230" step="1" aria-label="Max heart rate">
+          <span class="unit">bpm</span>
+          <button class="button filled" type="submit">Save</button>
+        </form>
+      </div>
+      <p class="section-footer">Watch workouts set heart-rate targets as % of this. Keep it the same as in intervals.icu.</p>
+    </section>
+
+    <section class="section reveal" style="--i: 2">
+      <h2 class="section-header">Watch (intervals.icu → Garmin)</h2>
+      <div class="card">
+        <div class="row"><span>intervals.icu key</span><span class="value" id="iv-key">–</span></div>
+        <div class="row"><span>Garmin connected</span><span class="value" id="iv-garmin">–</span></div>
+        <div class="row"><span>Upload workouts to Garmin</span><span class="value" id="iv-upload">–</span></div>
+        <div class="row"><span>Max HR in intervals.icu</span><span class="value" id="iv-maxhr">–</span></div>
+        <button class="row row-button" id="iv-test" type="button">Test connection</button>
+      </div>
+      <p class="section-footer">The app sends your plan to intervals.icu, which passes it to Garmin Connect and your watch. Send from the Week tab. Set up: create a key in intervals.icu → Settings → Developer Settings, put it in .env as INTERVALS_API_KEY, restart the app.</p>
+    </section>
+
+    <section class="section reveal" style="--i: 3">
       <h2 class="section-header">Strong workouts</h2>
       <div class="card">
         <div class="stats">

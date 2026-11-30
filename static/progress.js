@@ -77,6 +77,38 @@ async function loadStalled() {
   });
 }
 
+// --- runs ----------------------------------------------------------------------------------------
+
+const PLANNED_LABEL = { easy: "Easy run", quality: "Tempo run", long: "Long run" };
+
+async function loadRuns() {
+  const runs = await api("/api/runs?days=120");
+  const withEff = runs.filter((r) => r.m_per_beat);
+  scrubChart($("eff-chart"), withEff.map((r) => ({ date: r.date, value: r.m_per_beat, run: r })), {
+    type: "line", unit: "m/beat", decimals: 2, label: "Running efficiency",
+    summary: withEff.length ? { value: withEff[withEff.length - 1].m_per_beat, label: "Efficiency · latest run" } : null,
+    detail: (p) => `${p.run.km} km at ${p.run.pace}/km, ${p.run.avg_hr} bpm`,
+    emptyText: "No runs with heart rate yet",
+  });
+
+  const list = $("run-list");
+  if (!runs.length) {
+    list.innerHTML = '<div class="run-row"><span class="secondary">No runs in the last 120 days.</span></div>';
+    return;
+  }
+  list.innerHTML = [...runs].reverse().slice(0, 12).map((r) => {
+    const zones = r.zones_pct
+      ? `<div class="zonebar">${r.zones_pct.map((z, i) => `<span class="z${i + 1}" style="width:${z}%"></span>`).join("")}</div>` : "";
+    const planned = r.planned ? PLANNED_LABEL[r.planned] : "Unplanned";
+    const flag = r.too_hard ? ` · <span class="flag">too hard: avg ${r.avg_hr} over the ${r.hr_cap} cap</span>` : "";
+    return `<div class="run-row">
+      <div class="top"><strong>${niceDate(r.date)}</strong><span>${r.km} km · ${r.pace}/km</span></div>
+      <div class="sub">${planned} · ${r.avg_hr ?? "–"} bpm avg${r.cadence ? ` · ${r.cadence} spm` : ""}${flag}</div>
+      ${zones}
+    </div>`;
+  }).join("");
+}
+
 // --- bodyweight --------------------------------------------------------------------------------
 
 async function loadBodyweight() {
@@ -157,5 +189,6 @@ $("exercise").addEventListener("change", loadLift);
 
 loadExercises().then(loadLift).catch((err) => toast(err.message, "bad"));
 loadStalled().catch((err) => toast(err.message, "bad"));
+loadRuns().catch((err) => toast(err.message, "bad"));
 loadBodyweight().catch((err) => toast(err.message, "bad"));
 loadRecovery().catch((err) => toast(err.message, "bad"));

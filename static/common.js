@@ -180,18 +180,71 @@ function dayHtml(day) {
       </li>`;
     }).join("") + "</ul>");
   }
-  for (const r of day.runs) {
-    parts.push(`<div class="run">
+  day.runs.forEach((r, n) => {
+    parts.push(`<div class="run" data-run="${n}">
       <div class="run-icon">${icon("run", 20)}</div>
       <div>
         <div class="run-title">${esc(r.title)}</div>
         <div class="run-specs">${r.duration_min} min · HR ${esc(r.heart_rate)}</div>
-        <div class="run-details">${esc(r.details)}</div>
+        ${r.blocks && r.blocks.length ? runStepsHtml(r.blocks) : `<div class="run-details">${esc(r.details)}</div>`}
       </div>
     </div>`);
-  }
+  });
   if (day.notes) parts.push(`<p class="day-note">${esc(day.notes)}</p>`);
   return parts.join("");
+}
+
+// A run's steps as the watch will show them: "4× Tempo 5 min · 175–185 bpm".
+function runStepsHtml(blocks) {
+  const hr = (s) => (s.hr_low && s.hr_high ? `${s.hr_low}–${s.hr_high} bpm` : s.hr_high ? `under ${s.hr_high} bpm` : "");
+  const mins = (m) => (m % 1 ? `${Math.floor(m)}:${String(Math.round((m % 1) * 60)).padStart(2, "0")} min` : `${m} min`);
+  return `<ol class="run-steps">${blocks.map((b) => {
+    const steps = b.steps.map((s) => `${esc(s.label)} ${mins(s.minutes)}${hr(s) ? ` · ${hr(s)}` : ""}`);
+    return b.repeat > 1
+      ? `<li><strong>${b.repeat}×</strong> ${steps.join(", then ")}</li>`
+      : steps.map((x) => `<li>${x}</li>`).join("");
+  }).join("")}</ol>`;
+}
+
+// Copy text to the clipboard. The modern API only works on https/localhost; on the
+// phone over Wi-Fi (plain http) fall back to the older select-and-copy method.
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch { /* try the fallback */ }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch { ok = false; }
+  ta.remove();
+  return ok;
+}
+
+// A bottom sheet showing workout text with a Copy button (text stays selectable).
+function showCopySheet(title, text, hint) {
+  document.getElementById("sheet")?.remove();
+  const el = document.createElement("div");
+  el.id = "sheet";
+  el.className = "sheet-backdrop";
+  el.innerHTML = `<div class="sheet" role="dialog" aria-label="${esc(title)}">
+    <div class="sheet-head"><strong>${esc(title)}</strong><button class="button" type="button" data-close>Done</button></div>
+    <pre class="sheet-text">${esc(text)}</pre>
+    ${hint ? `<p class="footnote secondary">${esc(hint)}</p>` : ""}
+    <button class="button filled large" type="button" data-copy>Copy</button>
+  </div>`;
+  document.body.appendChild(el);
+  el.addEventListener("click", (e) => { if (e.target === el || e.target.closest("[data-close]")) el.remove(); });
+  el.querySelector("[data-copy]").onclick = async () => {
+    toast((await copyText(text)) ? "Copied" : "Couldn't copy. Select the text and copy it by hand.", "");
+  };
 }
 
 // The top of a workout card: title, focus line and pills.

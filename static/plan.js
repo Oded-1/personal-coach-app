@@ -69,7 +69,7 @@ async function loadWeek() {
       const st = s.days[i];
       const rest = !d.lifts.length && !d.runs.length;
       const label = STATUS_LABEL[st.status];
-      return `<section class="section day reveal" id="day-${i}" style="--i: ${i + 4}">
+      return `<section class="section day reveal" id="day-${i}" data-date="${d.date}" style="--i: ${i + 5}">
         <h2 class="section-header">
           <span>${esc(d.weekday)} · ${niceDate(d.date, fmt)}</span>
           ${label ? `<span class="status ${st.status}">${label}</span>` : ""}
@@ -90,9 +90,80 @@ async function loadWeek() {
       setTimeout(() => $(`day-${todayIndex}`).scrollIntoView({ behavior: "smooth", block: "start" }), 400);
     }
     firstLoad = false;
+    loadWatch();
+    addCopyLinks();
   } catch (err) {
     toast(err.message, "bad");
   }
+}
+
+// --- on your watch -----------------------------------------------------------------------------
+
+async function loadWatch() {
+  try {
+    const s = await api(`/api/watch/status?day=${isoDate(shownDay)}`);
+    const state = $("watch-state");
+    const btn = $("send-btn");
+    if (!s.configured) {
+      state.className = "watch-state";
+      state.textContent = "Not connected. Add your intervals.icu key in .env (see Settings).";
+      btn.disabled = true;
+    } else if (s.week_is_past) {
+      state.className = "watch-state";
+      state.textContent = "This week is over.";
+      btn.disabled = true;
+    } else if (s.week_up_to_date) {
+      state.className = "watch-state ok";
+      state.textContent = `✓ On your watch (sent ${timeAgo(s.last_sent_at)})`;
+      btn.disabled = false;
+      btn.textContent = "Send again";
+    } else if (s.week_sent) {
+      state.className = "watch-state stale";
+      state.textContent = "The plan changed since you last sent it. Send it again.";
+      btn.disabled = false;
+      btn.textContent = "Send week to Garmin";
+    } else {
+      state.className = "watch-state";
+      state.textContent = "This week isn't on your watch yet.";
+      btn.disabled = false;
+      btn.textContent = "Send week to Garmin";
+    }
+  } catch (err) {
+    $("watch-state").textContent = err.message;
+  }
+}
+
+async function sendWeek() {
+  const btn = $("send-btn");
+  btn.disabled = true;
+  btn.textContent = "Sending…";
+  try {
+    const r = await api(`/api/watch/send?day=${isoDate(shownDay)}`, { method: "POST" });
+    const parts = [`${r.lifts} gym`, `${r.runs} run${r.runs === 1 ? "" : "s"}`];
+    toast(`Sent ${parts.join(" + ")} to Garmin. Your watch gets them on its next sync.`);
+    if (r.garmin_problems.length) toast(`Garmin reported: ${r.garmin_problems.join("; ")}`, "bad");
+  } catch (err) {
+    toast(err.message, "bad");
+  }
+  loadWatch();
+}
+
+// "Copy workout" under each run: the exact text sent to intervals.icu.
+async function addCopyLinks() {
+  try {
+    const previews = await api(`/api/watch/previews?day=${isoDate(shownDay)}`);
+    for (const p of previews) {
+      const card = document.querySelector(`.day[data-date="${p.date}"] .run[data-run="${p.index}"] > div:last-child`);
+      if (!card || card.querySelector(".copy-link")) continue;
+      const link = document.createElement("button");
+      link.className = "copy-link";
+      link.type = "button";
+      link.textContent = "Copy workout";
+      link.onclick = () => showCopySheet(p.name, p.text,
+        "To add it by hand: intervals.icu → Calendar → add a Run workout → paste this into the workout text.");
+      card.appendChild(link);
+    }
+  } catch { /* the copy links are optional */ }
 }
 
 function moveWeeks(n) {
@@ -106,5 +177,6 @@ $("next").innerHTML = icon("right", 16);
 $("prev").addEventListener("click", () => moveWeeks(-1));
 $("next").addEventListener("click", () => moveWeeks(1));
 $("this-week").addEventListener("click", () => { shownDay = new Date(); loadWeek(); });
+$("send-btn").addEventListener("click", sendWeek);
 loadWeek();
 api("/api/coach/status").then((s) => { $("proposal-banner").hidden = !s.pending_plan; }).catch(() => {});

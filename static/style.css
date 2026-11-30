@@ -192,6 +192,8 @@ a { color: var(--blue); text-decoration: none; }
   background: var(--separator);
 }
 .row .value { flex: 1; color: var(--secondary); text-align: right; }
+.row .value.positive { color: var(--green); }   /* .row .value is more specific than .positive alone */
+.row .value.negative { color: var(--red); }
 .row-button {
   width: 100%;
   border: 0;
@@ -283,6 +285,77 @@ a { color: var(--blue); text-decoration: none; }
 .run-specs { margin-top: 1px; font-size: 13px; color: var(--blue); font-weight: 500; }
 .run-details { margin-top: 6px; font-size: 15px; color: var(--secondary); line-height: 1.4; }
 .day-note { padding: 0 20px 18px; font-size: 13px; color: var(--secondary); }
+.run-steps { margin: 8px 0 0; padding-left: 18px; font-size: 14px; color: var(--secondary); line-height: 1.5; }
+.run-steps strong { color: var(--label); }
+.copy-link {
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* bottom sheet (Copy workout) */
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.35);
+  animation: fadein 0.2s var(--ease);
+}
+@keyframes fadein { from { opacity: 0; } }
+@keyframes slideup { from { transform: translateY(40px); opacity: 0.5; } }
+.sheet {
+  width: 100%;
+  max-width: 600px;
+  max-height: 85vh;
+  overflow: auto;
+  padding: 18px 20px calc(20px + env(safe-area-inset-bottom));
+  border-radius: 16px 16px 0 0;
+  background: var(--cell);
+  display: grid;
+  gap: 12px;
+  animation: slideup 0.3s var(--ease);
+}
+.sheet-head { display: flex; justify-content: space-between; align-items: center; }
+.sheet-text {
+  margin: 0;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--fill);
+  font: 14px/1.5 ui-monospace, "SF Mono", Menlo, monospace;
+  white-space: pre-wrap;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* watch card on the Week tab */
+.watch-card .row .value { flex: 1; }
+.watch-state { font-size: 15px; }
+.watch-state.ok { color: var(--green); }
+.watch-state.stale { color: #ff9f0a; }
+
+/* runs on the Progress tab */
+.zonebar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; margin-top: 8px; background: var(--fill); }
+.zonebar span { display: block; height: 100%; }
+.zonebar .z1, .zone-legend .z1 { background: #8e8e93; }
+.zonebar .z2, .zone-legend .z2 { background: #34c759; }
+.zonebar .z3, .zone-legend .z3 { background: #ffcc00; }
+.zonebar .z4, .zone-legend .z4 { background: #ff9500; }
+.zonebar .z5, .zone-legend .z5 { background: #ff3b30; }
+.run-row { position: relative; padding: 14px 20px; }
+.run-row + .run-row::before { content: ""; position: absolute; top: 0; left: 20px; right: 0; height: 0.5px; background: var(--separator); }
+.run-row .top { display: flex; justify-content: space-between; gap: 10px; font-size: 15px; }
+.run-row .top strong { font-weight: 600; }
+.run-row .sub { margin-top: 2px; font-size: 13px; color: var(--secondary); }
+.run-row .flag { color: var(--red); font-weight: 600; }
+.zone-legend { display: flex; gap: 12px; flex-wrap: wrap; padding: 0 20px 14px; font-size: 12px; color: var(--secondary); }
+.zone-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; vertical-align: 0; }
 .rest-message { padding: 0 20px 20px; color: var(--secondary); }
 
 /* ---------- buttons & inputs ----------------------------------------------------------------- */

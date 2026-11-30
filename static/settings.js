@@ -75,6 +75,61 @@ async function syncNow() {
   }
 }
 
+// --- heart rate + watch -------------------------------------------------------------------
+
+let appMaxHr = null;
+
+async function loadWatchSettings() {
+  try {
+    const s = await api("/api/watch/status");
+    appMaxHr = s.max_hr;
+    $("maxhr").value = s.max_hr;
+    $("iv-key").textContent = s.configured ? "Set" : "Missing";
+    $("iv-key").className = `value ${s.configured ? "" : "negative"}`;
+    $("iv-test").disabled = !s.configured;
+  } catch (err) {
+    toast(err.message, "bad");
+  }
+}
+
+async function saveMaxHr(event) {
+  event.preventDefault();
+  try {
+    const r = await api("/api/settings/max-hr", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ max_hr: parseInt($("maxhr").value, 10) }),
+    });
+    appMaxHr = r.max_hr;
+    toast(`Max HR saved: ${r.max_hr} bpm. Re-send your week so the watch gets the new zones.`);
+  } catch (err) {
+    toast(err.message, "bad");
+  }
+}
+
+async function testConnection() {
+  const btn = $("iv-test");
+  btn.disabled = true;
+  btn.textContent = "Testing…";
+  try {
+    const r = await api("/api/watch/test", { method: "POST" });
+    const yes = (ok) => (ok ? "Yes ✓" : "No");
+    $("iv-garmin").textContent = yes(r.garmin_connected);
+    $("iv-upload").textContent = yes(r.garmin_upload_workouts);
+    $("iv-garmin").className = `value ${r.garmin_connected ? "positive" : "negative"}`;
+    $("iv-upload").className = `value ${r.garmin_upload_workouts ? "positive" : "negative"}`;
+    const same = r.run_max_hr === appMaxHr;
+    $("iv-maxhr").textContent = r.run_max_hr ? `${r.run_max_hr} bpm${same ? " ✓" : ` (app: ${appMaxHr})`}` : "Not set";
+    $("iv-maxhr").className = `value ${same ? "positive" : "negative"}`;
+    toast(r.garmin_connected && r.garmin_upload_workouts ? "Connected. Ready to send workouts." : "Connected, but check the Garmin settings in intervals.icu.");
+  } catch (err) {
+    toast(err.message, "bad");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Test connection";
+  }
+}
+
 // --- start-up -----------------------------------------------------------------------------
 
 tabbar("settings");
@@ -83,3 +138,6 @@ $("strong-file").addEventListener("change", uploadStrong);
 $("sync-btn").addEventListener("click", syncNow);
 api("/api/strong").then(drawStrong).catch((err) => toast(err.message, "bad"));
 loadSync();
+$("maxhr-form").addEventListener("submit", saveMaxHr);
+$("iv-test").addEventListener("click", testConnection);
+loadWatchSettings();
