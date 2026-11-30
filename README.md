@@ -116,6 +116,20 @@ Open a new Terminal window, then run `claude` once and log in with your Pro acco
 - Its rules and voice live in [prompts/](prompts/): `coaching_rules.md` (who you are, the rules, the tone), `weekly_review.md`, `ask_coach.md`. Edit them to change how the coach behaves.
 - Optional `.env` settings: `COACH_MODEL` (e.g. `opus`), `COACH_REVIEW_TIMEOUT` / `COACH_ASK_TIMEOUT` in seconds.
 
+## Watch (intervals.icu → Garmin)
+
+Garmin's Personal API is read-only, so the app sends your plan through **intervals.icu** (an official Garmin partner), which passes it to Garmin Connect and your watch.
+
+**One-time setup:** create a free intervals.icu account; in its settings connect Garmin Connect with **upload workouts** on, set max HR (206) for running, and create an API key (Settings → Developer Settings). Add it to `.env`:
+```
+INTERVALS_API_KEY=your-key
+```
+Restart the app, then Settings → **Test connection** should show Garmin connected and upload on.
+
+- **Week tab → Send week to Garmin:** runs go as step-by-step workouts with heart-rate targets (% of your max HR); gym days as named workouts ("Push A") with the exercises in the notes; rest days send nothing; past days are never changed. Sending again updates instead of duplicating, and removes workouts that left the plan. The card says when the plan changed since the last send.
+- **Copy workout** under each run shows the exact workout text, to paste into intervals.icu by hand.
+- **Progress → Runs:** time in each heart-rate zone per run, "too hard" flags for easy runs over their cap, and running efficiency (metres per heartbeat) over time. The coach gets the same analysis.
+
 ## Bodyweight
 
 Type your weight next to **Weigh in** each morning. One entry per day: saving again the same day replaces it. The card shows your 7-day average and the change vs the week before. That trend is what matters, not single days.

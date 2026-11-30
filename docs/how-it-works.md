@@ -594,9 +594,43 @@ For the browser check, a slightly bigger stand-in printed a realistic blunt revi
 - After your first real review, look at the raw stored answer: `sqlite3 data/coach.db "SELECT response_json FROM coach_runs ORDER BY id DESC LIMIT 1;"`
 - Ask the same question twice. The answers won't be identical. That's exactly why the readiness call is a rule-based function and not the AI.
 
+## 16. Milestone 7: your plan on the watch
+
+### Why intervals.icu is in the middle
+Garmin's Personal API has **only GET endpoints** (we checked all 28): it can read your data, never write. Garmin does let approved partners send workouts, and **intervals.icu** is one. So the app sends the week to intervals.icu, intervals.icu sends it to Garmin Connect, and your watch picks it up on its next sync. Garmin's own support page says scheduled plan workouts **take priority** over its random Daily Suggested Workouts.
+
+### Runs: from steps to watch text (`app/watch.py`)
+Runs now have real `blocks` of `steps` in the plan (label, minutes, bpm range). `run_text()` turns them into intervals.icu's text format:
+```
+- Warmup 10m 58-70% HR
+
+Main set 4x
+- Tempo 5m 85-90% HR
+- Easy jog 2m 58-73% HR
+
+- Cooldown 5m 58-70% HR
+```
+Gotchas from their docs: heart rate must be **% of max HR** (so bpm ÷ 206), `m` means minutes (metres are `mtr`), and repeat blocks need a blank line before and after. Runs without steps (older coach plans) fall back to one step built from the HR text.
+
+### Sending a week (`app/intervals.py`)
+- **One call sends everything:** `POST …/events/bulk?upsert=true`, a list of events (runs as `type: "Run"` + `target: "HR"`; gym days as `type: "WeightTraining"` with the exercises in the description, which Garmin shows as notes).
+- **`external_id` = our own ID** (`coachapp-2026-12-02-run0`). That's what makes "send again" **update** instead of duplicate. Before sending, the app lists the week's events and deletes **only its own** (`coachapp-…`) that left the plan. Anything you add in intervals.icu yourself is never touched.
+- **Past days are never sent or changed.** Rest days send nothing.
+- **"Up to date?"** After a send the app stores a *fingerprint* of the plan (a short hash). If the plan or your max HR changes, the fingerprint no longer matches, and the Week tab says "The plan changed since you last sent it".
+- The API sits behind Cloudflare, which can block default library user agents, so requests use a browser-like `User-Agent`.
+
+### Run analysis (`week.run_details`)
+Garmin's activity data already had **time in each HR zone, cadence, training effect**. For each run the app adds what the plan said that day and flags **easy runs over their cap**, plus **metres per heartbeat** (speed ÷ HR): at similar effort, a rising number means better aerobic fitness. The coach gets all of it and is told to call out every easy run that wasn't easy.
+
+### Small lessons
+- **Clipboard on the phone:** `navigator.clipboard` only works on https or localhost. On your phone over Wi-Fi (plain http) the app falls back to the old select-and-copy trick, and the text stays selectable in the sheet.
+- **Banker's rounding:** Python's `round(6.5)` is **6**, and `round(7.5)` is **8**: .5 rounds to the nearest even number. A test expecting 7 caught this.
+
+**Try it:** Week tab → **Send week to Garmin**, then open Garmin Connect's calendar on your phone. Then on Progress → Runs, check whether your next easy run stays green.
+
 ---
 
-## 16. File map and reading order
+## 17. File map and reading order
 
 ```
 app/
@@ -612,6 +646,8 @@ app/
   week.py        planned vs done, recovery trends
   progress.py    best set per session, stalled lifts
   coach.py       snapshot → claude -p → validate → save
+  watch.py       run steps → intervals.icu workout text, gym notes
+  intervals.py   send the week to intervals.icu → Garmin
 prompts/
   coaching_rules.md  the coach's system prompt: you, the rules, the tone   ← edit to change the coach
   weekly_review.md   the weekly review task
@@ -626,6 +662,7 @@ tests/
   test_readiness.py  the readiness rules, one test per rule
   test_progress.py   best sets, stalls, planned vs done
   test_coach.py      the coach with a fake runner and a fake `claude`
+  test_watch.py      workout text, sending (fake intervals.icu), run analysis
 static/
   index.html/app.js        Today: workout, log, readiness, this week
   plan.html/.js            Week: plan vs done

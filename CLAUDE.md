@@ -75,7 +75,12 @@ Single user (me). Runs on my Mac. Not deployed anywhere.
 ### Garmin: official Garmin Connect **Personal API**
 - Docs: https://developer.garmin.com/gc-developer-program/personal/ (read the docs; **do not guess endpoints or auth flow**).
 - I generate a personal API key on Garmin Connect web. The key is used to generate access tokens (tokens are short-lived, about 24h, so handle refresh automatically).
-- Pull-only and read-only: activities, sleep, HRV, Body Battery, stress, resting HR, daily summaries. No write-back.
+- Pull-only and read-only: activities, sleep, HRV, Body Battery, stress, resting HR, daily summaries. No write-back (the Personal API has only GET endpoints).
+
+### intervals.icu (the only way plans reach the watch)
+- Garmin's Personal API can't write, so planned workouts go to **intervals.icu** (official Garmin partner, Garmin "upload workouts" on), which pushes them to Garmin Connect → watch.
+- API key in `.env` as `INTERVALS_API_KEY` (basic auth, user `API_KEY`). Docs: https://intervals.icu/api/v1/docs. `POST /api/v1/athlete/0/events/bulk?upsert=true&upsertOnUid=false&updatePlanApplied=false`, `PUT …/events/bulk-delete`. Every event this app creates has `external_id` starting with `coachapp-`; never touch other events.
+- Runs: structured workout text with HR as % of max HR (max HR 206). Gym days: `WeightTraining` events with exercises in the description (Garmin shows them as notes). Only send on a button click.
 - **Do NOT use** unofficial libraries (python-garminconnect, garth, etc.) or log in with my Garmin password.
 - Cache pulled data in SQLite. Sync on demand ("Sync" button) plus on app start. Don't hammer the API.
 
@@ -129,7 +134,7 @@ coach-app/
 4. ✅ **Plan model + Plan view:** store a weekly plan, seeded with my current split; today's workout at the top of the home page. (Swapped with the dashboard: today's workout is the most important thing on the page, so the plan comes first.)
 5. ✅ **Dashboard + Today card:** readiness, Sync, charts and weekly summary from the DB (planned vs done), lift progress (est. 1RM, top set) and lifts stalled 3+ weeks.
 6. ✅ **Coach:** `claude -p` integration, prompts, weekly review + ask coach, saving the results.
-7. **Copy for watch:** intervals.icu text export for run workouts.
+7. ✅ **Watch:** send the week to Garmin through the intervals.icu API (runs as structured HR workouts, gym days as named workouts), Copy workout fallback, run analysis (zones, too-hard easy runs, efficiency) for the coach and Progress tab.
 8. **Polish:** settings/onboarding (height, weight, lifts, paces), error handling, tests for the core logic.
 
 ## How to work with me
