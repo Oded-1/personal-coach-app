@@ -17,7 +17,7 @@ Single user (me). Runs on my Mac. Not deployed anywhere.
 - **Effort:** I like taking sets to failure; it fuels my sessions. Don't take that away completely.
 - **Favourite exercises (keep these):** Pull: pull-ups, T-bar row, biceps curls (cable or dumbbell). Push: bench press, incline dumbbell press, fly, overhead press, lateral raises, dips. Abs: crunch machine, leg raises.
 - **Legs:** I don't like training them and skip leg day (soreness from running was also an excuse). Plans must make legs hard to skip: short and simple.
-- **Runs:** 5k best ~26 min, estimated max HR 203. Running is hard to start but I enjoy beach runs.
+- **Runs:** 5k best ~26 min, max HR 206 (checked Nov 2026). Running is hard to start but I enjoy beach runs.
 - **Lower back:** gets irritated under really heavy loads. **No deadlifts**, and avoid heavy spinal loading in general. I also just prefer other exercises. Prefer machines, supported and unilateral options for legs and back. No other pain.
 - **Nutrition:** clearly under-eating, I estimate ~1800 kcal and ~120 g protein (probably underestimated, since weight is stable). Not tracking: I couldn't find a good tracking app that works in Israel (MyNetDiary doesn't). I'd track if I had a good way.
 - **Sleep:** usually regular; the 3–4 h nights in Nov 2026 were outliers.
