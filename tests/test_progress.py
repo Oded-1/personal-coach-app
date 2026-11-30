@@ -105,6 +105,25 @@ def test_missed_days_after_the_last_strong_upload_are_flagged(conn):
     assert s["maybe_not_uploaded"] is True         # Mon/Tue missed, but Strong ends Sunday
 
 
+def test_a_different_workout_on_a_planned_day_is_swapped_not_done(conn):
+    # Bug the coach spotted: bench + fly on a Legs A day counted as "Legs A done".
+    add_set(conn, "2026-11-29", "Bench Press (Barbell)", 80, 6)      # Sunday = Legs A
+    add_set(conn, "2026-11-29", "Chest Fly", 60, 12)
+    s = week.week_summary(conn, date(2026, 11, 30), date(2026, 11, 30))
+    sunday = s["days"][0]
+    assert sunday["status"] == "swapped"
+    assert sunday["lifted"]["exercise_names"] == ["Bench Press (Barbell)", "Chest Fly"]
+    assert s["lifts"]["done"] == 0                     # legs were not trained
+
+
+def test_one_matching_exercise_counts_as_the_planned_session(conn):
+    add_set(conn, "2026-11-29", "Leg Press", 70, 10)
+    add_set(conn, "2026-11-29", "Hip Abductor (Machine)", 50, 15)   # extra, not in plan
+    s = week.week_summary(conn, date(2026, 11, 30), date(2026, 11, 30))
+    assert s["days"][0]["status"] == "done"
+    assert s["lifts"]["done"] == 1
+
+
 def test_viewing_last_week_marks_its_past_days_missed_not_upcoming(conn):
     # Bug found in the browser: the week being viewed was also used as "today",
     # so last week's empty days showed as upcoming instead of missed.

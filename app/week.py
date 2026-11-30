@@ -27,11 +27,14 @@ def week_summary(conn: sqlite3.Connection, day: date, today: date) -> dict:
     first, last = p.week_start.isoformat(), (p.week_start + timedelta(days=6)).isoformat()
 
     lifted = {
-        r["date"]: {"sets": r["sets"], "exercises": r["exercises"]}
+        r["date"]: {"sets": r["sets"], "exercises": r["exercises"], "names": []}
         for r in conn.execute(
             "SELECT date, COUNT(*) AS sets, COUNT(DISTINCT exercise) AS exercises "
             "FROM strong_sets WHERE date BETWEEN ? AND ? GROUP BY date", (first, last))
     }
+    for r in conn.execute("SELECT DISTINCT date, exercise FROM strong_sets WHERE date BETWEEN ? AND ?",
+                          (first, last)):
+        lifted[r["date"]]["names"].append(r["exercise"])
     marks = ",".join("?" for _ in RUN_TYPES)
     runs: dict[str, list] = {}
     for r in conn.execute(
@@ -52,13 +55,20 @@ def week_summary(conn: sqlite3.Connection, day: date, today: date) -> dict:
         iso = day.isoformat()
         planned_lift = bool(d.lifts)
         did_lift = iso in lifted
+        # A workout only counts as the planned one if it shares at least one exercise
+        # with the plan. Bench + fly on a Legs day is a different workout, not Legs done.
+        planned_names = {lift.exercise.lower() for lift in d.lifts}
+        logged_names = {n.lower() for n in lifted[iso]["names"]} if did_lift else set()
+        matches_plan = bool(planned_names & logged_names)
         if planned_lift:
             lifts_planned += 1
-            lifts_done += did_lift
+            lifts_done += matches_plan
         runs_planned += len(d.runs)
         runs_done += len(runs.get(iso, []))
 
-        if did_lift or (runs.get(iso) and not planned_lift):
+        if planned_lift and did_lift and not matches_plan:
+            status = "swapped"            # trained, but not the planned session
+        elif did_lift or (runs.get(iso) and not planned_lift):
             status = "done"
         elif not planned_lift and not d.runs:
             status = "rest"
@@ -74,7 +84,8 @@ def week_summary(conn: sqlite3.Connection, day: date, today: date) -> dict:
             "weekday": plan.WEEKDAYS[i],
             "title": d.title,
             "status": status,
-            "lifted": lifted.get(iso),
+            "lifted": ({k: lifted[iso][k] for k in ("sets", "exercises")} | {"exercise_names": lifted[iso]["names"]})
+                      if did_lift else None,
             "runs": runs.get(iso, []),
             "runs_planned": len(d.runs),
         })

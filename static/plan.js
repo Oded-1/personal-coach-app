@@ -6,7 +6,7 @@ const SOURCE_LABEL = {
   manual: "Saved manually",
   carried: "Carried over from last plan",
 };
-const STATUS_LABEL = { done: "Done ✓", missed: "Missed", today: "Today", upcoming: "", rest: "" };
+const STATUS_LABEL = { done: "Done ✓", swapped: "Different workout", missed: "Missed", today: "Today", upcoming: "", rest: "" };
 
 let shownDay = new Date(); // any day inside the week being shown
 let firstLoad = true;
@@ -38,7 +38,11 @@ function progressRow(label, done, planned) {
 // What you actually did that day (from Strong and Garmin), shown inside the day's card.
 function doneHtml(s) {
   const lines = [];
-  if (s.lifted) lines.push(`✓ Logged ${s.lifted.sets} sets, ${s.lifted.exercises} exercises in Strong`);
+  if (s.lifted && s.status === "swapped") {
+    lines.push(`Did a different workout: ${s.lifted.exercise_names.slice(0, 4).join(", ")}${s.lifted.exercise_names.length > 4 ? "…" : ""}`);
+  } else if (s.lifted) {
+    lines.push(`✓ Logged ${s.lifted.sets} sets, ${s.lifted.exercises} exercises in Strong`);
+  }
   for (const r of s.runs) {
     lines.push(`✓ Ran ${r.km} km in ${r.minutes} min${r.pace ? ` · ${r.pace}/km` : ""}${r.avg_hr ? ` · ${r.avg_hr} bpm avg` : ""}`);
   }

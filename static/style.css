@@ -484,12 +484,14 @@ details .row + .row::before { left: 20px; }
 .strip .st { width: 6px; height: 6px; border-radius: 50%; margin-top: 1px; }
 .strip .st.done { background: var(--green); }
 .strip .st.missed { background: var(--red); }
+.strip .st.swapped { background: #ff9f0a; }
 .strip .st.upcoming, .strip .st.today { border: 1.5px solid var(--tertiary); }
 .strip .st.rest { background: transparent; }
 
 .status { font-size: 13px; font-weight: 600; text-transform: none; }
 .status.done { color: var(--green); }
 .status.missed { color: var(--red); }
+.status.swapped { color: #ff9f0a; }
 .status.today { color: var(--blue); }
 
 .done-line { position: relative; padding: 12px 20px; font-size: 15px; color: var(--green); }

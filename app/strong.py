@@ -67,6 +67,8 @@ def main(argv: list[str] | None = None) -> int:
     conn = db.connect()
     try:
         import_sets(conn, sets)
+        # Record when, like the upload button does, so the app and coach know how fresh it is.
+        db.kv_set(conn, "strong_imported_at", db.now_iso())
     finally:
         conn.close()  # runs even if the import crashes, so the DB is never left open
 

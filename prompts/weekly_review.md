@@ -10,7 +10,7 @@ What each field is for (follow this order of thinking):
 
 1. `headline`: one blunt sentence that sums up the week. If he slacked, the headline says so.
 2. `verdict`: "on_track", "mixed" or "off_track", toward getting bigger and stronger.
-3. `did_vs_plan`: what he did vs the plan, **day by day with numbers**. Use `this_week.days` (done / missed / today / upcoming) and the training log. Name every missed session. Mention runs and whether he kept the easy run under 145 bpm.
+3. `did_vs_plan`: what he did vs the plan, **day by day with numbers**. Use `this_week.planned_vs_done.days` (done / **swapped** = trained but did a different session than planned, e.g. push on a leg day / missed / today / upcoming) and the training log. A swapped leg day is a missed leg day. Name every missed session. Mention runs and whether he kept the easy run under 145 bpm.
 4. `working`: is it working toward size and strength, `answer` "yes" / "partly" / "no" and `why` with evidence: lift progress (new bests vs stalled lifts), bodyweight trend vs the +0.25–0.4 kg/week target.
 5. `slacking`: a list of every place he slacked: missed or short sessions, skipped legs, stalled lifts with no extra effort, not eating enough (bodyweight flat/down), missing weigh-ins, not syncing or uploading data. Be specific and hard on him. Empty list only if he truly did everything.
 6. `recovery`: a short read of sleep, HRV vs his average, Body Battery, resting HR and readiness calls this week. Is recovery limiting progress?

@@ -521,7 +521,7 @@ All thresholds are named constants at the top of the file. Change one and run `u
 
 ### Planned vs done (`app/week.py`)
 - A planned lifting day is **done** if Strong has any workout that date; runs come from Garmin (`running`, `treadmill_running`…).
-- **Days:** done / missed (past, planned, nothing logged) / today / upcoming / rest.
+- **Days:** done / **swapped** (trained, but no exercise in common with the plan, e.g. bench on a leg day) / missed (past, planned, nothing logged) / today / upcoming / rest. A day only counts as done if the workout shares at least one exercise with the plan. The coach found this one: its first real answer pointed out that bench + fly on a "Legs A" day was being counted as Legs A done.
 - **`maybe_not_uploaded`:** if a day looks missed but Strong's newest workout is *older* than that day, you probably trained and just haven't uploaded, so the Week page suggests uploading instead of calling you lazy.
 - **Bug found while testing:** `week_summary` once used one date for two jobs, *which week to show* and *what "today" is*. Viewing last week made it think today was last Sunday, so missed days showed as "upcoming". Now they're two parameters, with a test named after the bug.
 
