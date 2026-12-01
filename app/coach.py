@@ -367,8 +367,11 @@ def run_claude(task: str, snapshot: dict, schema: dict, timeout: int) -> dict:
     ]
     if os.getenv("COACH_MODEL"):
         cmd += ["--model", os.environ["COACH_MODEL"]]
-    # The coach only needs the data we send. Take away tools that act or browse.
-    cmd += ["--disallowedTools", "Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch"]
+    # No tools at all: the coach gets everything in the prompt and never needs to read files,
+    # search or run commands. Every tool's description is otherwise sent along with EVERY call:
+    # a test call took ~29,600 input tokens with the default tools and ~1,500 without, and
+    # those tokens count against the Pro usage limits. Also safer: it can't touch anything.
+    cmd += ["--tools", ""]
     try:
         r = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout, cwd=workdir)
     except subprocess.TimeoutExpired:
