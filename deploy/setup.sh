@@ -32,7 +32,7 @@ swapon --show
 
 step "System packages"
 sudo apt-get update -qq
-sudo apt-get install -y -qq pipx sqlite3 >/dev/null
+sudo apt-get install -y -qq git curl pipx sqlite3 >/dev/null
 
 step "uv + the app's Python packages"
 export PATH="$HOME/.local/bin:$PATH" UV_PYTHON_DOWNLOADS=never
@@ -74,7 +74,7 @@ sudo systemctl enable --now coach.service coach-backup.timer
 sudo systemctl restart coach.service
 
 step "Checking the app answers"
-for _ in 1 2 3 4 5 6 7 8 9 10; do
+for _ in $(seq 1 30); do          # first start on the e2-micro can take ~30 s
   if curl -fsS http://127.0.0.1:8000/api/health >/dev/null 2>&1; then
     echo "App is running. Next backup: $(systemctl list-timers coach-backup.timer --no-pager | sed -n 2p | awk '{print $1, $2, $3}')"
     echo "Open it from your phone: http://$(tailscale status --json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null || echo '<vm-name>'):8000"
