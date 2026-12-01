@@ -242,7 +242,10 @@ async function syncNow() {
 async function loadNetwork() {
   try {
     const n = await api("/api/network");
-    if (n.lan_enabled && n.url) {
+    if (n.tailscale_url) {
+      $("lan-url").textContent = n.tailscale_url;
+      $("lan-footer").textContent = "Works anywhere while Tailscale is on on your phone. Open it in Safari, then Share → Add to Home Screen to use it like an app.";
+    } else if (n.lan_enabled && n.url) {
       $("lan-url").textContent = n.url;
       $("lan-footer").textContent = "On the same Wi-Fi, open this address in Safari, then Share → Add to Home Screen to use it like an app.";
     } else {
@@ -251,6 +254,45 @@ async function loadNetwork() {
     }
   } catch { /* optional */ }
 }
+
+// --- backups ---------------------------------------------------------------------------------
+
+function whenText(iso) {
+  return iso ? new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "Never";
+}
+
+async function loadBackup() {
+  try {
+    const b = await api("/api/backup/status");
+    const last = b.last;
+    $("backup-last").textContent = last
+      ? `${whenText(last.at)} ${last.ok ? "✓" : "✗"}${last.ok && last.uploaded ? " (bucket)" : ""}`
+      : "Never";
+    $("backup-last").classList.toggle("bad", !!(last && !last.ok) || b.stale);
+    $("backup-error-row").hidden = !(last && last.error);
+    $("backup-error").textContent = last?.error || "";
+    $("backup-downloaded").textContent = whenText(b.downloaded_at);
+    $("backup-footer").textContent = b.automatic
+      ? `Automatic every day at 04:00 to the gs://${b.bucket} bucket (kept 30 days), and before every update. Each backup has everything: plans and their history, coach answers, check-ins, weigh-ins, your profile, Garmin and Strong data. Download a copy now and then too: it's your copy outside Google.`
+      : "Each backup has everything: plans and their history, coach answers, check-ins, weigh-ins, your profile, Garmin and Strong data. On your Mac, backups only happen when you press the button. On the server they run every day.";
+  } catch { /* optional */ }
+}
+
+async function backupNow(e) {
+  e.target.disabled = true;
+  e.target.textContent = "Backing up…";
+  try {
+    const r = await api("/api/backup/run", { method: "POST" });
+    toast(r.ok ? `Backed up${r.uploaded ? " to the bucket" : ""}` : r.error, r.ok ? undefined : "bad");
+  } catch (err) {
+    toast(err.message, "bad");
+  }
+  e.target.disabled = false;
+  e.target.textContent = "Back up now";
+  loadBackup();
+}
+
+$("backup-btn").addEventListener("click", backupNow);
 
 // --- first-run checklist ------------------------------------------------------------------------
 
@@ -289,4 +331,5 @@ loadCoach();
 loadStrong();
 loadSync();
 loadNetwork();
+loadBackup();
 loadSetup();

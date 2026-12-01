@@ -96,7 +96,10 @@ async function loadToday() {
 async function loadNudges() {
   const items = [];
   try {
-    const [bw, st] = await Promise.all([api("/api/bodyweight?days=1"), api("/api/strong")]);
+    const [bw, st, bk] = await Promise.all([api("/api/bodyweight?days=1"), api("/api/strong"), api("/api/backup/status")]);
+    if (bk.stale) {
+      items.push(`<div class="nudge"><span>⚠️ No backup has worked for 2+ days.</span><a class="button" href="/settings">Check</a></div>`);
+    }
     if (!bw.entries.some((e) => e.date === isoDate(new Date()))) {
       items.push(`<div class="nudge"><span>⚖️ You haven't weighed in today.</span><a class="button" href="#weigh-form" id="nudge-weigh">Weigh in</a></div>`);
     }

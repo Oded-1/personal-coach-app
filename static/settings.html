@@ -126,12 +126,16 @@
     <section class="section reveal" style="--i: 5">
       <h2 class="section-header">Backup</h2>
       <div class="card">
+        <div class="row"><span>Last backup</span><span class="value" id="backup-last">–</span></div>
+        <div class="row" id="backup-error-row" hidden><span class="value bad" id="backup-error"></span></div>
+        <div class="row"><span>Kept a copy yourself</span><span class="value" id="backup-downloaded">–</span></div>
+        <button class="row row-button" id="backup-btn" type="button">Back up now</button>
         <a class="row row-button" href="/api/backup" download>Download a backup of all your data</a>
       </div>
-      <p class="section-footer">One file with everything: plans, workouts, weigh-ins, Garmin data, coach answers. Your data isn't on GitHub (on purpose), so this is your backup. Keep a copy somewhere safe now and then.</p>
+      <p class="section-footer" id="backup-footer">Each backup has everything: plans and their history, coach answers, check-ins, weigh-ins, your profile, Garmin and Strong data.</p>
     </section>
 
-    <footer>Runs on your Mac. Your data never leaves it, except what you send to Claude and intervals.icu.</footer>
+    <footer>Your own app on your own machine. Your data only goes to Claude and intervals.icu when you use them (and to your backup bucket on the server).</footer>
   </main>
 
   <script src="/static/common.js"></script>

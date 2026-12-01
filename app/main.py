@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
-from app import (bodyweight, checkins, coach, db, garmin, intervals, plan, profile, progress, readiness,
+from app import (backup, bodyweight, checkins, coach, db, garmin, intervals, plan, profile, progress, readiness,
                  strong, week)
 
 # Read settings/secrets from .env into environment variables.
@@ -717,19 +717,34 @@ async def save_profile(request: Request):
 
 
 @app.get("/api/backup")
-def backup():
-    """Download a copy of your whole database. It's gitignored, so this is your backup.
-    sqlite3's backup() makes a consistent copy even while the app is using the DB."""
-    import sqlite3, tempfile
-    out = Path(tempfile.mkdtemp()) / f"coach-backup-{date.today().isoformat()}.db"
-    src = db.connect()
-    dst = sqlite3.connect(out)
+def download_backup():
+    """Download a copy of your whole database. sqlite3's backup() makes a consistent copy
+    even while the app is using the DB. Remembered, so Settings can say when you last
+    kept a copy off the server."""
+    import tempfile
+    out = Path(tempfile.mkdtemp()) / f"coach-backup-{date.today().isoformat()}.db.gz"
+    backup.copy_database(db.db_path(), out)
+    conn = db.connect()
     try:
-        src.backup(dst)
+        db.kv_set(conn, "backup_downloaded_at", dt.now().isoformat(timespec="seconds"))
     finally:
-        dst.close()
-        src.close()
-    return FileResponse(out, filename=out.name, media_type="application/octet-stream")
+        conn.close()
+    return FileResponse(out, filename=out.name, media_type="application/gzip")
+
+
+@app.get("/api/backup/status")
+def backup_status():
+    conn = db.connect()
+    try:
+        return backup.status(conn)
+    finally:
+        conn.close()
+
+
+@app.post("/api/backup/run")
+def backup_now():
+    """The "Back up now" button. Same as the daily timer on the server."""
+    return backup.run("button")
 
 
 @app.get("/api/network")
@@ -746,8 +761,24 @@ def network():
     except OSError:
         pass
     port = int(os.getenv("PORT") or 8000)
+    ts_name = _tailscale_name()
     return {"lan_enabled": _is_true(os.getenv("ALLOW_LAN")), "ip": ip,
-            "url": f"http://{ip}:{port}" if ip else None}
+            "url": f"http://{ip}:{port}" if ip else None,
+            "tailscale_url": f"http://{ts_name}:{port}" if ts_name else None}
+
+
+def _tailscale_name() -> str | None:
+    """This machine's Tailscale name (e.g. coach-vm.tail1234.ts.net), if Tailscale runs here.
+    That address works from your phone anywhere, as long as Tailscale is on there too."""
+    import json, shutil, subprocess
+    exe = shutil.which("tailscale")
+    if not exe:
+        return None
+    try:
+        out = subprocess.run([exe, "status", "--json"], capture_output=True, text=True, timeout=3)
+        return (json.loads(out.stdout)["Self"]["DNSName"] or "").rstrip(".") or None
+    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
+        return None
 
 
 def _is_true(value: str | None) -> bool:
@@ -757,8 +788,12 @@ def _is_true(value: str | None) -> bool:
 def main() -> None:
     # Localhost by default: 127.0.0.1 means only this Mac can open the app.
     # ALLOW_LAN=true switches to 0.0.0.0 so your phone on the home Wi-Fi can reach it.
+    # On the server it's ALLOW_LAN=true too: Google's firewall blocks everything from the
+    # internet, so only devices on your Tailscale network can reach it.
     allow_lan = _is_true(os.getenv("ALLOW_LAN"))
-    host = "0.0.0.0" if allow_lan else "127.0.0.1"
+    # "" = every address, IPv4 and IPv6 (asyncio opens one socket per family; "::" would be
+    # IPv6 only, and Tailscale gives the phone an IPv4 100.x address).
+    host = "" if allow_lan else "127.0.0.1"
     port = int(os.getenv("PORT", "8000"))
 
     if allow_lan:

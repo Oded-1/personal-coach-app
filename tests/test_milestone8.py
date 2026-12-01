@@ -203,7 +203,8 @@ def test_profile_route(client):
 def test_backup_downloads_a_database_file(client):
     r = client.get("/api/backup")
     assert r.status_code == 200
-    assert r.content.startswith(b"SQLite format 3")
+    import gzip
+    assert gzip.decompress(r.content).startswith(b"SQLite format 3")
     assert "coach-backup-" in r.headers["content-disposition"]
 
 
@@ -212,7 +213,7 @@ def test_auto_sync_does_nothing_without_a_garmin_key(client):
 
 
 def test_network_route(client):
-    assert set(client.get("/api/network").json()) == {"lan_enabled", "ip", "url"}
+    assert set(client.get("/api/network").json()) == {"lan_enabled", "ip", "url", "tailscale_url"}
 
 
 def test_unexpected_errors_come_back_as_readable_json(client, monkeypatch):

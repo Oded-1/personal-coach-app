@@ -993,3 +993,4 @@ details .row + .row::before { left: 20px; }
 .stats .k { margin-top: 2px; font-size: 12px; color: var(--secondary); }
 
 footer { margin-top: 8px; text-align: center; font-size: 12px; color: var(--tertiary); }
+.value.bad { color: var(--red); }
