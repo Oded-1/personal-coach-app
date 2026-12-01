@@ -1,0 +1,24 @@
+# systemd service: keeps the app running on the server.
+# systemd is Linux's "service manager": it starts this on boot, restarts it if it crashes,
+# and collects its output (read it with: journalctl -u coach -f).
+# setup.sh copies this to /etc/systemd/system/ after filling in __USER__ and __APP_DIR__.
+
+[Unit]
+Description=Personal coach app
+# Start after the network and Tailscale are up.
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+User=__USER__
+WorkingDirectory=__APP_DIR__
+# The server has no IPv4 internet, and uv's Python downloads come from GitHub (IPv4 only),
+# so use Ubuntu's own Python 3.12 instead.
+Environment=UV_PYTHON_DOWNLOADS=never
+Environment=PATH=__HOME__/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=__HOME__/.local/bin/uv run --no-dev python -m app.main
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

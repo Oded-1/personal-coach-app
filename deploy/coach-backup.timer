@@ -1,0 +1,13 @@
+# Runs coach-backup.service every day at 04:00 (server time = Israel time, setup.sh sets it).
+# Persistent=true: if the server was off at 04:00, the backup runs as soon as it's back.
+# See when it runs next: systemctl list-timers coach-backup
+
+[Unit]
+Description=Daily backup of the coach app
+
+[Timer]
+OnCalendar=*-*-* 04:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

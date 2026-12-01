@@ -1,0 +1,14 @@
+# One backup run (started by coach-backup.timer). "oneshot" = runs once and exits.
+# Output and errors: journalctl -u coach-backup
+
+[Unit]
+Description=Back up the coach app database
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=__USER__
+WorkingDirectory=__APP_DIR__
+Environment=UV_PYTHON_DOWNLOADS=never
+ExecStart=__HOME__/.local/bin/uv run --no-dev python -m app.backup run --reason daily
