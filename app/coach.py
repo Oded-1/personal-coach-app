@@ -282,7 +282,7 @@ def coach_available() -> dict:
     """Is the coach ready? Installed + logged in (cached for 10 minutes)."""
     exe = claude_path()
     if not exe:
-        return {"ready": False, "problem": "Claude Code isn't installed on this Mac. " + INSTALL_HINT}
+        return {"ready": False, "problem": "Claude Code isn't installed on this machine. " + INSTALL_HINT}
     if time.time() - _auth_cache["at"] < 600 and _auth_cache["value"] is not None:
         return _auth_cache["value"]
     try:
@@ -295,17 +295,48 @@ def coach_available() -> dict:
             expires = json.loads(r.stdout).get("loginExpiresAt")
         except (json.JSONDecodeError, AttributeError):
             expires = None
+        if ok and not expires and _uses_token(r.stdout):
+            expires = _token_expiry()
         value["login_expires_at"] = expires
         if ok and expires:
             days = (datetime.fromisoformat(expires.replace("Z", "+00:00")) - datetime.now(timezone.utc)).days
             value["login_days_left"] = days
             if days <= 7:
                 value["warning"] = (f"Your Claude login ends in {max(days, 0)} day{'s' if days != 1 else ''}. "
-                                    "Run `claude auth login` in Terminal to renew it, or the coach stops working.")
+                                    "Run `claude auth login` in Terminal to renew it, or the coach stops working."
+                                    if not _uses_token(r.stdout) else
+                                    f"Your Claude token ends in about {max(days, 0)} days. On your Mac run "
+                                    "`claude setup-token` and put the new token in the server's .env "
+                                    "(docs/server-setup.md, step C4).")
     except (OSError, subprocess.TimeoutExpired):
         value = {"ready": True, "problem": None}   # can't check; let the real call report problems
     _auth_cache.update(at=time.time(), value=value)
     return value
+
+
+def _uses_token(status_json: str) -> bool:
+    """On the server Claude Code logs in with a 1-year token (CLAUDE_CODE_OAUTH_TOKEN)."""
+    try:
+        return json.loads(status_json).get("authMethod") == "oauth_token"
+    except (json.JSONDecodeError, AttributeError):
+        return False
+
+
+def _token_expiry() -> str:
+    """`claude auth status` doesn't say when a token ends, so remember the day the app first
+    saw it (tokens last a year) and count from there. A new token = a new date, because the
+    app stores a short fingerprint of the token (never the token itself)."""
+    import hashlib
+    fingerprint = hashlib.sha256(os.getenv("CLAUDE_CODE_OAUTH_TOKEN", "").encode()).hexdigest()[:12]
+    conn = db.connect()
+    try:
+        seen = json.loads(db.kv_get(conn, "claude_token_seen") or "{}")
+        if seen.get("fingerprint") != fingerprint:
+            seen = {"fingerprint": fingerprint, "at": datetime.now(timezone.utc).isoformat()}
+            db.kv_set(conn, "claude_token_seen", json.dumps(seen))
+    finally:
+        conn.close()
+    return (datetime.fromisoformat(seen["at"]) + timedelta(days=365)).isoformat()
 
 
 def _explain_failure(text: str) -> str:
@@ -322,7 +353,7 @@ def run_claude(task: str, snapshot: dict, schema: dict, timeout: int) -> dict:
     """Run `claude -p` and return its structured answer (a dict matching `schema`)."""
     exe = claude_path()
     if not exe:
-        raise CoachError("Claude Code isn't installed on this Mac. " + INSTALL_HINT)
+        raise CoachError("Claude Code isn't installed on this machine. " + INSTALL_HINT)
     workdir = db.db_path().parent / "coach_workdir"   # empty folder: no project CLAUDE.md gets loaded
     workdir.mkdir(parents=True, exist_ok=True)
     prompt = f"{task}\n\n## Data snapshot\n\n```json\n{json.dumps(snapshot, indent=1, default=str)}\n```\n"

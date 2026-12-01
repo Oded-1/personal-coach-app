@@ -251,3 +251,41 @@ def test_cli_not_installed(monkeypatch):
     monkeypatch.setattr(coach, "claude_path", lambda: None)
     with pytest.raises(coach.CoachError, match="isn't installed"):
         call()
+
+
+# --- login status (normal login vs the server's 1-year token) ----------------------------------
+
+def _fake_status(monkeypatch, tmp_path, payload):
+    import subprocess
+    from app import coach as c
+    monkeypatch.setenv("COACH_DB", str(tmp_path / "t.db"))
+    monkeypatch.setattr(c, "claude_path", lambda: "/fake/claude")
+    monkeypatch.setattr(c, "_auth_cache", {"at": 0.0, "value": None})
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(payload), ""))
+    return c
+
+
+def test_a_normal_login_reports_its_end_date(monkeypatch, tmp_path):
+    c = _fake_status(monkeypatch, tmp_path, {"loggedIn": True, "loginExpiresAt": "2099-01-01T00:00:00Z"})
+    s = c.coach_available()
+    assert s["ready"] and s["login_expires_at"].startswith("2099") and "warning" not in s
+
+
+def test_a_token_login_counts_a_year_from_when_it_was_first_seen(monkeypatch, tmp_path):
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "token-one")
+    c = _fake_status(monkeypatch, tmp_path, {"loggedIn": True, "authMethod": "oauth_token", "loginExpiresAt": None})
+    s = c.coach_available()
+    assert s["ready"] and 363 <= s["login_days_left"] <= 365
+    stored = c.db.kv_get(c.db.connect(), "claude_token_seen")
+    assert "token-one" not in stored                       # only a fingerprint is stored
+
+
+def test_an_old_token_warns_to_make_a_new_one(monkeypatch, tmp_path):
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "token-one")
+    c = _fake_status(monkeypatch, tmp_path, {"loggedIn": True, "authMethod": "oauth_token", "loginExpiresAt": None})
+    import hashlib
+    fp = hashlib.sha256(b"token-one").hexdigest()[:12]
+    conn = c.db.connect()
+    c.db.kv_set(conn, "claude_token_seen", json.dumps({"fingerprint": fp, "at": "2025-12-04T00:00:00+00:00"}))
+    s = c.coach_available()
+    assert "setup-token" in s["warning"]
