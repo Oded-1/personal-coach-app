@@ -60,6 +60,18 @@ async function checkIn(status, reason = null) {
   }
 }
 
+// Planned runs show as blue "Easy run" pills under the title. Once Garmin has a run for
+// today, the pill turns softly green with a ✓ and the distance: "✓ Easy run · 5.2 km".
+function markRunsDone(card, runs = []) {
+  card.querySelectorAll(".workout-head .pill.blue").forEach((pill, i) => {
+    const r = runs[i];
+    if (!r) return;
+    pill.classList.replace("blue", "done");
+    pill.textContent = `✓ ${pill.textContent} · ${r.km.toFixed(1)} km`;
+    pill.title = `${r.minutes} min${r.pace ? `, ${r.pace} /km` : ""}${r.avg_hr ? `, avg HR ${r.avg_hr}` : ""}`;
+  });
+}
+
 async function loadToday() {
   const card = $("workout");
   try {
@@ -75,6 +87,7 @@ async function loadToday() {
     }
     // Check-in right under the title (not below a long plan), so you see it without scrolling.
     card.innerHTML = workoutHeadHtml(t.day) + checkinHtml(t.day, log) + body;
+    markRunsDone(card, log.runs);
     card.querySelectorAll("[data-check]").forEach((b) => {
       b.onclick = () => {
         if (b.dataset.check === "skipped") { skipOpen = !skipOpen; loadToday(); return; }

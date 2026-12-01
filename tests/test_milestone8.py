@@ -177,6 +177,21 @@ def test_checkin_route(client):
     assert client.post("/api/checkin", json={"status": "nope"}).status_code == 400
 
 
+def test_today_log_includes_todays_run(client):
+    from datetime import date
+    from app import db
+    assert client.get("/api/today/log").json()["runs"] == []
+    conn = db.connect()
+    today = date.today().isoformat()
+    conn.execute("INSERT INTO garmin_activities (activity_id, date, start_local, type_key, distance_m, duration_s, "
+                 "avg_speed_mps, avg_hr, raw, synced_at) VALUES (1, ?, ?, 'running', 5200, 1800, 2.9, 140, '{}', 'x')",
+                 (today, today + " 07:00:00"))
+    conn.commit()
+    conn.close()
+    run = client.get("/api/today/log").json()["runs"][0]
+    assert run["km"] == 5.2 and run["minutes"] == 30 and run["avg_hr"] == 140
+
+
 def test_preview_and_save_a_shared_workout(client):
     text = (FIX / "strong_shared_workout.txt").read_text()
     preview = client.post("/api/strong/preview", json={"text": text}).json()

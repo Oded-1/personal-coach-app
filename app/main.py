@@ -669,13 +669,16 @@ def delete_checkin(day: date):
 
 @app.get("/api/today/log")
 def today_log():
-    """What actually happened today: your check-in, and the Strong workout with PRs."""
+    """What actually happened today: your check-in, the Strong workout with PRs, and runs
+    from Garmin (so the Today card can tick off the planned run)."""
     conn = db.connect()
     try:
         today = date.today()
         strong.maybe_autoimport(conn, db.db_path().parent)
+        runs = [{k: r[k] for k in ("km", "minutes", "pace", "avg_hr", "too_hard")}
+                for r in week.run_details(conn, today, today)]
         return {"checkin": checkins.between(conn, today, today).get(today.isoformat()),
-                "workout": progress.workout_summary(conn, today)}
+                "workout": progress.workout_summary(conn, today), "runs": runs}
     finally:
         conn.close()
 
