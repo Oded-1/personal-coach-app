@@ -719,9 +719,15 @@ Measured on the live server first, then fixed only what the numbers showed:
 - **Not done, on purpose:** caching, running the schema once, skipping `uv run`. Measured, and each would save a millisecond or 2 MB. Not worth the extra code.
 
 ### Strong from the share sheet (a Shortcut, not a share target)
-iOS only lists **installed apps** in the share sheet; a home-screen web app can't receive shares (Android's "Web Share Target" doesn't exist on iPhone). A **Shortcut** can: "Show in Share Sheet", take the shared text, `POST` it as JSON to `/api/strong/workout`, then show the `message` the route returns as a notification. Every answer has a `message`, errors included ("Not saved: …"), so the notification is never blank. Setup: `docs/strong-shortcut.md`.
+iOS only lists **installed apps** in the share sheet; a home-screen web app can't receive shares (Android's "Web Share Target" doesn't exist on iPhone). A **Shortcut** can: "Show in Share Sheet", take the shared text, `POST` it as JSON to `/api/strong/workout`, then show the `message` the route returns as a notification. Every answer has a `message`, errors included ("Not saved: …"), so the notification is never blank. Setup: `docs/phone-shortcuts.md`.
 
 Freshness used to be "when was the last **CSV** import", so a workout shared right after training still looked stale. Now `strong.mark_updated()` records the newest Strong data of **any** kind (`kv` key `strong_updated`: when + how), and Settings and the coach use that. The CSV time (`strong_imported_at`) stays separate, because the "newer export in Downloads" check compares against the last export specifically.
+
+### Push notifications (`app/notify.py`, rules in `app/notify_rules.py`)
+- **Who delivers:** Apple. The phone *subscribes* (Settings → Turn on): it asks Apple's push service for a private URL plus two encryption keys and gives them to us (`push_subs` table). To notify, the server encrypts the message with those keys and POSTs it to that URL, signed with our own key pair ("VAPID", made once, stored in `kv`; the private half is kept out of the JSON backups). That's why it works with Tailscale off on the phone: the server talks to Apple, Apple talks to the phone. (Checked first: Apple's push service has IPv6, so the IPv6-only server reaches it.)
+- **The service worker** (`static/sw.js`, served at `/sw.js` so it covers every page) is a small script iOS keeps even when the app is closed. It shows the notification and opens the app on tap. iOS only allows all this for a home-screen app on **https**, and only asks permission after a tap, so it's a button.
+- **When:** a systemd timer runs `python -m app.notify run` every 15 minutes. `facts()` turns the database into plain values (hour, weekday, today's plan, logged or not, backup state, days of Claude login left); `notify_rules.due(facts)` (yours) returns what should show; `run()` drops kinds switched off in Settings and kinds already sent today. Splitting it this way keeps the rules a **pure function**: same facts in, same messages out, so they're trivial to test without a phone or a clock.
+- **No AI:** every message comes from rules. The coach still only runs on a tap.
 
 ## 19. File map and reading order
 
@@ -744,15 +750,18 @@ app/
   checkins.py    done / skipped / swapped per day
   profile.py     your profile (kv table, Pydantic)
   backup.py      daily backups, bucket upload, check, restore
+  notify.py      push notifications: keys, subscriptions, sending, facts, the 15-min run
+  notify_rules.py  which notifications are due (yours: tasks/10)
 deploy/
   setup.sh       one-time server setup (run on the VM)
   coach.service  keeps the app running (systemd)
   coach-backup.service/.timer   the 04:00 backup
+  coach-notify.service/.timer   notifications check, every 15 min
   restore.sh     put a backup back
   update.sh      ship new code from the Mac: test, back up, push, restart, check
   install-units.sh  copy the systemd files into place (setup.sh and update.sh use it)
 docs/server-setup.md  step-by-step server setup
-docs/strong-shortcut.md  the iPhone "Send to Coach" share-sheet shortcut
+docs/phone-shortcuts.md  iPhone shortcuts: "Send to Coach" (Strong) + weigh-in when Strong opens
 prompts/
   coaching_rules.md  the coach's system prompt: you, the rules, the tone   ← edit to change the coach
   weekly_review.md   the weekly review task

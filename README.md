@@ -97,7 +97,10 @@ Lifts are logged in the [Strong](https://www.strong.app/) app and imported from 
 - **Newer export in Downloads:** the app spots `strong_workouts*.csv` in `~/Downloads` and offers a one-tap import (Today banner or Settings).
 - **Copied into `data/`:** a newer `data/strong_workouts.csv` is imported automatically on start.
 - **One workout at a time:** in Strong open a workout → Share → copy as text, then **Log a workout from Strong…** on Today (or Settings) and paste it, or pick the `.txt` file. You see a preview before saving; adding the same workout again replaces it.
-- **Straight from Strong's share sheet (iPhone):** a Shortcut called **Send to Coach** sends the workout to the app with no copy-paste and shows a notification. Setup: [docs/strong-shortcut.md](docs/strong-shortcut.md). Settings shows when Strong data last came in and how (full export or shared workout); the coach counts either as fresh.
+- **Straight from Strong's share sheet (iPhone):** a Shortcut called **Send to Coach** sends the workout to the app with no copy-paste and shows a notification. Setup (plus a weigh-in that pops up when you open Strong): [docs/phone-shortcuts.md](docs/phone-shortcuts.md). Settings shows when Strong data last came in and how (full export or shared workout); the coach counts either as fresh.
+
+## Notifications (iPhone)
+Settings → **Notifications** → **Turn on** (open the app from its home-screen icon, https address). Three kinds, each with its own switch: **something broke** (backups failing, Claude login ending within a week), **Saturday review day** (09:00) and **evening** (21:00: a lift day planned but nothing logged). Each is sent at most once a day by a 15-minute timer on the server (`deploy/coach-notify.timer`). The rules live in `app/notify_rules.py` (task 10). Test: **Send a test notification**, or on the server `python -m app.notify facts` to see what's due.
 
 ## Check-ins
 
