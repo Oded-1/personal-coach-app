@@ -182,3 +182,20 @@ def test_backup_routes(setup):
     r = client.get("/api/backup")
     assert gzip.decompress(r.content).startswith(b"SQLite format 3")
     assert client.get("/api/backup/status").json()["downloaded_at"] is not None
+
+
+def test_wal_mode_backups_include_fresh_writes_and_restore_clears_side_files(setup):
+    conn, tmp = setup
+    assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+    conn.execute("INSERT INTO bodyweight VALUES ('2026-12-02', 74.6, 'x')")   # still in coach.db-wal
+    conn.commit()
+    backup.run(now=NOW)
+    copy = tmp / "backups" / "coach-2026-12-02-0400.db.gz"
+    assert backup.check(copy)["counts"]["bodyweight"] == 2                     # the copy has it
+    assert gzip.decompress(copy.read_bytes())[18:20] == b"\x01\x01"          # a plain file, no WAL
+    conn.close()
+    (tmp / "coach.db-wal").write_bytes(b"stale")                              # leftover from the old DB
+    kept = backup.restore(copy)
+    assert not (tmp / "coach.db-wal").exists()
+    assert sqlite3.connect(tmp / "coach.db").execute("SELECT COUNT(*) FROM bodyweight").fetchone()[0] == 2
+    assert sqlite3.connect(kept).execute("SELECT COUNT(*) FROM bodyweight").fetchone()[0] == 2

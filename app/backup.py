@@ -25,6 +25,7 @@ Run it (the server's daily timer does `run`):
 """
 
 import argparse
+import contextlib
 import gzip
 import json
 import os
@@ -75,14 +76,21 @@ def copy_database(src: Path, dest_gz: Path) -> None:
     page under a read lock, unlike copying the file, which can catch it mid-write."""
     with tempfile.TemporaryDirectory() as tmp:
         plain = Path(tmp) / "copy.db"
-        source, target = sqlite3.connect(src), sqlite3.connect(plain)
-        try:
-            source.backup(target)
-        finally:
-            target.close()
-            source.close()
+        _sqlite_copy(src, plain)
         with open(plain, "rb") as f_in, gzip.open(dest_gz, "wb") as f_out:
             shutil.copyfileobj(f_in, f_out)
+
+
+def _sqlite_copy(src: Path, dest: Path) -> None:
+    """Copy a database through sqlite (includes changes still in the -wal file), and make the
+    copy a plain single file: no -wal/-shm needed next to it."""
+    source, target = sqlite3.connect(src, timeout=15), sqlite3.connect(dest)
+    try:
+        source.backup(target)
+        target.execute("PRAGMA journal_mode=DELETE")
+    finally:
+        target.close()
+        source.close()
 
 
 def personal_data(conn: sqlite3.Connection, made_at: str) -> dict:
@@ -194,9 +202,11 @@ def run(reason: str = "daily", now: datetime | None = None, http: httpx.Client |
         result["counts"] = {t: n for t, n in row_counts(conn).items() if t in PERSONAL_TABLES
                             or t in {"strong_sets", "garmin_sleep", "garmin_activities"}}
         if bucket():
-            client = http or httpx.Client()
-            for f in (db_file, json_file):
-                upload(f.name, f, client)
+            # Our own client gets closed when done (the app keeps running, so an unclosed
+            # one would hold a connection open); a client passed in (tests) is the caller's.
+            with (contextlib.nullcontext(http) if http else httpx.Client()) as client:
+                for f in (db_file, json_file):
+                    upload(f.name, f, client)
             result["uploaded"] = True
         result["pruned"] = prune_local(folder, now)
         result["ok"] = True
@@ -260,7 +270,13 @@ def restore(path: Path, target: Path | None = None) -> Path:
         raise BackupError(result["error"])
     kept = target.with_name(f"{target.name}.before-restore-{datetime.now():%Y%m%d-%H%M%S}")
     if target.exists():
-        shutil.copy2(target, kept)
+        # Through sqlite, not a file copy: with WAL, recent changes may still sit in
+        # coach.db-wal, and a plain copy of coach.db alone would miss them.
+        _sqlite_copy(target, kept)
+    # Leftover side files belong to the OLD database. If they stayed, sqlite would replay
+    # them onto the restored file and mix old changes into it.
+    for side in (target.with_name(target.name + "-wal"), target.with_name(target.name + "-shm")):
+        side.unlink(missing_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         shutil.copyfile(_open_copy(Path(path), Path(tmp)), target)
     return kept
@@ -295,12 +311,15 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Backup FAILED: {res['error']}", file=sys.stderr)
             return 1
         if args.cmd == "list":
-            for o in list_remote(httpx.Client()):
+            with httpx.Client() as client:
+                objects = list_remote(client)
+            for o in objects:
                 print(f"{o['name']:40} {o['size'] / 1024:8.0f} KB  {o['updated'][:16]}")
             return 0
         if args.cmd == "fetch":
             backup_dir().mkdir(parents=True, exist_ok=True)
-            dest = fetch(args.name, backup_dir() / args.name, httpx.Client())
+            with httpx.Client() as client:
+                dest = fetch(args.name, backup_dir() / args.name, client)
             print(f"Saved {dest}")
             return 0
         if args.cmd == "check":

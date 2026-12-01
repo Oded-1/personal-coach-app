@@ -169,8 +169,14 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     """Open the DB (creating the file and tables if needed)."""
     path = path or db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path)
+    # timeout: if another part of the app is writing (Garmin sync thread, coach, the 04:00
+    # backup), wait up to 15 s for it instead of failing with "database is locked".
+    conn = sqlite3.connect(path, timeout=15)
     conn.row_factory = sqlite3.Row  # rows behave like dicts: row["date"]
+    # WAL ("write-ahead log"): writes go to a side file (coach.db-wal) first, so reading never
+    # waits for a write. The setting is stored in the database file, so this is instant after
+    # the first time.
+    conn.execute("PRAGMA journal_mode=WAL")
     conn.executescript(SCHEMA)
     return conn
 
