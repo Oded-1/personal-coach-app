@@ -177,6 +177,13 @@ def test_checkin_route(client):
     assert client.post("/api/checkin", json={"status": "nope"}).status_code == 400
 
 
+def test_a_wrongly_shaped_request_explains_itself(client):
+    r = client.post("/api/bodyweight", json={"weight": 75.3})        # wrong key, e.g. a shortcut typo
+    assert r.status_code == 422
+    assert r.json()["message"].startswith("Not saved: weight_kg: Field required") and "Got fields: weight" in r.json()["message"]
+    assert client.post("/api/bodyweight", json={"weight_kg": 75.3}).json()["message"] == "Weighed in: 75.3 kg"
+
+
 def test_today_log_includes_todays_run(client):
     from datetime import date
     from app import db

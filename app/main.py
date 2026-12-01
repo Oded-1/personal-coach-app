@@ -15,6 +15,7 @@ import httpx
 import uvicorn
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
@@ -58,6 +59,23 @@ app = FastAPI(title="Personal Coach", lifespan=lifespan)
 
 # Everything in static/ (CSS, JS, later Chart.js pages) is served under /static/...
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@app.exception_handler(RequestValidationError)
+async def bad_request(request: Request, exc: RequestValidationError):
+    """A request with the wrong shape (e.g. {"weight": 75} instead of {"weight_kg": 75}).
+    FastAPI's own answer is a list only a programmer reads. This one says it in words, as
+    `error` (the pages show it) and `message` (the iPhone shortcuts show it as a notification),
+    and names the fields that did arrive, which is usually the whole story."""
+    problems = []
+    for e in exc.errors():
+        field = ".".join(str(x) for x in e["loc"] if x != "body") or "body"
+        problems.append(f"{field}: {e['msg']}")
+    body = exc.body if isinstance(exc.body, dict) else None
+    got = f" Got fields: {', '.join(body) or 'none'}." if body is not None else ""
+    text = "; ".join(problems) + "." + got
+    return JSONResponse({"error": text, "message": f"Not saved: {text}", "detail": exc.errors()},
+                        status_code=422)
 
 
 @app.exception_handler(Exception)
