@@ -136,9 +136,11 @@ function drawStrong(s) {
   $("st-workouts").textContent = s.workouts || "0";
   $("st-last").textContent = s.last_workout ? niceDate(s.last_workout, { day: "numeric", month: "short" }) : "–";
   const parts = [];
-  if (s.imported_at) {
-    const when = new Date(s.imported_at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
-    parts.push(`Last imported ${when}${s.notes ? `, with ${s.notes} note${s.notes > 1 ? "s" : ""}` : ""}.`);
+  // The newest Strong data of any kind: a full export, or one workout shared after training.
+  if (s.updated) {
+    const when = new Date(s.updated.at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+    const how = s.updated.how === "export" ? "full export" : `shared workout: ${s.updated.how.replace(/^workout:/, "")}`;
+    parts.push(`Last updated ${when} (${how}).`);
   }
   parts.push("In Strong: Settings → Export Data (turn on notes so your coach can read them). Re-uploading is always safe.");
   $("strong-caption").textContent = parts.join(" ");

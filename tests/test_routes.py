@@ -85,5 +85,5 @@ def test_empty_upload_is_rejected(client):
 def test_strong_status_before_any_import(client):
     assert client.get("/api/strong").json() == {
         "sets": 0, "workouts": 0, "last_workout": None, "notes": 0, "imported_at": None,
-        "auto_imported": None, "download": None,
+        "auto_imported": None, "download": None, "updated": None,
     }

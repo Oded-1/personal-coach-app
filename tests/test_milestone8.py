@@ -200,6 +200,18 @@ def test_preview_and_save_a_shared_workout(client):
     assert saved["sets"] == 8 and saved["notes"] == 1
 
 
+def test_sharing_a_workout_counts_as_fresh_strong_data(client):
+    client.post("/api/strong/import", content=(FIX / "strong_sample_with_notes.csv").read_bytes())
+    assert client.get("/api/strong").json()["updated"]["how"] == "export"
+    saved = client.post("/api/strong/workout", json={"text": (FIX / "strong_shared_workout.txt").read_text()}).json()
+    assert saved["message"].startswith("Saved Pull (") and "8 sets" in saved["message"]   # the phone notification
+    status = client.get("/api/strong").json()
+    assert status["updated"]["how"] == "workout:Pull"
+    assert status["imported_at"] <= status["updated"]["at"]         # the export time stays for the Downloads check
+    bad = client.post("/api/strong/workout", json={"text": "hello"})
+    assert bad.status_code == 400 and bad.json()["message"].startswith("Not saved:")
+
+
 def test_upload_detects_a_shared_workout_txt(client):
     r = client.post("/api/strong/import", content=(FIX / "strong_shared_workout.txt").read_bytes()).json()
     assert r["result"]["kind"] == "workout" and r["sets"] == 8

@@ -517,7 +517,10 @@ def _strong_status(conn) -> dict:
         "FROM strong_sets"
     ).fetchone()
     notes = conn.execute("SELECT COUNT(*) FROM strong_notes").fetchone()[0]
-    return {**dict(row), "notes": notes, "imported_at": db.kv_get(conn, "strong_imported_at")}
+    # imported_at = last full export (the Downloads check compares with it);
+    # updated = newest Strong data of any kind, including a workout shared from the phone.
+    return {**dict(row), "notes": notes, "imported_at": db.kv_get(conn, "strong_imported_at"),
+            "updated": strong.last_updated(conn)}
 
 
 def _download_info(conn) -> dict | None:
@@ -561,6 +564,7 @@ def _import_csv_bytes(conn, body: bytes) -> dict:
     tmp_path.replace(data_dir / "strong_workouts.csv")  # swap in the new export
     strong.import_sets(conn, sets, notes)
     db.kv_set(conn, "strong_imported_at", db.now_iso())
+    strong.mark_updated(conn, "export")
     strong.remember_file(conn, data_dir / "strong_workouts.csv")   # so auto-import won't redo it
     return {"kind": "export", "sets": len(sets), "workouts": len({s["workout_start"] for s in sets}),
             "notes": len(notes) if notes is not None else None}
@@ -613,11 +617,18 @@ def preview_workout(body: WorkoutText):
 
 @app.post("/api/strong/workout")
 def save_workout(body: WorkoutText):
+    """Save one workout shared from Strong. Used by the paste sheet in Settings and by the
+    iPhone share-sheet shortcut (docs/strong-shortcut.md), which shows `message` as a
+    notification, so every answer, good or bad, has one."""
     conn = db.connect()
     try:
-        return strong.import_workout(conn, strong.parse_strong_text(body.text))
+        r = strong.import_workout(conn, strong.parse_strong_text(body.text))
+        when = date.fromisoformat(r["date"]).strftime("%a %-d %b")
+        r["message"] = (f"{'Updated' if r['replaced'] else 'Saved'} {r['name']} ({when}): "
+                        f"{r['sets']} sets, {r['exercises']} exercises")
+        return r
     except strong.StrongTextError as e:
-        return JSONResponse({"error": str(e)}, status_code=400)
+        return JSONResponse({"error": str(e), "message": f"Not saved: {e}"}, status_code=400)
     finally:
         conn.close()
 

@@ -10,6 +10,7 @@ Two ways in:
 
 import argparse
 import csv
+import json
 import io
 import re
 import sys
@@ -98,12 +99,29 @@ def csv_has_notes(path) -> bool:
     return "Notes" in header or "Workout Notes" in header
 
 
+def mark_updated(conn, how: str) -> None:
+    """Remember when Strong data last came in, and how: a full export, or one shared workout.
+    Settings and the coach show this, so a workout shared right after training counts as
+    fresh even if the last full export is weeks old."""
+    db.kv_set(conn, "strong_updated", json.dumps({"at": db.now_iso(), "how": how}))
+
+
+def last_updated(conn) -> dict | None:
+    """{"at", "how"} of the newest Strong data, or None. Older databases only have the export time."""
+    raw = db.kv_get(conn, "strong_updated")
+    if raw:
+        return json.loads(raw)
+    at = db.kv_get(conn, "strong_imported_at")
+    return {"at": at, "how": "export"} if at else None
+
+
 def import_csv_file(conn, path) -> dict:
     """Full export → database (sets, and notes if the export has them)."""
     sets = parse_strong_csv(path)
     notes = parse_strong_notes(path) if csv_has_notes(path) else None
     import_sets(conn, sets, notes)
     db.kv_set(conn, "strong_imported_at", db.now_iso())
+    mark_updated(conn, "export")
     return {"kind": "export", "sets": len(sets), "workouts": len({s["workout_start"] for s in sets}),
             "notes": len(notes) if notes is not None else None}
 
@@ -206,6 +224,7 @@ def import_workout(conn, parsed: dict) -> dict:
         parsed["sets"])
     conn.executemany("INSERT INTO strong_notes (workout_start, exercise, note) VALUES (:workout_start, :exercise, :note)",
                      parsed["notes"])
+    mark_updated(conn, f"workout:{parsed['workout_name']}")
     conn.commit()
     return {"kind": "workout", "name": parsed["workout_name"], "date": parsed["workout_start"][:10],
             "sets": len(parsed["sets"]), "exercises": len({s["exercise"] for s in parsed["sets"]}),

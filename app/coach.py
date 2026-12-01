@@ -28,7 +28,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
-from app import bodyweight, checkins, db, garmin, plan, profile, progress, readiness, week
+from app import bodyweight, checkins, db, garmin, plan, profile, progress, readiness, strong, week
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 PROMPTS_DIR = ROOT_DIR / "prompts"
@@ -107,7 +107,8 @@ def freshness(conn: sqlite3.Connection, today: date) -> dict:
         hours = round((datetime.now(timezone.utc) - datetime.fromisoformat(last_sync)).total_seconds() / 3600, 1)
     latest_night = readiness.latest_night(conn)
     strong_last = conn.execute("SELECT MAX(date) FROM strong_sets").fetchone()[0]
-    strong_import = db.kv_get(conn, "strong_imported_at")
+    updated = strong.last_updated(conn)          # export OR a workout shared from the phone
+    strong_import = updated["at"] if updated else None
     import_days = None
     if strong_import:
         import_days = (datetime.now(timezone.utc) - datetime.fromisoformat(strong_import)).days
