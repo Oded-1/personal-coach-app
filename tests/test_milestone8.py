@@ -216,6 +216,19 @@ def test_network_route(client):
     assert set(client.get("/api/network").json()) == {"lan_enabled", "ip", "url", "tailscale_url"}
 
 
+@pytest.mark.parametrize("https, lan, expected", [
+    (True, False, "https://coach-vm.tail1.ts.net"),        # server: tailscale serve, app on localhost
+    (False, True, "http://coach-vm.tail1.ts.net:8000"),    # listening on every address
+    (False, False, None),                                  # localhost only: the phone can't reach it
+])
+def test_the_phone_address_matches_how_the_app_is_reachable(client, monkeypatch, https, lan, expected):
+    monkeypatch.setattr("app.main._tailscale_name", lambda: "coach-vm.tail1.ts.net")
+    monkeypatch.setattr("app.main._tailscale_https", lambda name: https)
+    monkeypatch.setenv("ALLOW_LAN", "true" if lan else "false")
+    monkeypatch.delenv("PORT", raising=False)
+    assert client.get("/api/network").json()["tailscale_url"] == expected
+
+
 def test_unexpected_errors_come_back_as_readable_json(client, monkeypatch):
     monkeypatch.setattr("app.main.profile.get", lambda conn: 1 / 0)
     r = TestClient(app, raise_server_exceptions=False).get("/api/profile")

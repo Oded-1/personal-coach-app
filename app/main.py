@@ -761,10 +761,15 @@ def network():
     except OSError:
         pass
     port = int(os.getenv("PORT") or 8000)
+    lan = _is_true(os.getenv("ALLOW_LAN"))
     ts_name = _tailscale_name()
-    return {"lan_enabled": _is_true(os.getenv("ALLOW_LAN")), "ip": ip,
-            "url": f"http://{ip}:{port}" if ip else None,
-            "tailscale_url": f"http://{ts_name}:{port}" if ts_name else None}
+    ts_url = None
+    if ts_name and _tailscale_https(ts_name):
+        ts_url = f"https://{ts_name}"            # `tailscale serve` passes it on to us (server setup)
+    elif ts_name and lan:
+        ts_url = f"http://{ts_name}:{port}"      # only reachable when we listen beyond localhost
+    return {"lan_enabled": lan, "ip": ip, "url": f"http://{ip}:{port}" if ip else None,
+            "tailscale_url": ts_url}
 
 
 def _tailscale_name() -> str | None:
@@ -779,6 +784,20 @@ def _tailscale_name() -> str | None:
         return (json.loads(out.stdout)["Self"]["DNSName"] or "").rstrip(".") or None
     except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
         return None
+
+
+def _tailscale_https(name: str) -> bool:
+    """Is `tailscale serve` giving this machine an https address (https://<name>)?
+    Its status lists every served address, like "coach-vm.tail1234.ts.net:443"."""
+    import json, shutil, subprocess
+    exe = shutil.which("tailscale")
+    if not exe:
+        return False
+    try:
+        out = subprocess.run([exe, "serve", "status", "--json"], capture_output=True, text=True, timeout=3)
+        return f"{name}:443" in (json.loads(out.stdout or "{}").get("Web") or {})
+    except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
+        return False
 
 
 def _is_true(value: str | None) -> bool:
