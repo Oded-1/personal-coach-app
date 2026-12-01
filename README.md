@@ -2,11 +2,11 @@
 
 A local-only web app that acts as my training coach. It pulls my Garmin data (official Personal API), lets me log lifts and bodyweight, shows it all on a dashboard, and uses the Claude Code CLI (`claude -p`) to review my week and write next week's plan.
 
-Single user, runs on my Mac, not deployed anywhere.
+Single user. Runs on my Mac, or 24/7 on a free Google Cloud VM that only my own devices can reach (through Tailscale): see [docs/server-setup.md](docs/server-setup.md).
 
 ## Status
 
-Milestones 1–8 done: Garmin sync, Strong import, plan, dashboard, AI coach, watch sync and polish. See [CLAUDE.md](CLAUDE.md) for the full spec.
+Milestones 1–8 done, milestone 9 (server + automatic backups) built: Garmin sync, Strong import, plan, dashboard, AI coach, watch sync and polish. See [CLAUDE.md](CLAUDE.md) for the full spec.
 
 ## Tech
 
@@ -157,9 +157,19 @@ Tests use fake data and a temporary database, so they never call Garmin or Claud
 
 Set `ALLOW_LAN=true` in `.env` and restart. Settings → **On your phone** shows the address to open (same Wi-Fi only; or find your Mac's IP with `ipconfig getifaddr en0`). macOS may ask whether to allow incoming connections; click Allow. In Safari use Share → **Add to Home Screen** to get it as an app icon.
 
-## Backup
+## Running it on a server (free, private)
 
-Settings → **Download backup** saves a copy of the whole database (`coach-backup-<date>.db`). To restore, stop the app and put the file back as `data/coach.db`.
+Step by step in [docs/server-setup.md](docs/server-setup.md): a free Google Cloud e2-micro with **no IPv4 address** (that's what keeps it at $0), Tailscale so only your devices can reach it, a 1-year Claude token, and the app + daily backups as services. Code gets there with `git push vm main` (the server can't reach GitHub), via your `deploy/update.sh` (`tasks/09-update-script.md`).
+
+Extra `.env` settings on the server: `ALLOW_LAN=true`, `BACKUP_BUCKET`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`. Optional anywhere: `BACKUP_DIR` (default `data/backups`).
+
+## Backups
+
+Every backup has **everything**: plans and their history, coach answers, check-ins, weigh-ins, profile, Garmin and Strong data. Two files: `coach-<date>.db.gz` (the whole database, for restoring) and `coach-<date>.json` (only what exists nowhere else, readable in any editor; no secrets).
+
+- **On the server:** automatically every day at 04:00 (and before each update) to your Cloud Storage bucket, which keeps 30 days. Today warns if no backup has worked for 2 days.
+- **Settings → Back up now** any time. **Download** gives you a copy on your phone or Mac.
+- Command line: `uv run python -m app.backup run | list | fetch NAME | check FILE | restore FILE`. On the server, `bash deploy/restore.sh` does the whole restore (it keeps your current database too).
 
 ## Project layout
 
@@ -167,6 +177,7 @@ Settings → **Download backup** saves a copy of the whole database (`coach-back
 app/        Python backend (FastAPI)
 static/     web pages, CSS, JS
 prompts/    coach prompt files
+deploy/     server setup, services, backup timer, restore
 tests/      tests
 ```
 

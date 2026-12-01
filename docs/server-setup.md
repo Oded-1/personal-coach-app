@@ -1,0 +1,243 @@
+# Running the app on a free Google Cloud VM
+
+The app runs on a small free Google Cloud machine (a "VM"), 24/7, and only your devices can
+reach it, through **Tailscale**. Your Mac can be off. Backups go to a Cloud Storage bucket
+every day.
+
+Do the steps in order. Commands marked **Mac** run in Terminal on your Mac; **VM** ones run on
+the server (after `ssh coach-vm`, or in the browser SSH window where it says so).
+
+---
+
+## Why the setup looks like this (read once)
+
+- **No IPv4 address.** Google charges about **$3.65/month** for a VM's public IPv4 address
+  (`$0.005/hour`, checked on Google's network pricing page, Dec 2026). The free trial credit
+  hides it for 90 days, then it's a real bill. **IPv6 addresses are free**, and everything the
+  app talks to has IPv6: Garmin, Claude, intervals.icu, Google Storage, Tailscale, PyPI, Ubuntu.
+  So the VM gets IPv6 only.
+- **The one thing without IPv6 is GitHub.** So the server doesn't `git pull`. Your Mac pushes the
+  code to the server over Tailscale (`git push vm main`). And uv gets installed from PyPI, using
+  Ubuntu's own Python instead of downloading one from GitHub.
+- **Nothing is open to the internet.** Google's firewall blocks every incoming connection except
+  Google's own browser-SSH service. The app is only reachable through Tailscale.
+- **Free tier rules** (Google's free-features page): one **e2-micro** in **us-west1, us-central1
+  or us-east1**, **30 GB standard persistent disk**, 1 GB outbound traffic a month, and
+  **5 GB of Cloud Storage** in those same US regions.
+
+---
+
+## Part A: Google Cloud (fixing what you already created)
+
+You already have the account, the budget, a VM and a bucket. The VM most likely got an IPv4
+address, so it gets replaced (nothing is on it yet, so nothing is lost).
+
+### A1. Check the budget
+Billing → **Budgets & alerts**: a budget of **$1** with alert emails at **1%, 50% and 100%**.
+An alert only emails you; it doesn't stop anything. Steps A2–A5 are what keep the bill at $0.
+
+### A2. A network with IPv6 (VPC network → VPC networks → **Create VPC network**)
+- Name: `coach-net`
+- **Subnet creation mode: Custom**, then add one subnet:
+  - Name `coach-east`, Region **us-east1**
+  - **IP stack type: IPv4 and IPv6 (dual-stack)**
+  - IPv4 range `10.10.0.0/24`
+  - **IPv6 access type: External**
+- Firewall rules on that page: **tick none of the suggested rules** (they open SSH to the
+  whole internet).
+- Create.
+
+Then VPC network → **Firewall → Create firewall rule**:
+- Name `allow-google-ssh`, Network `coach-net`, Direction **Ingress**, Action **Allow**
+- Targets: All instances in the network
+- Source IPv4 ranges: `35.235.240.0/20` (Google's own browser-SSH service, "IAP")
+- Protocols and ports: TCP `22`
+
+That's the only way in from outside. Tailscale needs no open ports.
+
+### A3. Remove the old VM
+Compute Engine → VM instances → your VM → **Delete**. Then check that nothing is left that costs money:
+- Compute Engine → **Disks**: delete any leftover disk.
+- VPC network → **IP addresses**: if there's a reserved **static** address, **Release** it. An
+  unused reserved IP is billed at a *higher* rate than a used one.
+
+### A4. Create the VM (Compute Engine → VM instances → **Create instance**)
+- Name **`coach-vm`**
+- Region **us-east1**, zone `us-east1-b`
+- Machine: **E2 → e2-micro**
+- **OS and storage → Change:** Ubuntu, **Ubuntu 24.04 LTS (x86/64)**, Boot disk type
+  **Standard persistent disk**, size **30 GB**. (The default disk type, "Balanced", is **not**
+  free. This is the #1 surprise charge.)
+- **Data protection / Backups:** choose **No backups / no snapshot schedule**. Snapshots cost
+  money; the app does its own backups.
+- **Networking → Network interfaces → edit the default one:**
+  - Network `coach-net`, Subnetwork `coach-east`
+  - IP stack type **IPv4 and IPv6 (dual-stack)**
+  - **External IPv4 address: None**
+  - External IPv6 address: **Auto-allocate**
+- **Security → Access scopes:** "Set access for each API" → **Storage: Read Write**
+  (everything else default). This lets the VM upload backups without any key file.
+- Create.
+
+### A5. The backup bucket (Cloud Storage → Buckets → your bucket)
+- **Configuration** tab: Location **us-east1** (single region), storage class **Standard**,
+  public access **Not public** ("Prevent public access" on). If the location is wrong, delete
+  the bucket and create it again; a bucket's location can't change.
+- **Lifecycle** tab → Add a rule → **Delete object**, condition **Age: 30 days**. Old backups
+  delete themselves, so it never grows past the free 5 GB. (A daily backup is about 100 KB.)
+- **Permissions** tab → **Grant access**:
+  - Principal: the VM's service account. Find it on the VM's page → Details → "Service
+    account", like `123456789-compute@developer.gserviceaccount.com`.
+  - Role: **Storage Object Admin**.
+
+### A6. Before the free trial ends (about 90 days): important
+When the trial ends, Google **stops** everything on a trial account and later **deletes** it,
+including the VM, the bucket and your backups. Before that date, go to Billing and
+**upgrade to a paid account** (the console shows the days left). Free-tier usage stays free
+afterwards; the budget alert is your safety net from then on. Also download a backup to your
+Mac now and then (Settings → Download), so a copy exists outside Google either way.
+
+---
+
+## Part B: Tailscale on the VM
+
+1. Compute Engine → VM instances → **SSH** button next to `coach-vm`. A terminal opens in your
+   browser (through Google's IAP; that's what the firewall rule in A2 allows).
+2. **VM (browser window):**
+   ```bash
+   curl -fsSL https://tailscale.com/install.sh | sh
+   sudo tailscale up --ssh
+   ```
+   Open the link it prints, log in with **the same Tailscale account as your phone and Mac**.
+   `--ssh` lets you SSH in from your Mac through Tailscale, without SSH keys.
+3. **VM:** `whoami` shows your user name on the VM (e.g. `oded`). Write it down.
+4. In the Tailscale admin page (login.tailscale.com → Machines), check `coach-vm` is there.
+   Optional but nice: **⋯ → Disable key expiry** on `coach-vm`, so it doesn't drop off the
+   network every 180 days.
+
+---
+
+## Part C: Moving the app over (from your Mac)
+
+### C1. One SSH name for the server
+**Mac:** add this to `~/.ssh/config` (create the file if it doesn't exist), with your user name from B3:
+```
+Host coach-vm
+  User YOUR-VM-USER
+```
+Test it:
+```bash
+ssh coach-vm hostname
+```
+The first time, Tailscale may open a browser to confirm it's you. It should print `coach-vm`.
+
+### C2. Send the code
+**Mac**, in the project folder:
+```bash
+ssh coach-vm 'git init -q coach-app && git -C coach-app config receive.denyCurrentBranch updateInstead'
+```
+```bash
+git remote add vm coach-vm:coach-app
+```
+```bash
+git push vm main
+```
+`updateInstead` makes a push update the server's files directly.
+
+### C3. Copy your data and settings
+Stop the app on your Mac first (`Ctrl+C` in its Terminal tab), so the database isn't mid-write.
+**Mac:**
+```bash
+ssh coach-vm 'mkdir -p coach-app/data'
+```
+```bash
+scp data/coach.db coach-vm:coach-app/data/coach.db
+```
+```bash
+scp .env coach-vm:coach-app/.env
+```
+Both go through Tailscale, encrypted, never over the open internet.
+
+### C4. Claude login for the server (a 1-year token)
+**Mac:**
+```bash
+claude setup-token
+```
+It opens your browser, you log in with your Pro account, and it prints a long token **once**.
+Don't paste it anywhere else (not in chats, not in git).
+
+**Mac:** open the server's `.env` in an editor over SSH:
+```bash
+ssh -t coach-vm 'nano coach-app/.env'
+```
+Add these lines (your values), save with `Ctrl+O`, `Enter`, `Ctrl+X`:
+```
+CLAUDE_CODE_OAUTH_TOKEN=the-token-from-setup-token
+CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+ALLOW_LAN=true
+BACKUP_BUCKET=your-bucket-name
+```
+- `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` turns off Claude Code's telemetry and
+  auto-updates. Some of those services have no IPv6, so they'd only time out.
+- `ALLOW_LAN=true` makes the app listen beyond the server itself. Safe here, because Google's
+  firewall lets nothing in, so only Tailscale devices reach it.
+- If your Mac's `.env` already had `ALLOW_LAN=false`, delete that line (two lines with the same
+  name are confusing; the last one wins).
+- Make sure there's **no** `ANTHROPIC_API_KEY` line. It would win over the token and bill the API.
+
+The app warns you (Coach tab and Settings) in the last week of the token's year. Then repeat C4.
+
+### C5. Set up the server
+**Mac:**
+```bash
+ssh coach-vm 'bash coach-app/deploy/setup.sh'
+```
+It takes a few minutes. It ends with "App is running" and the address to open. If it stops
+at "MISSING …", add that line to `.env` (C4) and run it again. It's safe to re-run.
+
+### C6. Open it on your phone
+- Phone: Tailscale app **on**. Turn **Wi-Fi off** for this test, to prove it works from anywhere.
+- Safari → the address from C5 (like `http://coach-vm.tailXXXX.ts.net:8000`).
+- Share → **Add to Home Screen**.
+
+### C7. First backup + restore drill (do it, don't skip)
+1. App → Settings → **Back up now**. It should say "Backed up to the bucket".
+2. Google Cloud → your bucket → folder `coach-backups/`: two files (`.db.gz`, `.json`).
+3. Prove it restores. **Mac:**
+   ```bash
+   ssh coach-vm 'cd coach-app && export PATH=$HOME/.local/bin:$PATH UV_PYTHON_DOWNLOADS=never && uv run --no-dev python -m app.backup list'
+   ```
+   Pick the `.db.gz` name, then:
+   ```bash
+   ssh coach-vm 'cd coach-app && export PATH=$HOME/.local/bin:$PATH UV_PYTHON_DOWNLOADS=never && rm -f data/backups/NAME && uv run --no-dev python -m app.backup fetch NAME && uv run --no-dev python -m app.backup check data/backups/NAME'
+   ```
+   It downloads it **from the bucket** (not the local copy) and prints OK plus row counts
+   (bodyweight, coach_runs, plans…). That's a working backup. A real restore is
+   `bash deploy/restore.sh NAME` on the VM.
+
+### C8. Your Mac copy is now old
+From now on the server has the real data. Don't keep using the app on your Mac, or you'll log
+weigh-ins in two places that never merge. For coding on the Mac, that's fine: it's a copy.
+
+---
+
+## Part D: Check the bill (day 2 and day 7)
+
+Billing → **Reports**, group by **SKU**, last 7 days. Every line (E2 instance, storage,
+network) should have a **cost of $0** or be fully cancelled by "Free Tier". During the trial,
+watch the cost **before credits**: credits would hide a real charge. Anything not zero:
+stop and fix it (or ask Claude) while it's cents.
+
+---
+
+## Everyday use
+
+| What | How |
+|---|---|
+| Ship new code | **Mac:** `bash deploy/update.sh` (you write it: `tasks/09-update-script.md`) |
+| Upload a Strong export | On the phone: Strong → Export → save to Files → app Settings → Upload |
+| Is it running? Logs | **VM:** `systemctl status coach`, `journalctl -u coach -f` |
+| Backups | Settings shows the last one. **VM:** `journalctl -u coach-backup`, `systemctl list-timers coach-backup` |
+| Restore | **VM:** `bash deploy/restore.sh` (lists), then `bash deploy/restore.sh NAME` |
+| Restart | **VM:** `sudo systemctl restart coach` |
+| Security updates | Ubuntu installs them by itself (unattended-upgrades). Reboot now and then: `sudo reboot` |

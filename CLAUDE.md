@@ -5,7 +5,7 @@ A personal, local-only web app that acts as my training coach. It pulls my Garmi
 
 This is also a learning project: I'm practicing building software with AI agents. Explain non-obvious decisions briefly in code comments or commit messages, keep code readable, and prefer simple solutions over clever ones.
 
-Single user (me). Runs on my Mac. Not deployed anywhere.
+Single user (me). Runs on my Mac, or 24/7 on my own free Google Cloud VM (e2-micro, IPv6 only, reachable only through Tailscale; see `docs/server-setup.md`). Never on the public internet.
 
 ---
 
@@ -105,7 +105,8 @@ Single user (me). Runs on my Mac. Not deployed anywhere.
 ## Security / secrets
 - Garmin API key goes in `.env` (loaded with python-dotenv). The short-lived access token is cached in the gitignored SQLite DB (`kv` table) so the app can renew it without rewriting `.env`. **`.env` must be in `.gitignore`.** No `.env.example` (removed on purpose): the README lists every `.env` variable instead.
 - Never print, log or commit secrets. The SQLite DB file is also gitignored (it holds my personal health data).
-- The app binds to localhost by default. LAN access (for using the app from my phone) is an opt-in setting.
+- The app binds to localhost by default. LAN access (for using the app from my phone) is an opt-in setting. On the server it's on, and Google's firewall + Tailscale keep it private.
+- **No surprise charges on Google Cloud:** only free-tier resources (e2-micro in us-east1, standard disk ≤30 GB, no external IPv4, no snapshots, Standard storage in us-east1). Check any new cloud resource against the free tier before suggesting it.
 
 ## Project structure (suggested)
 ```
@@ -138,6 +139,8 @@ coach-app/
 6. ✅ **Coach:** `claude -p` integration, prompts, weekly review + ask coach, saving the results.
 7. ✅ **Watch:** send the week to Garmin through the intervals.icu API (runs as structured HR workouts, gym days as named workouts), Copy workout fallback, run analysis (zones, too-hard easy runs, efficiency) for the coach and Progress tab.
 8. ✅ **Polish:** check-ins (done / skipped + reason / swapped), Strong notes + single workouts shared as text, auto-import, PRs, profile settings + setup checklist, backup, auto-sync, PWA, error handling, tests.
+
+9. **Server + automatic backups:** free GCP e2-micro (no IPv4: it costs money; IPv6 is free), Tailscale only, systemd service, `claude setup-token` for the coach, daily backups (full DB + readable JSON of app-only data) to a Cloud Storage bucket with a 30-day lifecycle, restore script. Code reaches the server by `git push vm main` (GitHub has no IPv6). I write `deploy/update.sh`.
 
 ## How to work with me
 - Work milestone by milestone. Before coding each one, give a short plan (a few bullets) and wait for my OK.

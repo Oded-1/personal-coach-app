@@ -675,7 +675,42 @@ The snapshot now has notes, check-ins, recent PRs, your profile, today's logged 
 
 ---
 
-## 18. File map and reading order
+## 18. Milestone 9: your own server
+
+### What a VM is
+A **virtual machine** is a computer that's really a slice of one of Google's big machines. Yours (e2-micro) has 2 small CPUs (shared), 1 GB of memory and a 30 GB disk, runs Ubuntu Linux, and never sleeps. It's free because Google gives every account one of these.
+
+### Why no IPv4 (and why that changed the deploy)
+Every device on the internet needs an address. The old kind, **IPv4** (`34.75.1.2`), is running out, so Google charges for it (~$3.65/month). The new kind, **IPv6** (`2600:1900:…`), is plentiful and free. We checked that every service the app talks to answers on IPv6 (`dig AAAA garmin.com` and friends). Only GitHub doesn't. So:
+- the server can't `git pull`. Instead your Mac **pushes** to it (`git push vm main`). `receive.denyCurrentBranch updateInstead` lets a push update the files directly.
+- uv comes from PyPI instead of GitHub, and the app uses Ubuntu's own Python 3.12 (`UV_PYTHON_DOWNLOADS=never`).
+
+### Tailscale: a private network that goes anywhere
+Tailscale connects your phone, Mac and server as if they were on the same home Wi-Fi, wherever they are, encrypted. Each device gets an address (`100.x.y.z`) and a name (`coach-vm.tailXXXX.ts.net`). Google's firewall blocks **everything** from the internet, so the only way to the app is through Tailscale. That's why the app needs no password page: strangers can't even reach it. `/api/network` asks `tailscale status --json` for the name, so Settings shows the right address.
+
+One bug we hit: `host="::"` sounds like "every address", but Python's server makes it **IPv6 only**, so `127.0.0.1` stopped answering. `host=""` opens one socket per family (IPv4 and IPv6). A test with `curl` on both caught it.
+
+### systemd: keeping it running
+On Linux, **systemd** starts programs at boot and restarts them when they crash. A **unit file** describes one program (`deploy/coach.service`). A **timer** (`deploy/coach-backup.timer`) is systemd's version of an alarm clock: it starts `coach-backup.service` every day at 04:00, and `Persistent=true` catches up if the server was off. `journalctl -u coach` shows everything the app printed. `setup.sh` fills in your user name and folders (`__USER__`…) with `sed` and installs them.
+
+### Time zones
+The server's clock would be in UTC (2–3 hours behind Israel). The app uses `date.today()` for "today's workout", so a UTC server would show yesterday's workout until 2 AM. `setup.sh` sets the server to `Asia/Jerusalem`.
+
+### Backups (`app/backup.py`)
+- **A consistent copy:** `sqlite3`'s `backup()` copies the database page by page under a lock, so it's never caught halfway through a write (copying the file with `cp` could be).
+- **Two files:** the full `.db.gz` to restore from, and a `.json` of only what can't be rebuilt (coach answers, plans, check-ins, weigh-ins, settings). The JSON decodes the JSON-inside-a-column fields so it's readable, and leaves out the Garmin token.
+- **No key file on the server:** inside Google Cloud, every VM can ask the **metadata server** (`metadata.google.internal`, only reachable from the VM itself) for a short-lived token for its own service account. The bucket gives that account permission to write. Nothing secret sits on disk.
+- **Old ones delete themselves:** the bucket's lifecycle rule deletes files older than 30 days, and the app prunes its local copies after 14.
+- **Failures are recorded, not hidden:** `run()` never crashes. It saves the result (OK or the error) in `kv`, and the Today tab warns if no backup worked for 2 days.
+- **Restoring is safe:** `check()` runs SQLite's `PRAGMA integrity_check` and makes sure it's this app's database. `restore()` first keeps your current DB next to it, so even a restore can be undone.
+- **Tests** use a fake Google (`httpx.MockTransport`), like the fake Garmin: uploads, a 403 error, download and restore.
+
+### The Claude token
+`claude setup-token` makes a token that lasts a year, which `claude -p` reads from `CLAUDE_CODE_OAUTH_TOKEN`. `claude auth status` doesn't say when a token ends, so the app remembers the day it first saw it. It stores a fingerprint (the first 12 characters of the token's SHA-256 hash), never the token: a new token gives a new fingerprint and resets the date.
+
+---
+
+## 19. File map and reading order
 
 ```
 app/
@@ -695,6 +730,14 @@ app/
   intervals.py   send the week to intervals.icu → Garmin
   checkins.py    done / skipped / swapped per day
   profile.py     your profile (kv table, Pydantic)
+  backup.py      daily backups, bucket upload, check, restore
+deploy/
+  setup.sh       one-time server setup (run on the VM)
+  coach.service  keeps the app running (systemd)
+  coach-backup.service/.timer   the 04:00 backup
+  restore.sh     put a backup back
+  update.sh      ship new code (yours: tasks/09)
+docs/server-setup.md  step-by-step server setup
 prompts/
   coaching_rules.md  the coach's system prompt: you, the rules, the tone   ← edit to change the coach
   weekly_review.md   the weekly review task
@@ -713,6 +756,7 @@ tests/
   test_strong_more.py notes, shared workouts, auto-import
   test_milestone8.py check-ins, matching, PRs, profile, new routes
   conftest.py        keeps every test away from your real Downloads
+  test_backup.py     backups with a fake Google Cloud Storage
 static/
   index.html/app.js        Today: workout, log, readiness, this week
   plan.html/.js            Week: plan vs done
