@@ -563,13 +563,13 @@ button click ─► sync Garmin if >30 min old ─► build snapshot ─► clau
 ```
 claude -p "Do the task…"  --output-format json  --json-schema {…}
        --system-prompt-file prompts/coaching_rules.md  --no-session-persistence
-       --disallowedTools Bash Edit Write NotebookEdit WebFetch WebSearch
+       --tools ""
 ```
 - The task + snapshot go in through **stdin** (like `cat file | claude -p`).
 - **`--json-schema`** forces the answer into a fixed shape, and it arrives in `structured_output`. The schema comes straight from Pydantic models (`ReviewOut`, `AskOut`), so the code and the AI agree on one definition.
 - It runs from an **empty folder** (`data/coach_workdir/`). Otherwise `claude -p` would load this repo's `CLAUDE.md`, whose coding instructions have nothing to do with coaching.
 - **Not `--bare`:** bare mode ignores your Pro login and needs a paid API key.
-- Tools that act or browse are turned off. The coach only needs the data we send.
+- **`--tools ""`: no tools at all.** The coach only needs the data we send. This matters more than it looks: Claude Code sends the description of every tool it has with **every** call. A test call used ~29,600 input tokens with the default tools and ~1,500 without. Same answer, ~20× less of your Pro limit for that part.
 
 **4. Never trust the output blindly.** Even with a schema, the answer is validated again with Pydantic. A plan must pass the same `WeekPlan` model as the seed plan (7 days, Sunday start, valid efforts…) **plus coaching checks in code**:
 - **Hard rule:** any exercise containing "deadlift" rejects the whole answer. Your lower back isn't up to a language model's judgment.
@@ -691,7 +691,7 @@ Tailscale connects your phone, Mac and server as if they were on the same home W
 One bug we hit: `host="::"` sounds like "every address", but Python's server makes it **IPv6 only**, so `127.0.0.1` stopped answering. `host=""` opens one socket per family (IPv4 and IPv6). A test with `curl` on both caught it.
 
 ### systemd: keeping it running
-On Linux, **systemd** starts programs at boot and restarts them when they crash. A **unit file** describes one program (`deploy/coach.service`). A **timer** (`deploy/coach-backup.timer`) is systemd's version of an alarm clock: it starts `coach-backup.service` every day at 04:00, and `Persistent=true` catches up if the server was off. `journalctl -u coach` shows everything the app printed. `setup.sh` fills in your user name and folders (`__USER__`…) with `sed` and installs them.
+On Linux, **systemd** starts programs at boot and restarts them when they crash. A **unit file** describes one program (`deploy/coach.service`). A **timer** (`deploy/coach-backup.timer`) is systemd's version of an alarm clock: it starts `coach-backup.service` every day at 04:00, and `Persistent=true` catches up if the server was off. `journalctl -u coach` shows everything the app printed. `deploy/install-units.sh` fills in your user name and folders (`__USER__`…) with `sed` and installs them. `update.sh` runs it on every update too: systemd keeps its own copy of each unit file, so without it a changed `coach.service` would ship but never take effect.
 
 ### Time zones
 The server's clock would be in UTC (2–3 hours behind Israel). The app uses `date.today()` for "today's workout", so a UTC server would show yesterday's workout until 2 AM. `setup.sh` sets the server to `Asia/Jerusalem`.
@@ -709,6 +709,14 @@ The server's clock would be in UTC (2–3 hours behind Israel). The app uses `da
 `claude setup-token` makes a token that lasts a year, which `claude -p` reads from `CLAUDE_CODE_OAUTH_TOKEN`. `claude auth status` doesn't say when a token ends, so the app remembers the day it first saw it. It stores a fingerprint (the first 12 characters of the token's SHA-256 hash), never the token: a new token gives a new fingerprint and resets the date.
 
 ---
+
+### Tuning after the first real use
+Measured on the live server first, then fixed only what the numbers showed:
+- **The coach runs with no tools (`--tools ""`).** Claude Code sends the description of every tool it has with *every* call. A test call took ~29,600 input tokens with the defaults and ~1,500 without, for the same answer. The coach gets everything in the prompt, so it never needs a tool. Less of your Pro limit, and it can't touch anything.
+- **https through `tailscale serve`.** Tailscale gets a real certificate for `coach-vm.tailXXXX.ts.net` and passes requests to the app on `127.0.0.1:8000`. So the app no longer listens beyond the server itself (`ALLOW_LAN` off): one less open door, even behind the firewall. `/api/network` checks `tailscale serve status` to show the https address in Settings.
+- **SQLite WAL mode.** Normally a write locks the whole file and readers wait. With WAL ("write-ahead log") writes go to `coach.db-wal` first and readers keep going. The web server, the Garmin sync thread, the coach thread and the 04:00 backup all share one file, so this (plus waiting up to 15 s instead of 5 when it *is* busy) makes "database is locked" basically impossible. The catch: recent changes can sit in the `-wal` side file, so copies go through `sqlite3`'s `backup()` (never `cp`), and a restore deletes the old side files so they can't be replayed onto the restored database.
+- **swappiness 10.** The first tap after a quiet hour took ~2 s, while normal requests take 2–30 ms. Linux had moved the idle app to swap even with 500 MB of RAM free (Ubuntu's default, 60, swaps eagerly). At 10 it swaps only when memory is actually short.
+- **Not done, on purpose:** caching, running the schema once, skipping `uv run`. Measured, and each would save a millisecond or 2 MB. Not worth the extra code.
 
 ## 19. File map and reading order
 
@@ -736,7 +744,8 @@ deploy/
   coach.service  keeps the app running (systemd)
   coach-backup.service/.timer   the 04:00 backup
   restore.sh     put a backup back
-  update.sh      ship new code (yours: tasks/09)
+  update.sh      ship new code from the Mac: test, back up, push, restart, check
+  install-units.sh  copy the systemd files into place (setup.sh and update.sh use it)
 docs/server-setup.md  step-by-step server setup
 prompts/
   coaching_rules.md  the coach's system prompt: you, the rules, the tone   ← edit to change the coach

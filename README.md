@@ -161,7 +161,7 @@ Set `ALLOW_LAN=true` in `.env` and restart. Settings → **On your phone** shows
 
 Step by step in [docs/server-setup.md](docs/server-setup.md): a free Google Cloud e2-micro with **no IPv4 address** (that's what keeps it at $0), Tailscale so only your devices can reach it, a 1-year Claude token, and the app + daily backups as services. Code gets there with `git push vm main` (the server can't reach GitHub), via your `deploy/update.sh` (`tasks/09-update-script.md`).
 
-Extra `.env` settings on the server: `ALLOW_LAN=true`, `BACKUP_BUCKET`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`. Optional anywhere: `BACKUP_DIR` (default `data/backups`).
+Extra `.env` settings on the server: `BACKUP_BUCKET`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`. Optional anywhere: `BACKUP_DIR` (default `data/backups`).
 
 ## Backups
 

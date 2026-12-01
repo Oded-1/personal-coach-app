@@ -105,7 +105,7 @@ Single user (me). Runs on my Mac, or 24/7 on my own free Google Cloud VM (e2-mic
 ## Security / secrets
 - Garmin API key goes in `.env` (loaded with python-dotenv). The short-lived access token is cached in the gitignored SQLite DB (`kv` table) so the app can renew it without rewriting `.env`. **`.env` must be in `.gitignore`.** No `.env.example` (removed on purpose): the README lists every `.env` variable instead.
 - Never print, log or commit secrets. The SQLite DB file is also gitignored (it holds my personal health data).
-- The app binds to localhost by default. LAN access (for using the app from my phone) is an opt-in setting. On the server it's on, and Google's firewall + Tailscale keep it private.
+- The app binds to localhost by default. LAN access (for using the app from my phone) is an opt-in setting. On the server the app stays on localhost and `tailscale serve` gives my devices https to it; Google's firewall + Tailscale keep it private.
 - **No surprise charges on Google Cloud:** only free-tier resources (e2-micro in us-east1, standard disk ≤30 GB, no external IPv4, no snapshots, Standard storage in us-east1). Check any new cloud resource against the free tier before suggesting it.
 
 ## Project structure (suggested)
@@ -140,7 +140,7 @@ coach-app/
 7. ✅ **Watch:** send the week to Garmin through the intervals.icu API (runs as structured HR workouts, gym days as named workouts), Copy workout fallback, run analysis (zones, too-hard easy runs, efficiency) for the coach and Progress tab.
 8. ✅ **Polish:** check-ins (done / skipped + reason / swapped), Strong notes + single workouts shared as text, auto-import, PRs, profile settings + setup checklist, backup, auto-sync, PWA, error handling, tests.
 
-9. **Server + automatic backups:** free GCP e2-micro (no IPv4: it costs money; IPv6 is free), Tailscale only, systemd service, `claude setup-token` for the coach, daily backups (full DB + readable JSON of app-only data) to a Cloud Storage bucket with a 30-day lifecycle, restore script. Code reaches the server by `git push vm main` (GitHub has no IPv6). I write `deploy/update.sh`.
+9. ✅ **Server + automatic backups:** free GCP e2-micro (no IPv4: it costs money; IPv6 is free), Tailscale only, systemd service, `claude setup-token` for the coach, daily backups (full DB + readable JSON of app-only data) to a Cloud Storage bucket with a 30-day lifecycle, restore script. Code reaches the server by `git push vm main` (GitHub has no IPv6). I write `deploy/update.sh`.
 
 ## How to work with me
 - Work milestone by milestone. Before coding each one, give a short plan (a few bullets) and wait for my OK.

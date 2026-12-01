@@ -48,10 +48,11 @@ step "Backing up the server first"
 on_server 'uv run --no-dev python -m app.backup run --reason before-update'
 
 step "Sending the code"
+prev=$(on_server 'git rev-parse --short HEAD')     # what the server runs now, for a rollback
 git push vm main
 
-step "Installing packages + restarting the app"
-on_server 'uv sync --no-dev && sudo systemctl restart coach'
+step "Installing packages + service files, restarting the app"
+on_server 'uv sync --no-dev && bash deploy/install-units.sh && sudo systemctl restart coach'
 
 step "Checking the app answers"
 # The loop runs on the server (single quotes again). It tries for up to 60 s,
@@ -65,7 +66,11 @@ if on_server 'for i in $(seq 1 30); do
 else
   echo "The app didn't come back. Last log lines:"
   on_server 'journalctl -u coach -n 30 --no-pager' || true
-  echo "Your data is safe: a backup was made just before this update (bash deploy/restore.sh on the server)."
+  echo
+  echo "Your data is safe: a backup was made just before this update."
+  echo "To go back to the code that worked ($prev), run:"
+  echo "  ssh $SERVER 'cd coach-app && git reset --hard $prev && sudo systemctl restart coach'"
+  echo "(Then fix the bug on your Mac, commit, and run this script again.)"
   exit 1
 fi
 

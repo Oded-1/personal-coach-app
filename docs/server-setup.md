@@ -174,15 +174,12 @@ Add these lines (your values), save with `Ctrl+O`, `Enter`, `Ctrl+X`:
 ```
 CLAUDE_CODE_OAUTH_TOKEN=the-token-from-setup-token
 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
-ALLOW_LAN=true
 BACKUP_BUCKET=your-bucket-name
 ```
 - `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` turns off Claude Code's telemetry and
   auto-updates. Some of those services have no IPv6, so they'd only time out.
-- `ALLOW_LAN=true` makes the app listen beyond the server itself. Safe here, because Google's
-  firewall lets nothing in, so only Tailscale devices reach it.
-- If your Mac's `.env` already had `ALLOW_LAN=false`, delete that line (two lines with the same
-  name are confusing; the last one wins).
+- No `ALLOW_LAN=true`: the app only listens on the server itself, and Tailscale brings your
+  phone's traffic to it over https (step C6). If the `.env` has an `ALLOW_LAN` line, delete it.
 - Make sure there's **no** `ANTHROPIC_API_KEY` line. It would win over the token and bill the API.
 
 The app warns you (Coach tab and Settings) in the last week of the token's year. Then repeat C4.
@@ -195,12 +192,27 @@ ssh coach-vm 'bash coach-app/deploy/setup.sh'
 It takes a few minutes. It ends with "App is running" and the address to open. If it stops
 at "MISSING …", add that line to `.env` (C4) and run it again. It's safe to re-run.
 
-### C6. Open it on your phone
-- Phone: Tailscale app **on**. Turn **Wi-Fi off** for this test, to prove it works from anywhere.
-- Safari → the address from C5 (like `http://coach-vm.tailXXXX.ts.net:8000`).
-- Share → **Add to Home Screen**.
+### C6. Turn on https (one time)
+1. Tailscale admin page (login.tailscale.com) → **DNS** → make sure **MagicDNS** is on, then
+   **HTTPS Certificates → Enable**.
+2. **Mac:**
+   ```bash
+   ssh coach-vm 'sudo tailscale serve --bg 8000'
+   ```
+   Tailscale now answers `https://coach-vm.tailXXXX.ts.net` (no `:8000`) and passes each request to
+   the app on the server itself. `--bg` keeps it on after reboots. It prints the address.
 
-### C7. First backup + restore drill (do it, don't skip)
+Why: a real https address, no port to remember, and Safari treats the app as a proper secure site.
+One thing to know: https certificates are listed in public logs, so the *name*
+`coach-vm.tailXXXX.ts.net` becomes public. Nobody can reach it (only your Tailscale devices can),
+it's just a name.
+
+### C7. Open it on your phone
+- Phone: Tailscale app **on**. Turn **Wi-Fi off** for this test, to prove it works from anywhere.
+- Safari → `https://coach-vm.tailXXXX.ts.net` (Settings → On your phone shows it too).
+- Share → **Add to Home Screen**. (Had the old `http://…:8000` icon? Delete it and add the new one.)
+
+### C8. First backup + restore drill (do it, don't skip)
 1. App → Settings → **Back up now**. It should say "Backed up to the bucket".
 2. Google Cloud → your bucket → folder `coach-backups/`: two files (`.db.gz`, `.json`).
 3. Prove it restores. **Mac:**
@@ -215,7 +227,7 @@ at "MISSING …", add that line to `.env` (C4) and run it again. It's safe to re
    (bodyweight, coach_runs, plans…). That's a working backup. A real restore is
    `bash deploy/restore.sh NAME` on the VM.
 
-### C8. Your Mac copy is now old
+### C9. Your Mac copy is now old
 From now on the server has the real data. Don't keep using the app on your Mac, or you'll log
 weigh-ins in two places that never merge. For coding on the Mac, that's fine: it's a copy.
 
@@ -240,4 +252,5 @@ stop and fix it (or ask Claude) while it's cents.
 | Backups | Settings shows the last one. **VM:** `journalctl -u coach-backup`, `systemctl list-timers coach-backup` |
 | Restore | **VM:** `bash deploy/restore.sh` (lists), then `bash deploy/restore.sh NAME` |
 | Restart | **VM:** `sudo systemctl restart coach` |
+| https on/off | **VM:** `tailscale serve status`; `sudo tailscale serve --bg 8000` to turn on, `sudo tailscale serve reset` to turn off |
 | Security updates | Ubuntu installs them by itself (unattended-upgrades). Reboot now and then: `sudo reboot` |
