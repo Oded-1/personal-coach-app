@@ -97,6 +97,7 @@ Lifts are logged in the [Strong](https://www.strong.app/) app and imported from 
 - **Newer export in Downloads:** the app spots `strong_workouts*.csv` in `~/Downloads` and offers a one-tap import (Today banner or Settings).
 - **Copied into `data/`:** a newer `data/strong_workouts.csv` is imported automatically on start.
 - **One workout at a time:** in Strong open a workout → Share → copy as text, then **Log a workout from Strong…** on Today (or Settings) and paste it, or pick the `.txt` file. You see a preview before saving; adding the same workout again replaces it.
+- **Straight from Strong's share sheet (iPhone):** a Shortcut called **Send to Coach** sends the workout to the app with no copy-paste and shows a notification. Setup: [docs/strong-shortcut.md](docs/strong-shortcut.md). Settings shows when Strong data last came in and how (full export or shared workout); the coach counts either as fresh.
 
 ## Check-ins
 

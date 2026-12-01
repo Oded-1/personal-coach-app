@@ -718,6 +718,11 @@ Measured on the live server first, then fixed only what the numbers showed:
 - **swappiness 10.** The first tap after a quiet hour took ~2 s, while normal requests take 2–30 ms. Linux had moved the idle app to swap even with 500 MB of RAM free (Ubuntu's default, 60, swaps eagerly). At 10 it swaps only when memory is actually short.
 - **Not done, on purpose:** caching, running the schema once, skipping `uv run`. Measured, and each would save a millisecond or 2 MB. Not worth the extra code.
 
+### Strong from the share sheet (a Shortcut, not a share target)
+iOS only lists **installed apps** in the share sheet; a home-screen web app can't receive shares (Android's "Web Share Target" doesn't exist on iPhone). A **Shortcut** can: "Show in Share Sheet", take the shared text, `POST` it as JSON to `/api/strong/workout`, then show the `message` the route returns as a notification. Every answer has a `message`, errors included ("Not saved: …"), so the notification is never blank. Setup: `docs/strong-shortcut.md`.
+
+Freshness used to be "when was the last **CSV** import", so a workout shared right after training still looked stale. Now `strong.mark_updated()` records the newest Strong data of **any** kind (`kv` key `strong_updated`: when + how), and Settings and the coach use that. The CSV time (`strong_imported_at`) stays separate, because the "newer export in Downloads" check compares against the last export specifically.
+
 ## 19. File map and reading order
 
 ```
@@ -747,6 +752,7 @@ deploy/
   update.sh      ship new code from the Mac: test, back up, push, restart, check
   install-units.sh  copy the systemd files into place (setup.sh and update.sh use it)
 docs/server-setup.md  step-by-step server setup
+docs/strong-shortcut.md  the iPhone "Send to Coach" share-sheet shortcut
 prompts/
   coaching_rules.md  the coach's system prompt: you, the rules, the tone   ← edit to change the coach
   weekly_review.md   the weekly review task
