@@ -100,7 +100,7 @@ Lifts are logged in the [Strong](https://www.strong.app/) app and imported from 
 - **Straight from Strong's share sheet (iPhone):** a Shortcut called **Send to Coach** sends the workout to the app with no copy-paste and shows a notification. Setup (plus a weigh-in that pops up when you open Strong): [docs/phone-shortcuts.md](docs/phone-shortcuts.md). Settings shows when Strong data last came in and how (full export or shared workout); the coach counts either as fresh.
 
 ## Notifications (iPhone)
-Settings → **Notifications** → **Turn on** (open the app from its home-screen icon, https address). Three kinds, each with its own switch: **something broke** (backups failing, Claude login ending within a week), **Saturday review day** (09:00) and **evening** (21:00: a lift day planned but nothing logged). Each is sent at most once a day by a 15-minute timer on the server (`deploy/coach-notify.timer`). The rules live in `app/notify_rules.py` (task 10). Test: **Send a test notification**, or on the server `python -m app.notify facts` to see what's due.
+Settings → **Notifications** → **Turn on** (open the app from its home-screen icon, https address). Three kinds, each with its own switch: **something broke** (backups failing, Claude login ending within a week), **Saturday review day** (09:00) and **evening** (21:00: a lift day planned but nothing logged). Each is sent at most once a day by a 15-minute timer on the server (`deploy/coach-notify.timer`). The rules and their times live at the top of `app/notify_rules.py`. Test: **Send a test notification**, or on the server `python -m app.notify facts` to see what's due.
 
 ## Check-ins
 

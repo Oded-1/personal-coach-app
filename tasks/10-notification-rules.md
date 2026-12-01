@@ -1,4 +1,4 @@
-# Task 10: the notification rules (you write this)
+# Task 10: the notification rules (done: Claude wrote it, at your request)
 
 ## Goal
 Decide **which notifications are due right now**. Everything else is built: the phone

@@ -1,12 +1,9 @@
-"""Task 10: the notification rules (app/notify_rules.py). Delete the `pytestmark` line below
-when you start, then make these pass: uv run pytest tests/test_notify_rules.py -v"""
+"""The notification rules (app/notify_rules.py, tasks/10). They *are* the spec:
+e.g. 20:59 is too early for the evening reminder, and a "skipped" check-in counts."""
 
 import pytest
 
 from app.notify_rules import due
-
-pytestmark = pytest.mark.skip(reason="task 10: delete this line when you start the task")
-
 
 def facts(**changes):
     """A normal Tuesday evening: Pull A planned, nothing logged, nothing broken."""

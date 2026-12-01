@@ -1,4 +1,4 @@
-"""Which notifications are due right now. YOURS: see tasks/10-notification-rules.md.
+"""Which notifications are due right now (tasks/10-notification-rules.md).
 
 `due(facts)` gets plain values from notify.facts() (the hour, today's plan, what's logged,
 backup and login state) and returns a list of messages, each:
@@ -6,11 +6,50 @@ backup and login state) and returns a list of messages, each:
 kind is one of notify.KINDS ("broke", "saturday", "evening").
 
 You don't need to remember what was already sent: notify.run() sends each kind at most
-once a day, and skips kinds switched off in Settings. Just say what *should* be shown now.
+once a day, and skips kinds switched off in Settings. This only says what *should* show now.
 """
+
+EVENING_FROM = 21      # late enough that you'd have trained by now
+SATURDAY_FROM = 9      # review-day reminder
+BROKE_FROM = 10        # bad news waits for daytime, not 03:00
+LOGIN_WARN_DAYS = 7    # same week of warning as the app's Coach tab
 
 
 def due(facts: dict) -> list[dict]:
-    # TODO (task 10): the three rules. Until then, nothing is sent automatically
-    # (the "Send test" button in Settings still works).
-    return []
+    msgs = []
+    hour = facts["hour"]
+
+    # Evening: a lift day was planned, and neither Strong nor a check-in says anything about it.
+    if (hour >= EVENING_FROM and facts["lift_planned_today"]
+            and not facts["lifted_today"] and not facts["checkin_today"]):
+        msgs.append({
+            "kind": "evening",
+            "title": f"{facts['today_title']}: nothing logged",
+            "body": "Trained? Strong → Share → Send to Coach. Skipped? Mark it, with the reason.",
+            "url": "/",
+        })
+
+    # Saturday: review day.
+    if facts["weekday"] == "Saturday" and hour >= SATURDAY_FROM:
+        msgs.append({
+            "kind": "saturday",
+            "title": "Review day",
+            "body": "Sync Garmin, send your last Strong workout, then run the weekly review.",
+            "url": "/coach",
+        })
+
+    # Something broke: collect every problem, send them as ONE message.
+    if hour >= BROKE_FROM:
+        problems = []
+        if facts["backup_stale"]:
+            reason = f" ({facts['backup_error']})" if facts["backup_error"] else ""
+            problems.append(f"No backup has worked for 2+ days{reason}.")
+        days = facts["claude_login_days_left"]
+        if days is not None and days <= LOGIN_WARN_DAYS:
+            problems.append(f"The coach's Claude login ends in {days} day{'s' if days != 1 else ''}: "
+                            "run claude setup-token and update the server's .env.")
+        if problems:
+            msgs.append({"kind": "broke", "title": "Something needs fixing",
+                         "body": " ".join(problems), "url": "/settings"})
+
+    return msgs

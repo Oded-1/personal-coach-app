@@ -726,7 +726,7 @@ Freshness used to be "when was the last **CSV** import", so a workout shared rig
 ### Push notifications (`app/notify.py`, rules in `app/notify_rules.py`)
 - **Who delivers:** Apple. The phone *subscribes* (Settings → Turn on): it asks Apple's push service for a private URL plus two encryption keys and gives them to us (`push_subs` table). To notify, the server encrypts the message with those keys and POSTs it to that URL, signed with our own key pair ("VAPID", made once, stored in `kv`; the private half is kept out of the JSON backups). That's why it works with Tailscale off on the phone: the server talks to Apple, Apple talks to the phone. (Checked first: Apple's push service has IPv6, so the IPv6-only server reaches it.)
 - **The service worker** (`static/sw.js`, served at `/sw.js` so it covers every page) is a small script iOS keeps even when the app is closed. It shows the notification and opens the app on tap. iOS only allows all this for a home-screen app on **https**, and only asks permission after a tap, so it's a button.
-- **When:** a systemd timer runs `python -m app.notify run` every 15 minutes. `facts()` turns the database into plain values (hour, weekday, today's plan, logged or not, backup state, days of Claude login left); `notify_rules.due(facts)` (yours) returns what should show; `run()` drops kinds switched off in Settings and kinds already sent today. Splitting it this way keeps the rules a **pure function**: same facts in, same messages out, so they're trivial to test without a phone or a clock.
+- **When:** a systemd timer runs `python -m app.notify run` every 15 minutes. `facts()` turns the database into plain values (hour, weekday, today's plan, logged or not, backup state, days of Claude login left); `notify_rules.due(facts)` returns what should show; `run()` drops kinds switched off in Settings and kinds already sent today. Splitting it this way keeps the rules a **pure function**: same facts in, same messages out, so they're trivial to test without a phone or a clock.
 - **No AI:** every message comes from rules. The coach still only runs on a tap.
 
 ## 19. File map and reading order
@@ -751,7 +751,7 @@ app/
   profile.py     your profile (kv table, Pydantic)
   backup.py      daily backups, bucket upload, check, restore
   notify.py      push notifications: keys, subscriptions, sending, facts, the 15-min run
-  notify_rules.py  which notifications are due (yours: tasks/10)
+  notify_rules.py  which notifications are due (rules + times at the top)
 deploy/
   setup.sh       one-time server setup (run on the VM)
   coach.service  keeps the app running (systemd)
