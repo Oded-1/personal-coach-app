@@ -14,10 +14,8 @@ let skipOpen = false;
 // What you actually did today, from Strong: each exercise, its sets, PRs and your notes.
 function loggedHtml(w) {
   const prs = w.prs.length ? ` · 🏆 ${w.prs.length} PR${w.prs.length > 1 ? "s" : ""}` : "";
-  // A green banner on top, so "done" is obvious at a glance; the details follow.
-  return `<div class="logged-banner"><span class="tick">✓</span><div>
-      <div class="big">Workout done</div>
-      <div class="small">Logged in Strong · ${w.set_count} sets${prs}</div></div></div>
+  // One green line on top: noticeable, not shouting. The details follow.
+  return `<div class="logged-banner"><span class="done">✓ Done</span> · Logged in Strong · ${w.set_count} sets${prs}</div>
     <div class="logged">
     <ul>${w.exercises.map((e) => `<li>${esc(e.exercise)}${prBadge(e.pr)}<div class="sets">${esc(e.sets.join(", "))}</div></li>`).join("")}</ul>
     ${w.notes.map((n) => `<p class="note-line">📝 ${n.exercise ? `${esc(n.exercise)}: ` : ""}${esc(n.note)}</p>`).join("")}

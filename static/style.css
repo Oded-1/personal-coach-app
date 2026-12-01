@@ -994,15 +994,10 @@ details .row + .row::before { left: 20px; }
 footer { margin-top: 8px; text-align: center; font-size: 12px; color: var(--tertiary); }
 .value.bad { color: var(--red); }
 
-/* Today: "done, logged in Strong" banner. Loud on purpose: you should see it from across the room. */
+/* Today: "done, logged in Strong" line. A soft green tint: easy to spot, not loud. */
 .logged-banner {
-  display: flex; align-items: center; gap: 12px; margin: 0 16px 4px; padding: 12px 14px;
-  border-radius: 12px; background: color-mix(in srgb, var(--green) 16%, transparent);
+  margin: 0 16px 2px; padding: 8px 12px; border-radius: 10px; font-size: 13px; color: var(--secondary);
+  background: color-mix(in srgb, var(--green) 9%, transparent);
 }
-.logged-banner .tick {
-  flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
-  background: var(--green); color: #fff; font-size: 18px; font-weight: 700;
-}
-.logged-banner .big { font-size: 17px; font-weight: 700; color: var(--green); }
-.logged-banner .small { font-size: 13px; color: var(--secondary); }
+.logged-banner .done { color: var(--green); font-weight: 600; }
 .logged::before { display: none; }   /* the banner already separates it from the title */
