@@ -19,8 +19,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
-from app import (backup, bodyweight, checkins, coach, db, garmin, intervals, plan, profile, progress, readiness,
-                 strong, week)
+from app import (backup, bodyweight, checkins, coach, db, garmin, intervals, notify, plan, profile, progress,
+                 readiness, strong, week)
 
 # Read settings/secrets from .env into environment variables.
 # Existing environment variables win, so .env never overrides something set on purpose.
@@ -488,9 +488,10 @@ def post_bodyweight(weigh_in: WeighIn):
     conn = db.connect()
     try:
         saved = bodyweight.log_weight(conn, weigh_in.weight_kg, weigh_in.date)
-        return {"saved": saved, **bodyweight.recent(conn)}
+        # `message`: shown as a notification by the iPhone weigh-in shortcut (docs/phone-shortcuts.md).
+        return {"saved": saved, **bodyweight.recent(conn), "message": f"Weighed in: {weigh_in.weight_kg:g} kg"}
     except bodyweight.BodyweightError as e:
-        return JSONResponse({"error": str(e)}, status_code=400)
+        return JSONResponse({"error": str(e), "message": f"Not saved: {e}"}, status_code=400)
     finally:
         conn.close()
 
@@ -618,7 +619,7 @@ def preview_workout(body: WorkoutText):
 @app.post("/api/strong/workout")
 def save_workout(body: WorkoutText):
     """Save one workout shared from Strong. Used by the paste sheet in Settings and by the
-    iPhone share-sheet shortcut (docs/strong-shortcut.md), which shows `message` as a
+    iPhone share-sheet shortcut (docs/phone-shortcuts.md), which shows `message` as a
     notification, so every answer, good or bad, has one."""
     conn = db.connect()
     try:
@@ -759,6 +760,78 @@ def backup_status():
 def backup_now():
     """The "Back up now" button. Same as the daily timer on the server."""
     return backup.run("button")
+
+
+# --- push notifications (app/notify.py) ---------------------------------------------------------
+
+@app.get("/sw.js")
+def service_worker() -> FileResponse:
+    """The service worker must be served from the site root (not /static/) so it covers every
+    page. no-cache: the phone re-checks it on each visit and picks up changes."""
+    return FileResponse(STATIC_DIR / "sw.js", media_type="text/javascript",
+                        headers={"Cache-Control": "no-cache"})
+
+
+class PushSub(BaseModel):
+    subscription: dict
+    device: str | None = None
+
+
+@app.get("/api/push")
+def push_status():
+    conn = db.connect()
+    try:
+        return {**notify.status(conn), "public_key": notify.keys(conn)[0]}
+    finally:
+        conn.close()
+
+
+@app.post("/api/push/subscribe")
+def push_subscribe(body: PushSub):
+    conn = db.connect()
+    try:
+        notify.subscribe(conn, body.subscription, (body.device or "")[:40] or None)
+        return notify.status(conn)
+    except notify.PushError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    finally:
+        conn.close()
+
+
+class PushEndpoint(BaseModel):
+    endpoint: str
+
+
+@app.post("/api/push/unsubscribe")
+def push_unsubscribe(body: PushEndpoint):
+    conn = db.connect()
+    try:
+        notify.unsubscribe(conn, body.endpoint)
+        return notify.status(conn)
+    finally:
+        conn.close()
+
+
+@app.post("/api/push/prefs")
+def push_prefs(body: dict):
+    conn = db.connect()
+    try:
+        return {"prefs": notify.set_prefs(conn, body)}
+    finally:
+        conn.close()
+
+
+@app.post("/api/push/test")
+def push_test():
+    conn = db.connect()
+    try:
+        r = notify.send(conn, "Coach", "Test notification. If you see this, it works.")
+        if not r["sent"]:
+            return JSONResponse({"error": "Nothing was delivered. " + ("; ".join(r["errors"]) or
+                                 "No device has notifications on."), **r}, status_code=502)
+        return r
+    finally:
+        conn.close()
 
 
 @app.get("/api/network")

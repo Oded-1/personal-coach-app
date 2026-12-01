@@ -46,7 +46,7 @@ PERSONAL_TABLES = ["coach_runs", "plans", "checkins", "bodyweight"]
 # Columns that hold JSON text: decoded in the JSON backup so it's readable, not "{\"a\":..."
 JSON_COLUMNS = {"response_json", "plan_json"}
 # Never write secrets into the readable file. (The Garmin token is short-lived anyway.)
-SECRET_KEYS = {"garmin_token", "garmin_token_exp"}
+SECRET_KEYS = {"garmin_token", "garmin_token_exp", "vapid_private"}
 
 KEEP_LOCAL_DAYS = 14
 STALE_AFTER = timedelta(days=2)       # warn when the last good backup is older than this

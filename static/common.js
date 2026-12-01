@@ -339,3 +339,10 @@ function workoutHeadHtml(day, titleTag = "h2") {
     ${metaHtml(day)}
   </div>`;
 }
+
+// --- service worker (push notifications) --------------------------------------------------
+// Registered on every page so the phone always has it. Browsers only allow it on https
+// (or localhost), so on a plain http address this quietly does nothing.
+if ("serviceWorker" in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+}

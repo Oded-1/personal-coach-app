@@ -1,0 +1,11 @@
+[Unit]
+Description=Personal coach: send due push notifications
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=__USER__
+WorkingDirectory=__APP_DIR__
+Environment=UV_PYTHON_DOWNLOADS=never
+Environment=PATH=__HOME__/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=__HOME__/.local/bin/uv run --no-dev python -m app.notify run

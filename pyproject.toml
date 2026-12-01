@@ -9,6 +9,7 @@ dependencies = [
     "uvicorn[standard]>=0.30", # the server that runs FastAPI
     "python-dotenv>=1.0",      # loads secrets/settings from .env
     "httpx>=0.29.0",
+    "pywebpush>=2.0",
 ]
 
 [dependency-groups]

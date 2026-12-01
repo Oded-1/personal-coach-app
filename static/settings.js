@@ -257,6 +257,91 @@ async function loadNetwork() {
   } catch { /* optional */ }
 }
 
+// --- notifications ---------------------------------------------------------------------------
+// The phone subscribes with Apple's push service and gives us that subscription; the server
+// sends through it (app/notify.py). iOS only allows this in the home-screen app, and only
+// after a tap (that's why it's a button, not automatic).
+
+function urlKey(b64) {          // the server's public key, in the byte form the browser wants
+  const pad = "=".repeat((4 - (b64.length % 4)) % 4);
+  const raw = atob((b64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
+
+async function currentSub() {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return null;
+  const reg = await navigator.serviceWorker.getRegistration("/");
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+
+async function loadPush() {
+  const supported = window.isSecureContext && "serviceWorker" in navigator && "PushManager" in window;
+  let s;
+  try { s = await api("/api/push"); } catch { return; }
+  const sub = supported ? await currentSub() : null;
+  const on = Boolean(sub) && Notification.permission === "granted";
+  $("push-state").textContent = on ? "On" : supported && Notification.permission === "denied" ? "Blocked" : "Off";
+  $("push-kinds").innerHTML = Object.entries(s.kinds).map(([k, label]) =>
+    `<label class="row"><span>${esc(label)}</span><input type="checkbox" class="toggle" data-kind="${k}"${s.prefs[k] ? " checked" : ""}></label>`).join("");
+  $("push-kinds").querySelectorAll("[data-kind]").forEach((box) => {
+    box.onchange = () => api("/api/push/prefs", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ [box.dataset.kind]: box.checked }) }).catch((e) => toast(e.message, "bad"));
+  });
+  $("push-btn").hidden = !supported;
+  $("push-btn").textContent = on ? "Turn off on this device" : "Turn on notifications";
+  $("push-btn").onclick = () => (on ? pushOff(sub) : pushOn(s.public_key));
+  $("push-test").hidden = !s.devices.length;
+  const others = s.devices.length ? ` On: ${s.devices.join(", ")}.` : "";
+  $("push-footer").textContent = !supported
+    ? "On iPhone: open the app from its home-screen icon (https address), then turn notifications on here."
+    : Notification.permission === "denied"
+      ? "Notifications are blocked: iPhone Settings → Notifications → Coach → Allow."
+      : "Sent by the server, even when the app is closed or Tailscale is off." + others;
+}
+
+async function pushOn(publicKey) {
+  try {
+    if (await Notification.requestPermission() !== "granted") { loadPush(); return; }
+    const reg = await navigator.serviceWorker.register("/sw.js");
+    await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlKey(publicKey) });
+    const device = /iPhone/.test(navigator.userAgent) ? "iPhone" : /iPad/.test(navigator.userAgent) ? "iPad"
+      : /Mac/.test(navigator.userAgent) ? "Mac" : "Browser";
+    await api("/api/push/subscribe", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ subscription: sub.toJSON(), device }) });
+    toast("Notifications on. Try “Send a test notification”.");
+  } catch (err) {
+    toast(err.message || "Couldn't turn notifications on.", "bad");
+  }
+  loadPush();
+}
+
+async function pushOff(sub) {
+  try {
+    if (sub) {
+      await api("/api/push/unsubscribe", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ endpoint: sub.endpoint }) });
+      await sub.unsubscribe();
+    }
+    toast("Notifications off on this device.");
+  } catch (err) {
+    toast(err.message, "bad");
+  }
+  loadPush();
+}
+
+$("push-test").addEventListener("click", async (e) => {
+  e.target.disabled = true;
+  try {
+    const r = await api("/api/push/test", { method: "POST" });
+    toast(`Sent to ${r.sent} device${r.sent === 1 ? "" : "s"}.`);
+  } catch (err) {
+    toast(err.message, "bad");
+  } finally {
+    e.target.disabled = false;
+  }
+});
+
 // --- backups ---------------------------------------------------------------------------------
 
 function whenText(iso) {
@@ -334,4 +419,5 @@ loadStrong();
 loadSync();
 loadNetwork();
 loadBackup();
+loadPush();
 loadSetup();

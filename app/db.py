@@ -82,6 +82,15 @@ CREATE TABLE IF NOT EXISTS sync_state (
 
 -- Small key/value store. Holds the short-lived Garmin access token so an app
 -- restart doesn't need a new one. Lives in the gitignored DB, never in logs.
+-- Phones/browsers that turned on notifications. `endpoint` is the push service URL
+-- (Apple's, for an iPhone) that delivers to that one device; `keys` encrypt the message.
+CREATE TABLE IF NOT EXISTS push_subs (
+    endpoint    TEXT PRIMARY KEY,
+    keys        TEXT NOT NULL,        -- JSON {"p256dh", "auth"}
+    device      TEXT,                 -- e.g. "iPhone", just for showing in Settings
+    created_at  TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS kv (
     key         TEXT PRIMARY KEY,
     value       TEXT NOT NULL,
