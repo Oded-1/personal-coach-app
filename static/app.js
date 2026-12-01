@@ -14,8 +14,11 @@ let skipOpen = false;
 // What you actually did today, from Strong: each exercise, its sets, PRs and your notes.
 function loggedHtml(w) {
   const prs = w.prs.length ? ` · 🏆 ${w.prs.length} PR${w.prs.length > 1 ? "s" : ""}` : "";
-  return `<div class="logged">
-    <h3>Logged in Strong · ${w.set_count} sets${prs}</h3>
+  // A green banner on top, so "done" is obvious at a glance; the details follow.
+  return `<div class="logged-banner"><span class="tick">✓</span><div>
+      <div class="big">Workout done</div>
+      <div class="small">Logged in Strong · ${w.set_count} sets${prs}</div></div></div>
+    <div class="logged">
     <ul>${w.exercises.map((e) => `<li>${esc(e.exercise)}${prBadge(e.pr)}<div class="sets">${esc(e.sets.join(", "))}</div></li>`).join("")}</ul>
     ${w.notes.map((n) => `<p class="note-line">📝 ${n.exercise ? `${esc(n.exercise)}: ` : ""}${esc(n.note)}</p>`).join("")}
   </div>`;
@@ -72,7 +75,8 @@ async function loadToday() {
     } else {
       body = (rest ? '<p class="rest-message">Nothing to lift today. Eat well and sleep early.</p>' : "") + planned;
     }
-    card.innerHTML = workoutHeadHtml(t.day) + body + checkinHtml(t.day, log);
+    // Check-in right under the title (not below a long plan), so you see it without scrolling.
+    card.innerHTML = workoutHeadHtml(t.day) + checkinHtml(t.day, log) + body;
     card.querySelectorAll("[data-check]").forEach((b) => {
       b.onclick = () => {
         if (b.dataset.check === "skipped") { skipOpen = !skipOpen; loadToday(); return; }
