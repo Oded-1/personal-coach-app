@@ -234,7 +234,7 @@ stop and fix it (or ask Claude) while it's cents.
 
 | What | How |
 |---|---|
-| Ship new code | **Mac:** `bash deploy/update.sh` (you write it: `tasks/09-update-script.md`) |
+| Ship new code | **Mac:** `bash deploy/update.sh` (commit first; it tests, backs up, pushes, restarts, checks, and copies the backup to `~/CoachBackups`) |
 | Upload a Strong export | On the phone: Strong → Export → save to Files → app Settings → Upload |
 | Is it running? Logs | **VM:** `systemctl status coach`, `journalctl -u coach -f` |
 | Backups | Settings shows the last one. **VM:** `journalctl -u coach-backup`, `systemctl list-timers coach-backup` |
