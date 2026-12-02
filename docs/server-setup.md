@@ -70,6 +70,11 @@ Compute Engine → VM instances → your VM → **Delete**. Then check that noth
   free. This is the #1 surprise charge.)
 - **Data protection / Backups:** choose **No backups / no snapshot schedule**. Snapshots cost
   money; the app does its own backups.
+- **Observability:** untick **Install Ops Agent**. It's installed through VM Manager (a few
+  cents a month), can't upload anyway (the VM's default permissions don't allow it), and then
+  retries nonstop: ~4 GB/day of traffic, 10k error lines an hour, 84 MB of RAM. Already have
+  it? Set the VM's metadata `enable-osconfig` to `FALSE`, then
+  `sudo apt-get remove -y google-cloud-ops-agent` on the VM.
 - **Networking → Network interfaces → edit the default one:**
   - Network `coach-net`, Subnetwork `coach-east`
   - IP stack type **IPv4 and IPv6 (dual-stack)**
