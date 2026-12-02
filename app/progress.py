@@ -3,11 +3,16 @@
 "Best set" = the set with the highest estimated 1RM (your estimate_1rm in
 app/lifts.py), so a heavy 5 and a lighter 8 can be compared on one scale.
 Warm-up sets (W) are ignored.
+
+Everything here only counts sets from your "progress counts from" date on (Settings → Strong
+workouts, kv `progress_from`). Older sets stay in the database, they just don't show up in
+charts, PRs, stalled lifts or the coach's lift progress. No date set = all history.
 """
 
 import sqlite3
 from datetime import date, timedelta
 
+from app import db
 from app.lifts import estimate_1rm
 
 STALL_DAYS = 21        # no new best for 3+ weeks = stalled (CLAUDE.md rule)
@@ -15,12 +20,35 @@ LOOKBACK_DAYS = 90     # what counts as "recent" when looking for bests
 MIN_SESSIONS = 3       # need at least this many sessions before calling anything stalled
 
 
+def start_date(conn: sqlite3.Connection) -> date | None:
+    """The first day progress counts from, or None for all history."""
+    raw = db.kv_get(conn, "progress_from")
+    return date.fromisoformat(raw) if raw else None
+
+
+def set_start_date(conn: sqlite3.Connection, day: date | None) -> date | None:
+    if day is None:
+        conn.execute("DELETE FROM kv WHERE key = 'progress_from'")
+    else:
+        if day > date.today():
+            raise ValueError("The start date can't be in the future.")
+        db.kv_set(conn, "progress_from", day.isoformat())
+    conn.commit()
+    return day
+
+
+def _floor(conn: sqlite3.Connection, since: date | None) -> str:
+    """The later of `since` and the start date, as an ISO string for SQL."""
+    days = [d for d in (since, start_date(conn)) if d]
+    return max(days).isoformat() if days else "0000"
+
+
 def exercises(conn: sqlite3.Connection) -> list[dict]:
-    """Every exercise you've logged, most-trained first (for the picker)."""
+    """Every exercise you've logged since the start date, most-trained first (for the picker)."""
     return [dict(r) for r in conn.execute(
         "SELECT exercise, COUNT(DISTINCT workout_start) AS sessions, MAX(date) AS last "
-        "FROM strong_sets WHERE set_order != 'W' GROUP BY exercise "
-        "ORDER BY sessions DESC, last DESC"
+        "FROM strong_sets WHERE set_order != 'W' AND date >= ? GROUP BY exercise "
+        "ORDER BY sessions DESC, last DESC", (_floor(conn, None),)
     )]
 
 
@@ -29,7 +57,7 @@ def best_sets(conn: sqlite3.Connection, exercise: str, since: date | None = None
     rows = conn.execute(
         "SELECT workout_start, date, weight_kg, reps FROM strong_sets "
         "WHERE exercise = ? AND set_order != 'W' AND date >= ? ORDER BY workout_start",
-        (exercise, since.isoformat() if since else "0000"),
+        (exercise, _floor(conn, since)),
     ).fetchall()
     best: dict[str, dict] = {}
     for r in rows:
@@ -47,14 +75,14 @@ def personal_records(conn: sqlite3.Connection, since: date, until: date | None =
     """New bests (est. 1RM) set between `since` and `until`, newest first.
 
     A session is a PR if its best set beats every earlier session of that exercise
-    (all history, not just recent). An exercise's very first session isn't a PR:
+    (everything since the start date, not just recent). An exercise's very first session isn't a PR:
     there's nothing to beat yet.
     """
     until = until or date.max
     out = []
     for ex in exercises(conn):
         best = None
-        for s in best_sets(conn, ex["exercise"]):                 # all history, oldest first
+        for s in best_sets(conn, ex["exercise"]):                 # since the start date, oldest first
             d = date.fromisoformat(s["date"])
             if best is not None and s["e1rm"] > best["e1rm"] and since <= d <= until:
                 out.append({"exercise": ex["exercise"], "date": s["date"], "set": f"{s['weight_kg']:g} kg × {s['reps']}",

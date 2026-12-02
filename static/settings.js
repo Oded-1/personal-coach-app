@@ -135,6 +135,7 @@ function drawStrong(s) {
   $("st-sets").textContent = s.sets || "0";
   $("st-workouts").textContent = s.workouts || "0";
   $("st-last").textContent = s.last_workout ? niceDate(s.last_workout, { day: "numeric", month: "short" }) : "–";
+  $("progress-from").value = s.progress_from || "";
   const parts = [];
   // The newest Strong data of any kind: a full export, or one workout shared after training.
   if (s.updated) {
@@ -143,6 +144,9 @@ function drawStrong(s) {
     parts.push(`Last updated ${when} (${how}).`);
   }
   parts.push("In Strong: Settings → Export Data (turn on notes so your coach can read them). Re-uploading is always safe.");
+  parts.push(s.progress_from
+    ? `Progress (charts, PRs, stalled lifts, the coach) counts from ${niceDate(s.progress_from, { day: "numeric", month: "short", year: "numeric" })}; older sets stay saved.`
+    : "Progress counts all your history.");
   $("strong-caption").textContent = parts.join(" ");
   const btn = $("import-download");
   if (s.download) {
@@ -409,6 +413,19 @@ drawTheme();
 $("profile-form").addEventListener("submit", saveProfile);
 $("auto-send").addEventListener("change", saveAutoSend);
 $("strong-file").addEventListener("change", uploadStrong);
+
+// Progress start date: saved as soon as you pick a day (empty = all history).
+$("progress-from").max = new Date().toLocaleDateString("en-CA");      // YYYY-MM-DD, local time
+$("progress-from").addEventListener("change", async (e) => {
+  try {
+    const r = await api("/api/progress/start", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ start: e.target.value || null }) });
+    toast(r.progress_from ? `Progress counts from ${niceDate(r.progress_from, { day: "numeric", month: "short", year: "numeric" })}` : "Progress counts all history");
+    loadStrong();
+  } catch (err) {
+    toast(err.message, "bad");
+  }
+});
 $("import-download").addEventListener("click", importDownload);
 $("log-workout").addEventListener("click", () => openLogWorkout(() => loadStrong()));
 $("sync-btn").addEventListener("click", syncNow);

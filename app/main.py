@@ -306,6 +306,23 @@ def get_stalled():
         conn.close()
 
 
+class ProgressStart(BaseModel):
+    start: date | None = None      # None = count all history
+
+
+@app.post("/api/progress/start")
+def set_progress_start(body: ProgressStart):
+    """Lift progress (charts, PRs, stalled lifts, the coach's view) only counts sets from this date."""
+    conn = db.connect()
+    try:
+        day = progress.set_start_date(conn, body.start)
+        return {"progress_from": day.isoformat() if day else None}
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    finally:
+        conn.close()
+
+
 # --- watch (intervals.icu → Garmin) and runs -------------------------------------------------
 
 def _intervals_error(e: Exception) -> JSONResponse:
@@ -558,7 +575,9 @@ def get_strong_status():
     conn = db.connect()
     try:
         auto = strong.maybe_autoimport(conn, db.db_path().parent)   # picks up a copied-in export
-        return {**_strong_status(conn), "auto_imported": auto, "download": _download_info(conn)}
+        start = progress.start_date(conn)
+        return {**_strong_status(conn), "auto_imported": auto, "download": _download_info(conn),
+                "progress_from": start.isoformat() if start else None}
     finally:
         conn.close()
 

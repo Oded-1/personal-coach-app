@@ -528,6 +528,7 @@ All thresholds are named constants at the top of the file. Change one and run `u
 ### Lift progress (`app/progress.py`)
 - **`best_sets`:** for each session, the set with the best estimated 1RM, using **your `estimate_1rm`**. Warm-ups are ignored; bodyweight-only sets are skipped (no weight → no estimate).
 - **`stalled_lifts`:** for lifts you trained in the last 2 weeks with 3+ sessions in the last 90 days, it walks the sessions in order and remembers when the last new best happened. 21+ days ago means stalled. That's the `CLAUDE.md` rule the coach will act on.
+- **Start date ("Progress counts from", Settings → Strong workouts):** saved in the `kv` table as `progress_from`. Every query in `progress.py` goes through `_floor()`, which takes the later of "the window this caller asked for" and the start date. So one setting covers the charts, the exercise picker, PRs, stalled lifts and the coach's lift progress. Older sets aren't deleted, only ignored (clear the date to see all history again). Why: early, messy months (testing heavy singles, different exercises) made old bests that new training was measured against.
 
 ### Scrub charts (`static/charts.js`)
 The Apple Health interaction, built by hand (about 200 lines, no library):

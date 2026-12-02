@@ -152,3 +152,42 @@ def test_new_routes_answer(client):
 
 def test_readiness_route_with_no_data_is_unknown_or_rest_day(client):
     assert client.get("/api/readiness").json()["call"] in ("unknown", "rest_day")
+
+
+# --- progress start date (Settings → "Progress counts from") ---------------------------------------
+
+def test_start_date_hides_older_sets_everywhere(conn):
+    add_set(conn, "2026-10-01", "Bench", 100, 5)     # old: before the start date
+    add_set(conn, "2026-10-01", "Old Lift", 50, 8)
+    add_set(conn, "2026-11-08", "Bench", 80, 6)
+    add_set(conn, "2026-11-15", "Bench", 82.5, 6)
+    progress.set_start_date(conn, date(2026, 11, 1))
+    assert [s["date"] for s in progress.best_sets(conn, "Bench")] == ["2026-11-08", "2026-11-15"]
+    assert [e["exercise"] for e in progress.exercises(conn)] == ["Bench"]
+    # The old 100 kg × 5 doesn't count, so 82.5 kg beats 80 kg: a PR.
+    assert [p["date"] for p in progress.personal_records(conn, date(2026, 11, 1), TODAY)] == ["2026-11-15"]
+
+
+def test_a_since_later_than_the_start_date_still_wins(conn):
+    add_set(conn, "2026-11-02", "Bench", 80, 6)
+    add_set(conn, "2026-11-20", "Bench", 80, 6)
+    progress.set_start_date(conn, date(2026, 11, 1))
+    assert [s["date"] for s in progress.best_sets(conn, "Bench", date(2026, 11, 10))] == ["2026-11-20"]
+
+
+def test_no_start_date_means_all_history(conn):
+    add_set(conn, "2025-01-01", "Bench", 80, 6)
+    progress.set_start_date(conn, date(2026, 11, 1))
+    progress.set_start_date(conn, None)
+    assert progress.start_date(conn) is None
+    assert len(progress.best_sets(conn, "Bench")) == 1
+
+
+def test_start_date_route(tmp_path, monkeypatch):
+    monkeypatch.setenv("COACH_DB", str(tmp_path / "test.db"))
+    with TestClient(app) as client:
+        r = client.post("/api/progress/start", json={"start": "2026-11-01"})
+        assert r.status_code == 200 and r.json() == {"progress_from": "2026-11-01"}
+        assert client.get("/api/strong").json()["progress_from"] == "2026-11-01"
+        assert client.post("/api/progress/start", json={"start": "2999-01-01"}).status_code == 400
+        assert client.post("/api/progress/start", json={"start": None}).json() == {"progress_from": None}
