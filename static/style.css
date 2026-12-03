@@ -740,7 +740,16 @@ details .row + .row::before { left: 20px; }
 }
 
 /* chat */
-.thread { display: grid; gap: 10px; padding: 16px; }
+/* The history scrolls inside its own box (newest at the bottom), so the type box stays
+   close to the top of the page instead of under 8 long answers. */
+.thread {
+  display: grid; gap: 10px; padding: 16px;
+  position: relative;                 /* so a bubble's offsetTop is measured from the thread */
+  max-height: min(45vh, 420px);
+  overflow-y: auto;
+  overscroll-behavior: contain;       /* scrolling the chat doesn't drag the page along */
+  border-bottom: 0.5px solid var(--separator);
+}
 .bubble {
   max-width: 88%;
   padding: 10px 14px;

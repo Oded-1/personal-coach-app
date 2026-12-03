@@ -153,6 +153,14 @@ function bubbleHtml(run) {
   return `<div class="bubble me">${esc(run.question)}</div>${answer}`;
 }
 
+// The chat box scrolls on its own. Show its newest end: the bottom, or with startOfAnswer the
+// top of the coach's latest answer, so a long answer is read from its first line.
+function showNewest(startOfAnswer = false) {
+  const t = $("thread");
+  const last = t.lastElementChild;
+  t.scrollTop = startOfAnswer && last ? Math.max(0, last.offsetTop - 12) : t.scrollHeight;
+}
+
 // --- loading everything --------------------------------------------------------------------------------
 
 async function load() {
@@ -164,6 +172,7 @@ async function load() {
     const asks = runs.filter((r) => r.kind === "ask").slice(0, 8).reverse();     // oldest → newest
     $("thread").innerHTML = asks.length ? asks.map(bubbleHtml).join("")
       : `<p class="empty">Ask anything: a swap, food, a lift that's stuck, how you're doing.</p>`;
+    showNewest();
 
     const reviews = runs.filter((r) => r.kind === "review" && r.status !== "running");
     $("review-latest").innerHTML = reviews.length ? reviewHtml(reviews[0]) : "";
@@ -219,7 +228,7 @@ function wait(runId) {
       else toast(run.kind === "review" ? "Your review is ready" : "Your coach answered");
       await load();
       if (run.kind === "review") $("review-latest").scrollIntoView({ behavior: "smooth", block: "start" });
-      else $("thread").lastElementChild?.scrollIntoView({ behavior: "smooth", block: "end" });
+      else { showNewest(true); $("ask-form").scrollIntoView({ behavior: "smooth", block: "end" }); }
     } catch {
       setTimeout(tick, 4000);
     }
@@ -255,6 +264,7 @@ async function ask(event) {
     // show the question right away with a "thinking" bubble
     $("thread").querySelector(".empty")?.remove();
     $("thread").insertAdjacentHTML("beforeend", bubbleHtml({ question: q, status: "running", created_at: new Date().toISOString() }));
+    showNewest();
     wait(id);
   } catch (err) {
     toast(err.message, "bad");
