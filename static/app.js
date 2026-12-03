@@ -25,6 +25,8 @@ function loggedHtml(w) {
 // "Did you do today's workout?" Done / Skipped (why?) / Did something else.
 function checkinHtml(day, log) {
   if (log.workout) return "";                       // Strong already shows it was done
+  // Run-only day: Garmin marks the run done when the watch syncs, so no "Did you do it?".
+  if (!day.lifts.length && day.runs.length) return "";
   const c = log.checkin;
   if (c) {
     const text = c.status === "done" ? '<span class="ok">✓ Marked done</span> <span class="secondary footnote">Upload Strong to log the sets</span>'

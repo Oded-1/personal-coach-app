@@ -56,11 +56,12 @@ function doneHtml(s) {
     lines.push(esc(`✓ Ran ${r.km} km in ${r.minutes} min${r.pace ? ` · ${r.pace}/km` : ""}${r.avg_hr ? ` · ${r.avg_hr} bpm avg` : ""}`));
   }
   // Past or today, nothing logged: quick check-in buttons right on the day.
-  if (["missed", "today"].includes(s.status)) {
+  // Not on run-only days: Garmin marks those done by itself.
+  if (["missed", "today"].includes(s.status) && !s.run_only) {
     lines.push(`<span class="btns"><button class="button" type="button" data-checkin="done" data-date="${s.date}">Mark done</button>
       <button class="button" type="button" data-checkin="skipped" data-date="${s.date}">Skipped</button></span>`);
   }
-  if (s.checkin && ["done", "skipped", "swapped"].includes(s.status) && !s.lifted) {
+  if (s.checkin && ["done", "skipped", "swapped"].includes(s.status) && !s.lifted && !s.run_only) {
     lines.push(`<button class="copy-link" type="button" data-uncheck="${s.date}">Undo</button>`);
   }
   return lines.map((l) => `<div class="done-line ${s.status === "skipped" ? "skip" : ""}">${l}</div>`).join("");

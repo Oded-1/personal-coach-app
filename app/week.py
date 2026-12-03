@@ -143,6 +143,8 @@ def week_summary(conn: sqlite3.Connection, day: date, today: date) -> dict:
                       if did_lift else None,
             "runs": runs.get(iso, []),
             "runs_planned": len(d.runs),
+            # Run-only day: Garmin marks it done when the watch syncs, so no check-in buttons.
+            "run_only": bool(d.runs) and not planned_lift,
         })
 
     last_strong = conn.execute("SELECT MAX(date) FROM strong_sets").fetchone()[0]
