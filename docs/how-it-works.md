@@ -750,9 +750,10 @@ app/
   seed_plan.json your starting week
   readiness.py   train / lighter / rest rules        ← review this
   week.py        planned vs done, recovery trends
-  progress.py    best set per session, stalled lifts
+  progress.py    best set per session, stalled lifts, PRs (all from the "counts from" date)
   coach.py       snapshot → claude -p → validate → save
   watch.py       run steps → intervals.icu workout text, gym notes
+  zones.py       heart-rate zones as % of LTHR (Garmin's edges), your LTHR
   intervals.py   send the week to intervals.icu → Garmin
   checkins.py    done / skipped / swapped per day
   profile.py     your profile (kv table, Pydantic)
@@ -761,7 +762,7 @@ app/
   notify_rules.py  which notifications are due (rules + times at the top)
 deploy/
   setup.sh       one-time server setup (run on the VM)
-  coach.service  keeps the app running (systemd)
+  coach.service  keeps the app running (systemd; exit 143 = a normal stop, not a crash)
   coach-backup.service/.timer   the 04:00 backup
   coach-notify.service/.timer   notifications check, every 15 min
   restore.sh     put a backup back

@@ -19,6 +19,9 @@ Environment=PATH=__HOME__/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=__HOME__/.local/bin/uv run --no-dev python -m app.main
 Restart=always
 RestartSec=5
+# A normal stop (deploys, reboots) sends SIGTERM; uv passes it on and exits with 143
+# (128 + signal 15). That's a clean shutdown, not a crash, so don't log it as a failure.
+SuccessExitStatus=143
 
 [Install]
 WantedBy=multi-user.target

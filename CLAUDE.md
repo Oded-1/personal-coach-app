@@ -61,7 +61,14 @@ Single user (me). Runs on my Mac, or 24/7 on my own free Google Cloud VM (e2-mic
    - "Ask coach" box for quick questions (e.g. "back's tight, swap today?").
 7. **Copy for watch:** a button that formats a run workout as intervals.icu workout text so I can paste it in and sync it to my Garmin.
 
-**Later (not MVP):** scheduled automatic weekly review, nutrition logging, export/backup.
+**Built after the MVP (Dec 2026):**
+- **Push notifications** (home-screen app, iOS): only three, rule-based, no AI: *evening* (21:00, a lift day planned but nothing logged and no check-in), *Saturday* (09:00, review day), *something broke* (10:00, backups failing 2+ days or the Claude login ending within 7 days). Each kind at most once a day, switchable in Settings. Rules in `app/notify_rules.py`, plumbing in `app/notify.py`, a systemd timer every 15 min. No weigh-in reminder (I don't want one).
+- **Strong → app without copy-paste:** an iPhone Shortcut "Send to Coach" in Strong's share sheet posts the workout to `/api/strong/workout` (`docs/phone-shortcuts.md`). Strong freshness counts shared workouts, not just CSV exports.
+- **Progress start date:** Settings → Strong workouts → "Progress counts from" (kv `progress_from`, set to **1 Nov 2026**). Charts, PRs, stalled lifts and the coach's lift view ignore older sets; nothing is deleted.
+- **Heart-rate zones are % of LTHR** (`app/zones.py`, Garmin's edges), see Runs above and the intervals.icu section.
+- Today card: check-in buttons at the top; a subtle "✓ Done · Logged in Strong" line and a green pill for a finished run.
+
+**Later:** scheduled automatic weekly review, **nutrition logging** (idea discussed: weighed entries are the main, accurate path, grams × per-100 g from a food database such as Open Food Facts (barcodes, some Israeli products) or USDA; photos only as a rough estimate (portion and oil errors of 20–30%+), read by `claude -p`, which can see images, on my Pro plan; saved foods/meals for one-tap logging; kcal + protein vs 2,800 / 150 g on Today; real intake for the coach). Plan it as milestone 10 when I ask.
 
 ---
 
@@ -80,7 +87,7 @@ Single user (me). Runs on my Mac, or 24/7 on my own free Google Cloud VM (e2-mic
 ### intervals.icu (the only way plans reach the watch)
 - Garmin's Personal API can't write, so planned workouts go to **intervals.icu** (official Garmin partner, Garmin "upload workouts" on), which pushes them to Garmin Connect → watch.
 - API key in `.env` as `INTERVALS_API_KEY` (basic auth, user `API_KEY`). Docs: https://intervals.icu/api/v1/docs. `POST /api/v1/athlete/0/events/bulk?upsert=true&upsertOnUid=false&updatePlanApplied=false`, `PUT …/events/bulk-delete`. Every event this app creates has `external_id` starting with `coachapp-`; never touch other events.
-- Runs: structured workout text with HR as % of LTHR (`70-80% LTHR`; LTHR 181, must match intervals.icu's). Gym days: `WeightTraining` events with exercises in the description (Garmin shows them as notes). Only send on a button click.
+- Runs: structured workout text with HR as % of LTHR (`69-80% LTHR`). intervals.icu turns it into bpm with **its own** LTHR, so it must match the app's: intervals.icu run settings are LTHR **181**, max HR **207** and Garmin's 5 zones (set Dec 2026; Settings → intervals.icu → Test connection shows ✓). Whole percentages make the bpm ~1 under the plan (144 instead of 145): fine. Gym days: `WeightTraining` events with exercises in the description (Garmin shows them as notes). Only send on a button click.
 - **Do NOT use** unofficial libraries (python-garminconnect, garth, etc.) or log in with my Garmin password.
 - Cache pulled data in SQLite. Sync on demand ("Sync" button) plus on app start. Don't hammer the API.
 
@@ -88,7 +95,7 @@ Single user (me). Runs on my Mac, or 24/7 on my own free Google Cloud VM (e2-mic
 - **Lifts come from the Strong app's CSV export** (Strong → Settings → Export Data). It's the source of truth for sets/reps/weight; Garmin's strength data is unreliable (exercise names are guessed). Columns: `Date, Workout Name, Duration, Exercise Name, Set Order, Weight, Reps, Distance, Seconds, RPE`. Weights are in kg. With notes turned on, the export also has `Notes` and `Workout Notes` columns (imported into `strong_notes`; the coach reads them). Single workouts can also be pasted as Strong's shared text. Gotchas: `Set Order` can be `W`/`D`/`F` (warm-up/drop/failure), not just numbers; weight 0 = bodyweight exercise; `Duration` is unreliable (forgot-to-end workouts show 18h+).
 - **Bodyweight** is entered in the app (weigh-in button).
 - **Check-ins:** each day can be marked done / skipped (with a reason) / swapped. Strong data beats a check-in.
-- **Each week keeps its own plan:** the current week's plan is saved the first time the app sees that week, so applying a new plan never rewrites history.
+- **Each week keeps its own plan:** the current week's plan is saved the first time the app sees that week, so applying a new plan never rewrites history. A week with no saved plan carries over the latest earlier one (then `app/seed_plan.json`).
 
 ## Coach integration (no API credits)
 - The coach runs through the **Claude Code CLI in headless mode** (`claude -p`), using my logged-in Pro account.
@@ -107,6 +114,9 @@ Single user (me). Runs on my Mac, or 24/7 on my own free Google Cloud VM (e2-mic
 - Never print, log or commit secrets. The SQLite DB file is also gitignored (it holds my personal health data).
 - The app binds to localhost by default. LAN access (for using the app from my phone) is an opt-in setting. On the server the app stays on localhost and `tailscale serve` gives my devices https to it; Google's firewall + Tailscale keep it private.
 - **No surprise charges on Google Cloud:** only free-tier resources (e2-micro in us-east1, standard disk ≤30 GB, no external IPv4, no snapshots, Standard storage in us-east1). Check any new cloud resource against the free tier before suggesting it.
+  - **Checked Dec 2026: the real bill is $0.** Billing → Reports shows small usage (VM Manager, Network Intelligence Center) fully cancelled by savings; the overview's *Total cost* is what counts.
+  - **Ops Agent removed** (the VM creation default): it couldn't upload (no permission), retried nonstop (~4 GB/day, 84 MB RAM) and came with VM Manager charges. VM metadata `enable-osconfig=FALSE`. Don't reinstall it.
+  - **Budget emails:** there are two $1 budgets. "$1 Monthly Budget Alert" counts savings (shows $0). "budget alert" counts usage *before* savings, so it sends false "1% / 10% / 30%" alarms. I haven't decided whether to switch it to count savings or delete it.
 
 ## Project structure (suggested)
 ```
@@ -148,4 +158,12 @@ coach-app/
 - After each milestone: tell me exactly how to run and test it (Terminal commands) and what I should see.
 - Make small, focused commits with clear messages.
 - If something is ambiguous (especially Garmin API details), check the docs or ask. Don't invent.
-- Keep explanations short and casual.
+- Keep explanations short and casual. When I ask for detail, give real detail.
+- **When a change is done: commit, push to GitHub and deploy** (I've asked for this every time). Deploy = `PATH="$HOME/.local/bin:$PATH" bash deploy/update.sh` from the Mac: it checks main is clean, runs tests, backs up the server, `git push vm main`, syncs deps + systemd units, restarts, health-checks, and copies the backup to `~/CoachBackups`. It prints the rollback command if the health check fails.
+
+## Notes for Claude (environment)
+- `uv` and `claude` live in `~/.local/bin`, which isn't on the Bash tool's PATH: call them by full path. macOS has no `timeout`.
+- The server is `ssh coach-vm` (Tailscale SSH; the first connection in a while may print a login.tailscale.com check link that I must approve). App on the server: `cd coach-app`, `uv run --no-dev python -m app.…`, logs `journalctl -u coach`. Useful: `python -m app.notify facts` (what the notification rules see), `curl http://127.0.0.1:8000/api/...`.
+- The server has no `gcloud` permissions beyond its bucket; billing questions are answered in the Cloud console (Billing → Reports, group by SKU; Budgets & caps).
+- Test UI changes on a copy of the DB: `COACH_DB=<scratch copy> SYNC_ON_START=false uv run uvicorn app.main:app --port 8011`, stop it with `lsof -ti tcp:8011 | xargs kill` (never pkill). Pages fade in, so wait before screenshots. The embedded test browser can't register service workers ("unknown error fetching the script"): that's the browser, not the app.
+- My Mac's `data/coach.db` is a stale local copy; the real data is on the server.
