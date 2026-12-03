@@ -148,7 +148,7 @@
                 {
                   "label": "Easy",
                   "minutes": 35,
-                  "hr_low": 120,
+                  "hr_low": 125,
                   "hr_high": 145
                 }
               ]
@@ -204,17 +204,17 @@
         {
           "kind": "quality",
           "title": "Tempo intervals",
-          "duration_min": 43,
+          "duration_min": 36,
           "heart_rate": "175-185 on the hard parts",
-          "details": "10 min easy, then 4 × 5 min comfortably hard (you could say a few words, not chat) with 2 min easy jog between, then 5 min easy. Hard but controlled, never all-out.",
+          "details": "5 min easy, then 4 × 5 min comfortably hard (you could say a few words, not chat) with 2 min easy jog between, then 3 min easy. Hard but controlled, never all-out.",
           "blocks": [
             {
               "repeat": 1,
               "steps": [
                 {
                   "label": "Warmup",
-                  "minutes": 10,
-                  "hr_low": 120,
+                  "minutes": 5,
+                  "hr_low": 125,
                   "hr_high": 145
                 }
               ]
@@ -232,8 +232,8 @@
                 {
                   "label": "Easy jog",
                   "minutes": 2,
-                  "hr_low": 120,
-                  "hr_high": 150
+                  "hr_low": 125,
+                  "hr_high": 145
                 }
               ]
             },
@@ -242,8 +242,8 @@
               "steps": [
                 {
                   "label": "Cooldown",
-                  "minutes": 5,
-                  "hr_low": 120,
+                  "minutes": 3,
+                  "hr_low": 125,
                   "hr_high": 145
                 }
               ]

@@ -44,13 +44,13 @@ def test_easy_run_is_one_step():
 def test_repeats_get_a_header_and_blank_lines_around_them():
     text = watch.run_text(plan.load_seed(SUNDAY).days[3].runs[0], 181)   # Wednesday tempo
     assert text == (
-        "- Warmup 10m 66-80% LTHR\n"
+        "- Warmup 5m 69-80% LTHR\n"
         "\n"
         "Main set 4x\n"
         "- Tempo 5m 97-102% LTHR\n"
-        "- Easy jog 2m 66-83% LTHR\n"
+        "- Easy jog 2m 69-80% LTHR\n"
         "\n"
-        "- Cooldown 5m 66-80% LTHR"
+        "- Cooldown 3m 69-80% LTHR"
     )
 
 

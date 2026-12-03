@@ -603,13 +603,13 @@ Garmin's Personal API has **only GET endpoints** (we checked all 28): it can rea
 ### Runs: from steps to watch text (`app/watch.py`)
 Runs now have real `blocks` of `steps` in the plan (label, minutes, bpm range). `run_text()` turns them into intervals.icu's text format:
 ```
-- Warmup 10m 66-80% LTHR
+- Warmup 5m 69-80% LTHR
 
 Main set 4x
 - Tempo 5m 97-102% LTHR
-- Easy jog 2m 66-83% LTHR
+- Easy jog 2m 69-80% LTHR
 
-- Cooldown 5m 66-80% LTHR
+- Cooldown 3m 69-80% LTHR
 ```
 Gotchas from their docs: heart rate is a **percentage**, not bpm. We use **% of LTHR** (bpm ÷ 181, see "Heart-rate zones" below); intervals.icu turns it back into bpm with the LTHR in *its* settings, so the two must match (Settings → intervals.icu shows both), `m` means minutes (metres are `mtr`), and repeat blocks need a blank line before and after. Runs without steps (older coach plans) fall back to one step built from the HR text.
 
@@ -622,7 +622,7 @@ Gotchas from their docs: heart rate is a **percentage**, not bpm. We use **% of 
 
 ### Heart-rate zones (`app/zones.py`)
 - **Why % of LTHR, not % of max HR:** LTHR (lactate threshold heart rate) is where effort really changes, it moves as you get fitter (max HR barely does), and it's what your Garmin uses. One basis everywhere means "Z2" means the same thing on the watch, in the app and to the coach.
-- **The zones are Garmin's defaults:** Z1 57–69%, Z2 69–80%, Z3 80–91%, Z4 91–103%, Z5 >103% of LTHR. With LTHR 181: Z2 = 125–145 bpm, Z4 = 165–186. Your old targets fit them exactly: easy cap 145 = top of Z2, tempo 175–185 = Z4.
+- **The zones are Garmin's defaults:** Z1 57–69%, Z2 69–80%, Z3 80–91%, Z4 91–103%, Z5 >103% of LTHR. With LTHR 181: Z2 = 125–145 bpm, Z4 = 165–186. Your old targets fit them exactly: easy cap 145 = top of Z2, tempo 175–185 = Z4. Easy parts of a run (warm-up, cooldown, easy jogs) are set to exactly Z2, 125–145; warm-up at most 5 min, cooldown at most 3 (your call).
 - **Where it shows:** run steps in the plan ("175–185 bpm (Z4)"), each run's average-HR zone on Progress, the zone list in Settings, and `heart_rate_zones` in the coach's snapshot. The plan itself still stores bpm.
 - **A Python gotcha found on the way:** `week.py` already had a local variable called `zones` (time in each zone). After `from app import zones`, that local hid the module inside the function: `UnboundLocalError`. Renamed it to `in_zone`.
 
