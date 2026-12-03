@@ -24,7 +24,7 @@ from datetime import date, timedelta
 
 import httpx
 
-from app import db, plan, watch
+from app import db, plan, watch, zones
 
 BASE_URL = "https://intervals.icu"
 EXTERNAL_PREFIX = "coachapp-"      # marks events this app created; never touch anything else
@@ -75,7 +75,7 @@ def _check(r: httpx.Response, what: str) -> None:
 
 # --- building the week's events ------------------------------------------------------------------
 
-def week_events(p: plan.WeekPlan, today: date, hr_max: int) -> list[dict]:
+def week_events(p: plan.WeekPlan, today: date, lthr: int) -> list[dict]:
     """The calendar events for a week's plan: today and later days only."""
     events = []
     for i, day in enumerate(p.days):
@@ -100,15 +100,15 @@ def week_events(p: plan.WeekPlan, today: date, hr_max: int) -> list[dict]:
                 "target": "HR",
                 "start_date_local": start,
                 "name": run.title,
-                "description": watch.run_text(run, hr_max),
+                "description": watch.run_text(run, lthr),
                 "external_id": f"{EXTERNAL_PREFIX}{d.isoformat()}-run{n}",
             })
     return events
 
 
-def plan_fingerprint(p: plan.WeekPlan, hr_max: int) -> str:
-    """Changes whenever the plan (or max HR) changes: tells us if Garmin is out of date."""
-    return hashlib.sha256(f"{hr_max}|{p.model_dump_json(exclude={'source'})}".encode()).hexdigest()[:16]
+def plan_fingerprint(p: plan.WeekPlan, lthr: int) -> str:
+    """Changes whenever the plan (or LTHR) changes: tells us if Garmin is out of date."""
+    return hashlib.sha256(f"lthr{lthr}|{p.model_dump_json(exclude={'source'})}".encode()).hexdigest()[:16]
 
 
 # --- talking to intervals.icu ----------------------------------------------------------------------
@@ -119,12 +119,13 @@ def test_connection(http: httpx.Client | None = None) -> dict:
     r = c.get("/api/v1/athlete/0")
     _check(r, "connection test")
     a = r.json()
-    run_max = next((s.get("max_hr") for s in a.get("sportSettings", []) if "Run" in (s.get("types") or [])), None)
+    run = next((s for s in a.get("sportSettings", []) if "Run" in (s.get("types") or [])), {})
     return {
         "ok": True,
         "garmin_connected": bool(a.get("icu_garmin_training") or a.get("icu_garmin_health")),
         "garmin_upload_workouts": bool(a.get("icu_garmin_upload_workouts")),
-        "run_max_hr": run_max,
+        "run_max_hr": run.get("max_hr"),
+        "run_lthr": run.get("lthr"),
     }
 
 
@@ -132,8 +133,8 @@ def send_week(conn: sqlite3.Connection, day: date, today: date, http: httpx.Clie
     """Send the week containing `day` to intervals.icu (create/update), and delete
     workouts this app sent earlier for that week that are no longer in the plan."""
     p = plan.get_week(conn, day)
-    hr_max = max_hr(conn)
-    events = week_events(p, today, hr_max)
+    lthr = zones.lthr(conn)
+    events = week_events(p, today, lthr)
     c = client(http)
 
     first = max(p.week_start, today)
@@ -158,7 +159,7 @@ def send_week(conn: sqlite3.Connection, day: date, today: date, http: httpx.Clie
         _check(r, "sending workouts")
         sent = r.json()
 
-    db.kv_set(conn, f"watch_sent:{p.week_start.isoformat()}", plan_fingerprint(p, hr_max))
+    db.kv_set(conn, f"watch_sent:{p.week_start.isoformat()}", plan_fingerprint(p, lthr))
     db.kv_set(conn, "watch_last_sent_at", db.now_iso())
     problems = [f"{e.get('name')}: {e['push_errors']}" for e in sent if e.get("push_errors")]
     return {
@@ -179,21 +180,22 @@ def status(conn: sqlite3.Connection, day: date, today: date) -> dict:
     return {
         "configured": bool(api_key()),
         "max_hr": max_hr(conn),
+        "lthr": zones.lthr(conn),
         "week_start": p.week_start.isoformat(),
         "week_is_past": p.week_start + timedelta(days=6) < today,
         "last_sent_at": db.kv_get(conn, "watch_last_sent_at"),
         "week_sent": sent is not None,
-        "week_up_to_date": sent == plan_fingerprint(p, max_hr(conn)),
+        "week_up_to_date": sent == plan_fingerprint(p, zones.lthr(conn)),
     }
 
 
 def previews(conn: sqlite3.Connection, day: date) -> list[dict]:
     """The text each day would send, for the "Copy workout" fallback in the app."""
     p = plan.get_week(conn, day)
-    hr_max = max_hr(conn)
+    lthr = zones.lthr(conn)
     out = []
     for i, d in enumerate(p.days):
         for n, run in enumerate(d.runs):
             out.append({"date": p.date_of(i).isoformat(), "kind": "run", "index": n, "name": run.title,
-                        "text": watch.run_text(run, hr_max)})
+                        "text": watch.run_text(run, lthr)})
     return out

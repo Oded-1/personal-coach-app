@@ -28,7 +28,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
-from app import bodyweight, checkins, db, garmin, plan, profile, progress, readiness, strong, week
+from app import bodyweight, checkins, db, garmin, intervals, plan, profile, progress, readiness, strong, week, zones
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 PROMPTS_DIR = ROOT_DIR / "prompts"
@@ -255,6 +255,8 @@ def build_snapshot(conn: sqlite3.Connection, today: date, kind: str, question: s
         "bodyweight": {**bodyweight.recent(conn, days=28, today=today), "target_gain_per_week_kg": "0.25-0.4"},
         "recovery_last_14_days": _recovery(conn, today),
         "runs_last_28_days": week.run_details(conn, today - timedelta(days=27), today),
+        "heart_rate_zones": {"basis": "% of LTHR (same as his Garmin)", "lthr": zones.lthr(conn),
+                             "max_hr": intervals.max_hr(conn), "zones": zones.table(zones.lthr(conn))},
         "coach_history": _coach_history(conn),
     }
     if is_saturday and kind == "review":

@@ -56,10 +56,14 @@
             <select id="p-rest"><option>Saturday</option><option>Friday</option><option>Sunday</option></select></div>
           <div class="field"><label for="maxhr">Max heart rate (bpm)</label><input id="maxhr" type="number" inputmode="numeric" min="150" max="230"></div>
         </div>
+        <div class="field-grid" style="border-top: 0.5px solid var(--separator)">
+          <div class="field"><label for="lthr">Threshold heart rate, LTHR (bpm)</label><input id="lthr" type="number" inputmode="numeric" min="130" max="215"></div>
+          <div class="field"><label>Your zones (% of LTHR)</label><div id="zone-list" class="zone-list">–</div></div>
+        </div>
         <div class="field" style="border-top: 0.5px solid var(--separator)"><label for="p-goal">Goal</label><input id="p-goal" type="text" maxlength="200"></div>
         <div class="padded" style="padding: 4px 16px 16px"><button class="button filled large" type="submit">Save profile</button></div>
       </form>
-      <p class="section-footer">Your coach reads these. Max heart rate sets the watch's heart-rate zones; keep it the same as in intervals.icu.</p>
+      <p class="section-footer">Your coach reads these. Heart-rate zones are % of LTHR, like your Garmin (Garmin Connect → Heart Rate Zones). LTHR also sets the watch targets: keep it the same in Garmin and intervals.icu.</p>
     </section>
 
     <section class="section reveal" style="--i: 3">
@@ -78,6 +82,7 @@
         <div class="row"><span>Garmin connected</span><span class="value" id="iv-garmin">–</span></div>
         <div class="row"><span>Upload workouts to Garmin</span><span class="value" id="iv-upload">–</span></div>
         <div class="row"><span>Max HR in intervals.icu</span><span class="value" id="iv-maxhr">–</span></div>
+        <div class="row"><span>LTHR in intervals.icu</span><span class="value" id="iv-lthr">–</span></div>
         <label class="row"><span>Send to Garmin after applying a coach plan</span><input type="checkbox" class="toggle" id="auto-send"></label>
         <button class="row row-button" id="iv-test" type="button">Test connection</button>
       </div>

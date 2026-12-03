@@ -1,16 +1,18 @@
 """Turn planned sessions into intervals.icu workout text (for the watch).
 
 intervals.icu reads plain-text workouts (format from their Workout Builder guide):
-    - Warmup 10m 58-70% HR          one step: cue text, duration, target
+    - Warmup 10m 68-80% LTHR        one step: cue text, duration, target
                                     (blank line)
     Main set 4x                     a repeat block: header ending in "Nx",
-    - Tempo 5m 85-90% HR            then its steps,
-    - Easy jog 2m 58-73% HR
+    - Tempo 5m 97-102% LTHR         then its steps,
+    - Easy jog 2m 69-80% LTHR
                                     (blank line before and after every repeat block)
-    - Cooldown 5m 58-70% HR
+    - Cooldown 5m 68-80% LTHR
 
-Heart rate is written as % of max HR, because that's what the format supports;
-we store bpm in the plan (easier to think in) and convert with your max HR.
+Heart rate is written as % of LTHR (your threshold heart rate, app/zones.py), the same
+basis as your Garmin zones. intervals.icu turns it back into bpm with the LTHR in ITS
+settings, so that must match the app's (Settings → intervals.icu shows both).
+The format has no plain bpm; we store bpm in the plan (easier to think in) and convert.
 "m" means minutes in this format (metres would be "mtr").
 
 Gym sessions can't be structured steps on Garmin through intervals.icu: they arrive
@@ -19,6 +21,7 @@ as a named workout with the exercises in its notes. strength_text() writes those
 
 import re
 
+from app import zones
 from app.plan import Day, Lift, Run
 
 
@@ -31,20 +34,20 @@ def duration(minutes: float) -> str:
     return f"{m}m" if m else f"{s}s"
 
 
-def hr_target(low: int | None, high: int | None, max_hr: int) -> str:
-    """bpm range → "% of max HR" target. Only a cap ("under 145") → a range below it."""
+def hr_target(low: int | None, high: int | None, lthr: int) -> str:
+    """bpm range → "% of LTHR" target. Only a cap ("under 145") → a range below it."""
     if low is None and high is None:
         return ""
     if low is None:
         low = round(high * 0.85)          # "under 145" → about 123-145
     if high is None:
-        high = min(max_hr, round(low * 1.08))
-    lo, hi = round(low / max_hr * 100), round(high / max_hr * 100)
-    return f"{lo}% HR" if lo == hi else f"{lo}-{hi}% HR"
+        high = round(low * 1.08)
+    lo, hi = zones.pct(low, lthr), zones.pct(high, lthr)
+    return f"{lo}% LTHR" if lo == hi else f"{lo}-{hi}% LTHR"
 
 
-def _step_line(label: str, minutes: float, low, high, max_hr: int) -> str:
-    return " ".join(part for part in (f"- {label}", duration(minutes), hr_target(low, high, max_hr)) if part)
+def _step_line(label: str, minutes: float, low, high, lthr: int) -> str:
+    return " ".join(part for part in (f"- {label}", duration(minutes), hr_target(low, high, lthr)) if part)
 
 
 def _fallback_hr(text: str) -> tuple[int | None, int | None]:
@@ -57,14 +60,14 @@ def _fallback_hr(text: str) -> tuple[int | None, int | None]:
     return None, None
 
 
-def run_text(run: Run, max_hr: int) -> str:
+def run_text(run: Run, lthr: int) -> str:
     """A planned run as intervals.icu workout text."""
     if not run.blocks:
         low, high = _fallback_hr(run.heart_rate)
-        return _step_line(run.title, run.duration_min, low, high, max_hr)
+        return _step_line(run.title, run.duration_min, low, high, lthr)
     parts: list[str] = []
     for block in run.blocks:
-        lines = [_step_line(s.label, s.minutes, s.hr_low, s.hr_high, max_hr) for s in block.steps]
+        lines = [_step_line(s.label, s.minutes, s.hr_low, s.hr_high, lthr) for s in block.steps]
         if block.repeat > 1:
             header = f"{block.name or 'Repeat'} {block.repeat}x"
             parts.append("\n".join([header, *lines]))        # its own paragraph = blank lines around it

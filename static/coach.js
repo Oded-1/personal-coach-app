@@ -283,7 +283,7 @@ async function prefillFromLink() {
   const about = new URLSearchParams(location.search).get("about");
   if (about !== "today") return;
   try {
-    const [t, r] = await Promise.all([api("/api/today"), api("/api/readiness")]);
+    const [t, r] = await Promise.all([api("/api/today"), api("/api/readiness"), zonesReady]);
     $("question").value = `About today (${t.day.title}, readiness: ${r.title.toLowerCase()}): `;
   } catch {
     $("question").value = "About today's session: ";

@@ -7,7 +7,7 @@ from datetime import date
 import httpx
 import pytest
 
-from app import db, intervals, plan, watch, week
+from app import db, intervals, plan, watch, week, zones
 from app.plan import Run, RunBlock, RunStep
 
 SUNDAY = date(2026, 11, 29)
@@ -27,36 +27,36 @@ def test_duration(minutes, text):
     assert watch.duration(minutes) == text
 
 
-def test_hr_range_as_percent_of_max():
-    assert watch.hr_target(175, 185, 206) == "85-90% HR"
+def test_hr_range_as_percent_of_lthr():
+    assert watch.hr_target(175, 185, 181) == "97-102% LTHR"     # Garmin Z4 (Threshold)
 
 
 def test_hr_cap_only_becomes_a_range_below_it():
-    assert watch.hr_target(None, 145, 206) == "60-70% HR"   # 145 * 0.85 ≈ 123 → 60%
+    assert watch.hr_target(None, 145, 181) == "68-80% LTHR"     # 145 * 0.85 ≈ 123 → 68%; 145 = top of Z2
 
 
 def test_easy_run_is_one_step():
     run = Run(kind="easy", title="Easy", duration_min=35, heart_rate="under 145",
               blocks=[RunBlock(steps=[RunStep(label="Easy", minutes=35, hr_low=120, hr_high=145)])])
-    assert watch.run_text(run, 206) == "- Easy 35m 58-70% HR"
+    assert watch.run_text(run, 181) == "- Easy 35m 66-80% LTHR"
 
 
 def test_repeats_get_a_header_and_blank_lines_around_them():
-    text = watch.run_text(plan.load_seed(SUNDAY).days[3].runs[0], 206)   # Wednesday tempo
+    text = watch.run_text(plan.load_seed(SUNDAY).days[3].runs[0], 181)   # Wednesday tempo
     assert text == (
-        "- Warmup 10m 58-70% HR\n"
+        "- Warmup 10m 66-80% LTHR\n"
         "\n"
         "Main set 4x\n"
-        "- Tempo 5m 85-90% HR\n"
-        "- Easy jog 2m 58-73% HR\n"
+        "- Tempo 5m 97-102% LTHR\n"
+        "- Easy jog 2m 66-83% LTHR\n"
         "\n"
-        "- Cooldown 5m 58-70% HR"
+        "- Cooldown 5m 66-80% LTHR"
     )
 
 
 def test_run_without_steps_falls_back_to_one_step_from_its_hr_text():
     run = Run(kind="quality", title="Tempo", duration_min=40, heart_rate="175-185 on the hard parts")
-    assert watch.run_text(run, 206) == "- Tempo 40m 85-90% HR"
+    assert watch.run_text(run, 181) == "- Tempo 40m 97-102% LTHR"
 
 
 def test_strength_notes_list_every_exercise():
@@ -97,7 +97,7 @@ class FakeIntervals:
             return httpx.Response(200, json=[{**e, "id": n} for n, e in enumerate(json.loads(request.content))])
         if request.method == "GET" and path == "/api/v1/athlete/0":
             return httpx.Response(200, json={"icu_garmin_training": True, "icu_garmin_upload_workouts": True,
-                                             "sportSettings": [{"types": ["Run"], "max_hr": 206}]})
+                                             "sportSettings": [{"types": ["Run"], "max_hr": 206, "lthr": 181}]})
         return httpx.Response(404)
 
     def client(self):
@@ -141,9 +141,9 @@ def test_status_tracks_whether_the_watch_is_up_to_date(conn):
     assert s["week_sent"] is True and s["week_up_to_date"] is False
 
 
-def test_changing_max_hr_makes_the_watch_out_of_date(conn):
+def test_changing_lthr_makes_the_watch_out_of_date(conn):
     intervals.send_week(conn, SUNDAY, SUNDAY, http=FakeIntervals().client())
-    intervals.set_max_hr(conn, 200)
+    zones.set_lthr(conn, 185)
     assert intervals.status(conn, SUNDAY, SUNDAY)["week_up_to_date"] is False
 
 
@@ -160,7 +160,8 @@ def test_max_hr_must_be_sensible(conn):
 
 def test_connection_test_reads_garmin_settings():
     r = intervals.test_connection(http=FakeIntervals().client())
-    assert r == {"ok": True, "garmin_connected": True, "garmin_upload_workouts": True, "run_max_hr": 206}
+    assert r == {"ok": True, "garmin_connected": True, "garmin_upload_workouts": True,
+                 "run_max_hr": 206, "run_lthr": 181}
 
 
 # --- run analysis ------------------------------------------------------------------------------------------

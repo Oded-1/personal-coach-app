@@ -17,7 +17,7 @@ Single user (me). Runs on my Mac, or 24/7 on my own free Google Cloud VM (e2-mic
 - **Effort:** I like taking sets to failure; it fuels my sessions. Don't take that away completely.
 - **Favourite exercises (keep these):** Pull: pull-ups, T-bar row, biceps curls (cable or dumbbell). Push: bench press, incline dumbbell press, fly, overhead press, lateral raises, dips. Abs: crunch machine, leg raises.
 - **Legs:** I don't like training them and skip leg day (soreness from running was also an excuse). Plans must make legs hard to skip: short and simple.
-- **Runs:** 5k best ~26 min, max HR 206 (checked Nov 2026). Running is hard to start but I enjoy beach runs.
+- **Runs:** 5k best ~26 min, max HR 206 (checked Nov 2026; Garmin says 207). **LTHR 181** (Garmin, Dec 2026). **Heart-rate zones are % of LTHR, like my Garmin** (Z1 57–69 · Z2 69–80 · Z3 80–91 · Z4 91–103 · Z5 >103%), never % of max HR. Running is hard to start but I enjoy beach runs.
 - **Lower back:** gets irritated under really heavy loads. **No deadlifts**, and avoid heavy spinal loading in general. I also just prefer other exercises. Prefer machines, supported and unilateral options for legs and back. No other pain.
 - **Nutrition:** clearly under-eating, I estimate ~1800 kcal and ~120 g protein (probably underestimated, since weight is stable). Not tracking: I couldn't find a good tracking app that works in Israel (MyNetDiary doesn't). I'd track if I had a good way.
 - **Sleep:** usually regular; the 3–4 h nights in Nov 2026 were outliers.
@@ -80,7 +80,7 @@ Single user (me). Runs on my Mac, or 24/7 on my own free Google Cloud VM (e2-mic
 ### intervals.icu (the only way plans reach the watch)
 - Garmin's Personal API can't write, so planned workouts go to **intervals.icu** (official Garmin partner, Garmin "upload workouts" on), which pushes them to Garmin Connect → watch.
 - API key in `.env` as `INTERVALS_API_KEY` (basic auth, user `API_KEY`). Docs: https://intervals.icu/api/v1/docs. `POST /api/v1/athlete/0/events/bulk?upsert=true&upsertOnUid=false&updatePlanApplied=false`, `PUT …/events/bulk-delete`. Every event this app creates has `external_id` starting with `coachapp-`; never touch other events.
-- Runs: structured workout text with HR as % of max HR (max HR 206). Gym days: `WeightTraining` events with exercises in the description (Garmin shows them as notes). Only send on a button click.
+- Runs: structured workout text with HR as % of LTHR (`70-80% LTHR`; LTHR 181, must match intervals.icu's). Gym days: `WeightTraining` events with exercises in the description (Garmin shows them as notes). Only send on a button click.
 - **Do NOT use** unofficial libraries (python-garminconnect, garth, etc.) or log in with my Garmin password.
 - Cache pulled data in SQLite. Sync on demand ("Sync" button) plus on app start. Don't hammer the API.
 

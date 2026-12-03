@@ -89,7 +89,7 @@ async function loadWeek() {
   try {
     const day = isoDate(shownDay);
     const [p, s, prs] = await Promise.all([api(`/api/plan?day=${day}`), api(`/api/week-summary?day=${day}`),
-                                           api("/api/progress/prs?days=60").catch(() => [])]);
+                                           api("/api/progress/prs?days=60").catch(() => []), zonesReady]);
     prsByDate = {};
     for (const pr of prs) (prsByDate[pr.date] ||= []).push(pr);
     const fmt = { day: "numeric", month: "short" };

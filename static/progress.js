@@ -129,7 +129,7 @@ async function loadRuns() {
     const flag = r.too_hard ? ` · <span class="flag">too hard: avg ${r.avg_hr} over the ${r.hr_cap} cap</span>` : "";
     return `<div class="run-row">
       <div class="top"><strong>${niceDate(r.date)}</strong><span>${r.km} km · ${r.pace}/km</span></div>
-      <div class="sub">${planned} · ${r.avg_hr ?? "–"} bpm avg${r.cadence ? ` · ${r.cadence} spm` : ""}${flag}</div>
+      <div class="sub">${planned} · ${r.avg_hr ?? "–"} bpm avg${r.avg_hr_zone ? ` (${r.avg_hr_zone})` : ""}${r.cadence ? ` · ${r.cadence} spm` : ""}${flag}</div>
       ${zones}
     </div>`;
   }).join("");

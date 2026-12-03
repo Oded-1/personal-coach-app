@@ -14,7 +14,7 @@ import re
 import sqlite3
 from datetime import date, timedelta
 
-from app import checkins, plan
+from app import checkins, plan, zones
 
 RUN_TYPES = ("running", "treadmill_running", "trail_running", "track_running", "indoor_running")
 
@@ -173,7 +173,8 @@ def _hr_cap(run) -> int | None:
 def run_details(conn: sqlite3.Connection, since: date, today: date) -> list[dict]:
     """Every run since `since`, analysed: zones, cadence, efficiency, and vs the plan.
 
-    - zones_pct: share of the run's time in Garmin's heart-rate zones 1-5.
+    - zones_pct: share of the run's time in Garmin's heart-rate zones 1-5 (% of LTHR).
+    - avg_hr_zone: which of those zones the average HR is in (app/zones.py).
     - m_per_beat: metres covered per heartbeat (speed ÷ heart rate). At the same effort,
       a rising number means your aerobic fitness is improving.
     - planned / hr_cap / too_hard: what the plan said that day. An easy run whose average
@@ -181,14 +182,15 @@ def run_details(conn: sqlite3.Connection, since: date, today: date) -> list[dict
     """
     marks = ",".join("?" for _ in RUN_TYPES)
     out = []
+    threshold = zones.lthr(conn)
     for r in conn.execute(
         f"SELECT activity_id, date, type_key, distance_m, duration_s, avg_speed_mps, avg_hr, max_hr, raw "
         f"FROM garmin_activities WHERE date >= ? AND date <= ? AND type_key IN ({marks}) ORDER BY start_local",
         (since.isoformat(), today.isoformat(), *RUN_TYPES),
     ):
         raw = json.loads(r["raw"])
-        zones = [raw.get(f"hrTimeInZone_{z}") or 0 for z in range(1, 6)]
-        total = sum(zones)
+        in_zone = [raw.get(f"hrTimeInZone_{z}") or 0 for z in range(1, 6)]
+        total = sum(in_zone)
         run_day = date.fromisoformat(r["date"])
         p = plan.get_week(conn, run_day)
         planned_runs = p.days[(run_day - p.week_start).days].runs
@@ -203,8 +205,9 @@ def run_details(conn: sqlite3.Connection, since: date, today: date) -> list[dict
             "minutes": round((r["duration_s"] or 0) / 60),
             "pace": pace(r["avg_speed_mps"]),
             "avg_hr": round(r["avg_hr"]) if r["avg_hr"] else None,
+            "avg_hr_zone": zones.zone_of(r["avg_hr"], threshold) if r["avg_hr"] else None,
             "max_hr": round(r["max_hr"]) if r["max_hr"] else None,
-            "zones_pct": [round(z / total * 100) for z in zones] if total else None,
+            "zones_pct": [round(z / total * 100) for z in in_zone] if total else None,
             "cadence": round(raw["averageRunningCadenceInStepsPerMinute"]) if raw.get("averageRunningCadenceInStepsPerMinute") else None,
             "aerobic_effect": raw.get("aerobicTrainingEffect"),
             "anaerobic_effect": raw.get("anaerobicTrainingEffect"),

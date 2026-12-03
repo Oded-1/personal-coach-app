@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
-from app import (backup, bodyweight, checkins, coach, db, garmin, intervals, notify, plan, profile, progress,
+from app import (backup, bodyweight, checkins, coach, db, garmin, intervals, notify, plan, profile, progress, zones,
                  readiness, strong, week)
 
 # Read settings/secrets from .env into environment variables.
@@ -383,6 +383,33 @@ def save_max_hr(body: MaxHr):
         return {"max_hr": intervals.set_max_hr(conn, body.max_hr)}
     except intervals.IntervalsError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
+    finally:
+        conn.close()
+
+
+class Lthr(BaseModel):
+    lthr: int
+
+
+@app.post("/api/settings/lthr")
+def save_lthr(body: Lthr):
+    """Threshold heart rate: the base of every heart-rate zone (app/zones.py)."""
+    conn = db.connect()
+    try:
+        return {"lthr": zones.set_lthr(conn, body.lthr)}
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    finally:
+        conn.close()
+
+
+@app.get("/api/zones")
+def get_zones():
+    """Your heart-rate zones (% of LTHR, Garmin's edges) in % and bpm."""
+    conn = db.connect()
+    try:
+        t = zones.lthr(conn)
+        return {"lthr": t, "max_hr": intervals.max_hr(conn), "zones": zones.table(t)}
     finally:
         conn.close()
 

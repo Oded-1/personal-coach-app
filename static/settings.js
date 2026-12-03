@@ -20,13 +20,21 @@ document.querySelectorAll("#theme button").forEach((b) => {
 // --- profile -------------------------------------------------------------------------------
 
 let appMaxHr = null;
+let appLthr = null;
+
+function drawZones(z) {
+  $("zone-list").textContent = z.zones.map((x) => `${x.zone} ${x.bpm}`).join(" · ");
+}
 let profileData = null;
 
 async function loadProfile() {
   try {
-    const [p, w] = await Promise.all([api("/api/profile"), api("/api/watch/status")]);
+    const [p, w, z] = await Promise.all([api("/api/profile"), api("/api/watch/status"), api("/api/zones")]);
     profileData = p;
     appMaxHr = w.max_hr;
+    appLthr = z.lthr;
+    $("lthr").value = z.lthr;
+    drawZones(z);
     $("p-height").value = p.height_cm ?? "";
     $("p-birth").value = p.birth_year ?? "";
     $("p-gmin").value = p.gain_min_kg_week;
@@ -61,7 +69,15 @@ async function saveProfile(event) {
       await api("/api/settings/max-hr", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ max_hr: newMax }) });
       appMaxHr = newMax;
-      toast("Profile saved. Max HR changed: re-send your week so the watch gets the new zones.");
+    }
+    // LTHR is what the zones (and the watch targets) are built on.
+    const newLthr = parseInt($("lthr").value, 10);
+    if (newLthr && newLthr !== appLthr) {
+      await api("/api/settings/lthr", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lthr: newLthr }) });
+      appLthr = newLthr;
+      drawZones(await api("/api/zones"));
+      toast("Profile saved. LTHR changed: set the same LTHR in intervals.icu, then re-send your week.");
     } else {
       toast("Profile saved");
     }
@@ -120,6 +136,10 @@ async function testConnection() {
     const same = r.run_max_hr === appMaxHr;
     $("iv-maxhr").textContent = r.run_max_hr ? `${r.run_max_hr} bpm${same ? " ✓" : ` (app: ${appMaxHr})`}` : "Not set";
     $("iv-maxhr").className = `value ${same ? "positive" : "negative"}`;
+    // The watch targets are % of LTHR, and intervals.icu turns them into bpm with ITS LTHR.
+    const sameLthr = r.run_lthr === appLthr;
+    $("iv-lthr").textContent = r.run_lthr ? `${r.run_lthr} bpm${sameLthr ? " ✓" : ` (app: ${appLthr}, change it in intervals.icu)`}` : "Not set";
+    $("iv-lthr").className = `value ${sameLthr ? "positive" : "negative"}`;
     toast(r.garmin_connected && r.garmin_upload_workouts ? "Connected. Ready to send workouts." : "Connected, but check the Garmin settings in intervals.icu.");
   } catch (err) {
     toast(err.message, "bad");

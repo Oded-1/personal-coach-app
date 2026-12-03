@@ -603,22 +603,28 @@ Garmin's Personal API has **only GET endpoints** (we checked all 28): it can rea
 ### Runs: from steps to watch text (`app/watch.py`)
 Runs now have real `blocks` of `steps` in the plan (label, minutes, bpm range). `run_text()` turns them into intervals.icu's text format:
 ```
-- Warmup 10m 58-70% HR
+- Warmup 10m 66-80% LTHR
 
 Main set 4x
-- Tempo 5m 85-90% HR
-- Easy jog 2m 58-73% HR
+- Tempo 5m 97-102% LTHR
+- Easy jog 2m 66-83% LTHR
 
-- Cooldown 5m 58-70% HR
+- Cooldown 5m 66-80% LTHR
 ```
-Gotchas from their docs: heart rate must be **% of max HR** (so bpm ÷ 206), `m` means minutes (metres are `mtr`), and repeat blocks need a blank line before and after. Runs without steps (older coach plans) fall back to one step built from the HR text.
+Gotchas from their docs: heart rate is a **percentage**, not bpm. We use **% of LTHR** (bpm ÷ 181, see "Heart-rate zones" below); intervals.icu turns it back into bpm with the LTHR in *its* settings, so the two must match (Settings → intervals.icu shows both), `m` means minutes (metres are `mtr`), and repeat blocks need a blank line before and after. Runs without steps (older coach plans) fall back to one step built from the HR text.
 
 ### Sending a week (`app/intervals.py`)
 - **One call sends everything:** `POST …/events/bulk?upsert=true`, a list of events (runs as `type: "Run"` + `target: "HR"`; gym days as `type: "WeightTraining"` with the exercises in the description, which Garmin shows as notes).
 - **`external_id` = our own ID** (`coachapp-2026-12-02-run0`). That's what makes "send again" **update** instead of duplicate. Before sending, the app lists the week's events and deletes **only its own** (`coachapp-…`) that left the plan. Anything you add in intervals.icu yourself is never touched.
 - **Past days are never sent or changed.** Rest days send nothing.
-- **"Up to date?"** After a send the app stores a *fingerprint* of the plan (a short hash). If the plan or your max HR changes, the fingerprint no longer matches, and the Week tab says "The plan changed since you last sent it".
+- **"Up to date?"** After a send the app stores a *fingerprint* of the plan (a short hash). If the plan or your LTHR changes, the fingerprint no longer matches, and the Week tab says "The plan changed since you last sent it".
 - The API sits behind Cloudflare, which can block default library user agents, so requests use a browser-like `User-Agent`.
+
+### Heart-rate zones (`app/zones.py`)
+- **Why % of LTHR, not % of max HR:** LTHR (lactate threshold heart rate) is where effort really changes, it moves as you get fitter (max HR barely does), and it's what your Garmin uses. One basis everywhere means "Z2" means the same thing on the watch, in the app and to the coach.
+- **The zones are Garmin's defaults:** Z1 57–69%, Z2 69–80%, Z3 80–91%, Z4 91–103%, Z5 >103% of LTHR. With LTHR 181: Z2 = 125–145 bpm, Z4 = 165–186. Your old targets fit them exactly: easy cap 145 = top of Z2, tempo 175–185 = Z4.
+- **Where it shows:** run steps in the plan ("175–185 bpm (Z4)"), each run's average-HR zone on Progress, the zone list in Settings, and `heart_rate_zones` in the coach's snapshot. The plan itself still stores bpm.
+- **A Python gotcha found on the way:** `week.py` already had a local variable called `zones` (time in each zone). After `from app import zones`, that local hid the module inside the function: `UnboundLocalError`. Renamed it to `in_zone`.
 
 ### Run analysis (`week.run_details`)
 Garmin's activity data already had **time in each HR zone, cadence, training effect**. For each run the app adds what the plan said that day and flags **easy runs over their cap**, plus **metres per heartbeat** (speed ÷ HR): at similar effort, a rising number means better aerobic fitness. The coach gets all of it and is told to call out every easy run that wasn't easy.

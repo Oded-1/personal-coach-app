@@ -75,7 +75,7 @@ function markRunsDone(card, runs = []) {
 async function loadToday() {
   const card = $("workout");
   try {
-    const [t, log] = await Promise.all([api("/api/today"), api("/api/today/log")]);
+    const [t, log] = await Promise.all([api("/api/today"), api("/api/today/log"), zonesReady]);
     const rest = !t.day.lifts.length && !t.day.runs.length;
     const planned = dayHtml(t.day);
     let body;

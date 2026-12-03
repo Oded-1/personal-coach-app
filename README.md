@@ -58,7 +58,7 @@ Open http://127.0.0.1:8000. Five tabs at the bottom:
 - **Week:** the plan for Sunday → Saturday next to what you actually did (from Strong and Garmin).
 - **Progress:** recent PRs, lift charts (best set per session as est. 1RM), stalled lifts, bodyweight, sleep, HRV and resting HR. Drag across any chart to see the exact value and date.
 - **Coach:** ask your AI coach anything, run the weekly review (Saturday = review day + next week's plan), and approve or dismiss its plan changes.
-- **Settings:** a setup checklist, theme (System / Light / Dark), your profile (height, birth year, weight-gain target, rest day, goal, max HR), coach login status, watch, Strong upload, Garmin sync, the phone link and a database backup.
+- **Settings:** a setup checklist, theme (System / Light / Dark), your profile (height, birth year, weight-gain target, rest day, goal, max HR, LTHR), coach login status, watch, Strong upload, Garmin sync, the phone link and a database backup.
 
 Stop the server with `Ctrl+C`.
 
@@ -134,13 +134,13 @@ Open a new Terminal window, then run `claude` once and log in with your Pro acco
 
 Garmin's Personal API is read-only, so the app sends your plan through **intervals.icu** (an official Garmin partner), which passes it to Garmin Connect and your watch.
 
-**One-time setup:** create a free intervals.icu account; in its settings connect Garmin Connect with **upload workouts** on, set max HR (206) for running, and create an API key (Settings → Developer Settings). Add it to `.env`:
+**One-time setup:** create a free intervals.icu account; in its settings connect Garmin Connect with **upload workouts** on, set max HR and **LTHR (181)** for running, the same as Garmin, and create an API key (Settings → Developer Settings). Add it to `.env`:
 ```
 INTERVALS_API_KEY=your-key
 ```
 Restart the app, then Settings → **Test connection** should show Garmin connected and upload on.
 
-- **Week tab → Send week to Garmin:** runs go as step-by-step workouts with heart-rate targets (% of your max HR); gym days as named workouts ("Push A") with the exercises in the notes; rest days send nothing; past days are never changed. Sending again updates instead of duplicating, and removes workouts that left the plan. The card says when the plan changed since the last send.
+- **Week tab → Send week to Garmin:** runs go as step-by-step workouts with heart-rate targets (% of your LTHR, like Garmin's zones); gym days as named workouts ("Push A") with the exercises in the notes; rest days send nothing; past days are never changed. Sending again updates instead of duplicating, and removes workouts that left the plan. The card says when the plan changed since the last send.
 - **Auto-send:** turn on "Send to Garmin after applying a coach plan" in Settings → Watch and applying a coach plan sends it right away.
 - **Copy workout** under each run shows the exact workout text, to paste into intervals.icu by hand.
 - **Progress → Runs:** time in each heart-rate zone per run, "too hard" flags for easy runs over their cap, and running efficiency (metres per heartbeat) over time. The coach gets the same analysis.

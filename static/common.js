@@ -217,9 +217,31 @@ function dayHtml(day) {
   return parts.join("");
 }
 
-// A run's steps as the watch will show them: "4× Tempo 5 min · 175–185 bpm".
+// Heart-rate zones (% of LTHR, like Garmin), loaded once per page. Pages that draw runs
+// wait for this before drawing, so step labels can say which zone a target is in.
+let hrZones = null;
+const zonesReady = api("/api/zones").then((z) => { hrZones = z; }).catch(() => {});
+
+function zoneOf(bpm) {
+  if (!hrZones || !bpm) return null;
+  const pct = Math.round((bpm / hrZones.lthr) * 100);
+  return (hrZones.zones.find((z) => z.high === null || pct <= z.high) || hrZones.zones.at(-1)).zone;
+}
+
+// "Z4", or "Z3–Z4" when a range crosses zones; "" before zones load.
+function zoneLabel(low, high) {
+  const a = zoneOf(low || high), b = zoneOf(high || low);
+  if (!a) return "";
+  return low && a !== b ? `${a}–${b}` : b;
+}
+
+// A run's steps as the watch will show them: "4× Tempo 5 min · 175–185 bpm (Z4)".
 function runStepsHtml(blocks) {
-  const hr = (s) => (s.hr_low && s.hr_high ? `${s.hr_low}–${s.hr_high} bpm` : s.hr_high ? `under ${s.hr_high} bpm` : "");
+  const hr = (s) => {
+    const bpm = s.hr_low && s.hr_high ? `${s.hr_low}–${s.hr_high} bpm` : s.hr_high ? `under ${s.hr_high} bpm` : "";
+    const z = bpm ? zoneLabel(s.hr_low, s.hr_high) : "";
+    return bpm && z ? `${bpm} (${z})` : bpm;
+  };
   const mins = (m) => (m % 1 ? `${Math.floor(m)}:${String(Math.round((m % 1) * 60)).padStart(2, "0")} min` : `${m} min`);
   return `<ol class="run-steps">${blocks.map((b) => {
     const steps = b.steps.map((s) => `${esc(s.label)} ${mins(s.minutes)}${hr(s) ? ` · ${hr(s)}` : ""}`);
