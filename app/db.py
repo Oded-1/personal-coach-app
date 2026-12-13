@@ -162,6 +162,48 @@ CREATE TABLE IF NOT EXISTS bodyweight (
     weight_kg   REAL NOT NULL,
     logged_at   TEXT NOT NULL       -- when you entered it (UTC)
 );
+
+-- Food tracking (docs/food.md). `foods` is the food database: Tzameret (Israel's national
+-- nutrient table, imported once), Open Food Facts barcode hits, and foods typed in from a
+-- label or by hand. All numbers are per 100 g.
+CREATE TABLE IF NOT EXISTS foods (
+    id          INTEGER PRIMARY KEY,
+    name        TEXT NOT NULL,          -- shown name (Hebrew or English, as typed/imported)
+    name_en     TEXT,                   -- English name when known (search matches both)
+    brand       TEXT,
+    barcode     TEXT UNIQUE,            -- EAN/UPC digits, NULL for generic foods
+    source      TEXT NOT NULL,          -- tzameret / off / label / custom
+    source_ref  TEXT,                   -- tzameret code / OFF code
+    kcal        REAL NOT NULL,          -- all per 100 g
+    protein     REAL NOT NULL,
+    carbs       REAL NOT NULL,
+    fat         REAL NOT NULL,
+    serving_g   REAL,                   -- default portion (label serving, OFF serving, or last used)
+    units       TEXT,                   -- JSON [{"name": "יחידה בינונית", "grams": 90}, ...] (Tzameret)
+    created_at  TEXT NOT NULL
+);
+-- One row per (source, code): re-importing Tzameret updates rows instead of duplicating them.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_foods_source_ref ON foods(source, source_ref)
+    WHERE source_ref IS NOT NULL;
+
+-- What I ate. Name and macros are copied at log time, so editing or deleting a food
+-- never rewrites history.
+CREATE TABLE IF NOT EXISTS food_entries (
+    id          INTEGER PRIMARY KEY,
+    date        TEXT NOT NULL,          -- YYYY-MM-DD, local
+    meal        TEXT NOT NULL,          -- breakfast / lunch / dinner / snack
+    food_id     INTEGER,                -- NULL for quick-add or AI items with no DB match
+    name        TEXT NOT NULL,
+    grams       REAL,                   -- NULL for quick-add (kcal/protein only)
+    kcal        REAL NOT NULL,          -- absolute values for this entry, not per 100 g
+    protein     REAL NOT NULL,
+    carbs       REAL NOT NULL DEFAULT 0,
+    fat         REAL NOT NULL DEFAULT 0,
+    source      TEXT NOT NULL,          -- recent / search / photo / barcode / label / quick / copy
+    created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_food_entries_date ON food_entries(date);
+CREATE INDEX IF NOT EXISTS idx_food_entries_food ON food_entries(food_id);
 """
 
 

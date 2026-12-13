@@ -212,7 +212,7 @@ function moveWeeks(n) {
   loadWeek();
 }
 
-tabbar("week");
+tabbar("today");   // Week lives under Today now (no Week tab), so Today stays lit
 $("prev").innerHTML = icon("left", 16);
 $("next").innerHTML = icon("right", 16);
 $("prev").addEventListener("click", () => moveWeeks(-1));

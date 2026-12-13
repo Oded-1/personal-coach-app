@@ -736,11 +736,44 @@ Freshness used to be "when was the last **CSV** import", so a workout shared rig
 - **When:** a systemd timer runs `python -m app.notify run` every 15 minutes. `facts()` turns the database into plain values (hour, weekday, today's plan, logged or not, backup state, days of Claude login left); `notify_rules.due(facts)` returns what should show; `run()` drops kinds switched off in Settings and kinds already sent today. Splitting it this way keeps the rules a **pure function**: same facts in, same messages out, so they're trivial to test without a phone or a clock.
 - **No AI:** every message comes from rules. The coach still only runs on a tap.
 
+## 18b. Milestone 10: food tracking
+
+Full spec (tables, API, screens): `docs/food.md`. The why:
+
+### The one rule: the AI never decides your kcal
+The Round A benchmark (`bench/food_photo.py`, 40 weighed Nutrition5k dishes) showed vision models are fine at **naming** food and bad at **portion size**: even the best free one (Gemini Flash-Lite) was ~23% off on a typical plate. With the grams corrected, error fell to ~12%. So the photo flow is: the AI names foods and guesses grams → each name is matched to a real food in a database (per 100 g × grams) → **you fix the grams** with ± buttons. Every number on screen is from a database or a label, and items with no good match are marked **AI** so you know to check them.
+
+### Where food numbers come from (`app/fooddb.py`)
+1. **Your foods**: anything you used before. Most meals repeat, so the **Recent** chips (one tap) are the fastest path of all.
+2. **Tzameret**: Israel's national nutrient database (Ministry of Health, data.gov.il): ~4,600 foods with Hebrew names and unit weights ("1 medium pita = 90 g", shown as chips). Imported once by `python -m app.fooddb import-tzameret` (safe to re-run).
+3. **Open Food Facts** for barcodes: good coverage of Israeli `729…` products. A hit is saved locally, so the next scan is instant.
+4. **Not found anywhere** → photo of the nutrition label → Gemini reads the per-100 g column (Israeli labels always have one) → you check the numbers and **type a name** → saved with the barcode. You add each product once.
+
+### Matching a photo item to a food (`fooddb.match` + `fooddb.plausible`)
+Matching by words alone made real mistakes in testing: "tofu" matched **baby formula**, "green salad" matched a soup. Two guards:
+- **Names:** word overlap, ignoring order; a one-word name ("עוף") only matches a food named exactly that; never a food that says "not" ("uncooked rice" for "cooked rice"); never restaurant chains or baby food; foods with fat the AI didn't mention ("broccoli with margarine") rank lower, because the photo sheet's **Oil?** question adds cooking fat separately.
+- **Numbers:** a name match is used only if its kcal and protein per 100 g are close to the AI's own estimate (`plausible`). If they disagree, the match is wrong more often than the AI, so the AI's numbers stay.
+
+### Live barcode scanning (`static/scanner.js`)
+iPhone Safari has no built-in barcode reader, so the app ships **zxing-wasm** (open source, MIT) in `static/vendor/`: WebAssembly, the same C++ decoder many apps use, served from our own server (no CDN). It reads only the box in the middle of the camera view (faster, fewer misreads), needs the same code twice in a row, and checks the barcode's check digit. Android/Chrome uses the browser's built-in `BarcodeDetector` instead.
+
+### Why "iso()" around food names
+A Hebrew name inside English text ("Logged גבינת קוטג' · 250 g") gets reordered by the browser's bidi algorithm. Wrapping it in Unicode **isolate** marks (U+2068 … U+2069) makes the name its own island, so the sentence reads correctly.
+
+### iOS keyboard detail
+iOS only opens the keyboard for a `focus()` that happens **during** a tap. Focusing a moment later (`setTimeout`) silently does nothing, so sheets focus their first field right inside the click handler.
+
+### The coach
+`food.for_coach` adds a `nutrition` block to the snapshot: last 14 days of kcal/protein, days logged, 7-day averages, top foods. The coach judges intake against 2,800 / 150 g **together with the bodyweight trend**, and calls out under-logging (few logged days, or logged kcal too low for a stable weight).
+
 ## 19. File map and reading order
 
 ```
 app/
   main.py        web server + routes              ← read 1st
+  food.py        food log: entries, day, copy, recent, coach summary
+  fooddb.py      foods: search, Tzameret import, Open Food Facts, photo matching
+  food_ai.py     Gemini Flash-Lite: meal photo, label, barcode digits
   db.py          SQLite tables + helpers          ← read 2nd
   garmin.py      Garmin client, parsing, sync     ← read 3rd, top to bottom
   strong.py      Strong CSV import (yours) + notes, shared text, auto-import

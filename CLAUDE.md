@@ -68,7 +68,9 @@ Single user (me). Runs on my Mac, or 24/7 on my own free Google Cloud VM (e2-mic
 - **Heart-rate zones are % of LTHR** (`app/zones.py`, Garmin's edges), see Runs above and the intervals.icu section.
 - Today card: check-in buttons at the top; a subtle "✓ Done · Logged in Strong" line and a green pill for a finished run.
 
-**Later:** scheduled automatic weekly review, **nutrition logging** (idea discussed: weighed entries are the main, accurate path, grams × per-100 g from a food database such as Open Food Facts (barcodes, some Israeli products) or USDA; photos only as a rough estimate (portion and oil errors of 20–30%+), read by `claude -p`, which can see images, on my Pro plan; saved foods/meals for one-tap logging; kcal + protein vs 2,800 / 150 g on Today; real intake for the coach). Plan it as milestone 10 when I ask.
+**Later:** scheduled automatic weekly review.
+
+**Food tracking (milestone 10, Dec 2026):** Food tab (replaces Week in the tab bar; Week is a button on Today). Recent chips (1 tap), search (my foods → Tzameret, Israel's national nutrient DB), meal photo, live barcode scan (zxing-wasm in `static/vendor/`) → my foods → Open Food Facts → not found: label photo → I name it → saved with the barcode. Copy entries from any of the last 7 days. Today card shows kcal/protein vs 2,800 / 150 g; the coach gets real intake. AI = **Gemini Flash-Lite** (free tier, `GEMINI_API_KEY`), picked by `bench/food_photo.py` on 40 weighed Nutrition5k dishes: AI names food and guesses grams, numbers come from the DB, I correct grams. Spec: `docs/food.md`. No food reminder notification (I said skip it).
 
 ---
 
@@ -151,6 +153,7 @@ coach-app/
 8. ✅ **Polish:** check-ins (done / skipped + reason / swapped), Strong notes + single workouts shared as text, auto-import, PRs, profile settings + setup checklist, backup, auto-sync, PWA, error handling, tests.
 
 9. ✅ **Server + automatic backups:** free GCP e2-micro (no IPv4: it costs money; IPv6 is free), Tailscale only, systemd service, `claude setup-token` for the coach, daily backups (full DB + readable JSON of app-only data) to a Cloud Storage bucket with a 30-day lifecycle, restore script. Code reaches the server by `git push vm main` (GitHub has no IPv6). I write `deploy/update.sh`.
+10. ✅ **Food tracking:** see above and `docs/food.md`.
 
 ## How to work with me
 - Work milestone by milestone. Before coding each one, give a short plan (a few bullets) and wait for my OK.

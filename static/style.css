@@ -1024,3 +1024,16 @@ footer { margin-top: 8px; text-align: center; font-size: 12px; color: var(--tert
 
 /* Settings → "Your zones": the five zones in bpm, small */
 .zone-list { font-size: 13px; color: var(--secondary); line-height: 1.4; padding-top: 4px; }
+
+/* Food on Today */
+/* Today's title with a small "Week" button at its right, like an iOS nav bar. */
+.title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.title-row .button { height: 32px; padding: 0 14px; font-size: 15px; }
+/* Week page: "‹ Today" back link above the title. */
+.back-link { display: inline-flex; align-items: center; gap: 2px; margin: -6px 0 8px -6px; font-size: 17px; }
+/* Food card: the whole card opens /food. */
+.food-today { cursor: pointer; }
+.food-today:active { background: var(--fill); }
+.food-today .progress-rows { padding-bottom: 8px; }
+.food-today .food-foot { min-height: 44px; padding: 6px 12px 10px 20px; }
+.food-today .food-foot .button { height: 30px; padding: 0 14px; font-size: 14px; }

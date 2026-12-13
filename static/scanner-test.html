@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Scanner test · Coach</title>
+  <!-- Not linked from anywhere: open /static/scanner-test.html on the phone to try the scanner alone. -->
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="page">
+    <header class="header">
+      <p class="eyebrow">Test page</p>
+      <h1 class="large-title">Barcode scanner</h1>
+    </header>
+    <section class="section">
+      <button class="button filled large" id="scan" type="button">Scan a barcode</button>
+    </section>
+    <section class="section">
+      <h2 class="section-header">Results</h2>
+      <div class="card" id="results"><div class="row"><span class="secondary">Nothing scanned yet</span></div></div>
+      <p class="section-footer" id="engine"></p>
+    </section>
+  </main>
+
+  <script src="/static/common.js"></script>
+  <script src="/static/scanner.js"></script>
+  <script>
+    // Which decoder this browser will get: built-in (Chrome/Android) or zxing-wasm (iPhone).
+    $("engine").textContent = "BarcodeDetector" in window
+      ? "This browser has a built-in BarcodeDetector."
+      : "No built-in BarcodeDetector: zxing-wasm will be used.";
+
+    function addResult(text) {
+      const card = $("results");
+      if (card.querySelector(".secondary")) card.innerHTML = "";
+      const row = document.createElement("div");
+      row.className = "row";
+      row.innerHTML = `<span></span><span class="value footnote">${new Date().toLocaleTimeString()}</span>`;
+      row.firstChild.textContent = text;
+      card.prepend(row);
+    }
+
+    $("scan").onclick = () => Scanner.open({
+      onCode: (code) => { addResult(`✓ ${code}`); toast(`Scanned ${code}`); },
+      onCancel: (info) => addResult(`Cancelled: ${JSON.stringify(info)}`),
+    });
+  </script>
+</body>
+</html>

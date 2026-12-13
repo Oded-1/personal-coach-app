@@ -14,14 +14,15 @@ from pathlib import Path
 import httpx
 import uvicorn
 from dotenv import load_dotenv
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
-from app import (backup, bodyweight, checkins, coach, db, garmin, intervals, notify, plan, profile, progress, zones,
-                 readiness, strong, week)
+from app import (backup, bodyweight, checkins, coach, db, food, fooddb, garmin, intervals, notify, plan, profile,
+                 progress, zones, readiness, strong, week)
 
 # Read settings/secrets from .env into environment variables.
 # Existing environment variables win, so .env never overrides something set on purpose.
@@ -117,6 +118,12 @@ def coach_page() -> FileResponse:
 def settings_page() -> FileResponse:
     """Theme, Strong import and Garmin sync."""
     return FileResponse(STATIC_DIR / "settings.html")
+
+
+@app.get("/food")
+def food_page() -> FileResponse:
+    """The Food tab: log meals, scan barcodes, photo a plate."""
+    return FileResponse(STATIC_DIR / "food.html")
 
 
 @app.get("/api/health")
@@ -709,6 +716,279 @@ def import_download():
         return {**_strong_status(conn), "result": _import_csv_bytes(conn, path.read_bytes()), "file": path.name}
     except strong.StrongTextError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
+    finally:
+        conn.close()
+
+
+# --- food (docs/food.md) ------------------------------------------------------------------------
+
+MAX_IMAGE_BYTES = 8 * 1024 * 1024    # photos are resized in the browser to ~200 KB; 8 MB is plenty
+
+
+def _food_error(e: Exception, status: int = 400) -> JSONResponse:
+    return JSONResponse({"error": str(e)}, status_code=status)
+
+
+def _food_ai():
+    """app/food_ai.py (the Gemini calls), imported when first needed: the app starts even if
+    Gemini isn't set up, and tests can swap in a fake module through sys.modules."""
+    import importlib
+    return importlib.import_module("app.food_ai")
+
+
+async def _image_body(request: Request) -> bytes | JSONResponse:
+    """Raw image bytes from the request body (no multipart form: one less dependency)."""
+    body = await request.body()
+    if not body:
+        return _food_error("No image received.")
+    if len(body) > MAX_IMAGE_BYTES:
+        return _food_error("That image is too big (max 8 MB).", 413)
+    return body
+
+
+class NewFoodEntry(BaseModel):
+    """One thing to log. With food_id + grams the server computes the macros;
+    without a food, name + kcal + protein are needed (food.create_entries checks)."""
+    date: datetime.date | None = None     # see WeighIn for why it's spelled datetime.date
+    meal: str | None = None
+    food_id: int | None = None
+    name: str | None = None
+    grams: float | None = None
+    kcal: float | None = None
+    protein: float | None = None
+    carbs: float | None = None
+    fat: float | None = None
+    source: str
+
+
+class NewFoodEntries(BaseModel):
+    entries: list[NewFoodEntry]
+
+
+class FoodEntryPatch(BaseModel):
+    grams: float | None = None
+    meal: str | None = None
+    name: str | None = None
+    kcal: float | None = None
+    protein: float | None = None
+    carbs: float | None = None
+    fat: float | None = None
+    date: datetime.date | None = None
+
+
+class FoodCopy(BaseModel):
+    entry_ids: list[int]
+    to_date: datetime.date
+    meal: str | None = None
+
+
+class NewFood(BaseModel):
+    name: str
+    barcode: str | None = None
+    brand: str | None = None
+    kcal: float
+    protein: float
+    carbs: float = 0
+    fat: float = 0
+    serving_g: float | None = None
+    source: str = "custom"
+
+
+@app.get("/api/food/day")
+def food_day(day: str | None = Query(None, alias="date")):
+    conn = db.connect()
+    try:
+        return food.day(conn, day)
+    except food.FoodError as e:
+        return _food_error(e)
+    finally:
+        conn.close()
+
+
+@app.post("/api/food/entries")
+def food_add(body: NewFoodEntries):
+    conn = db.connect()
+    try:
+        items = [{k: (v.isoformat() if k == "date" and v else v) for k, v in e.model_dump().items()}
+                 for e in body.entries]
+        created = food.create_entries(conn, items)
+        return {"created": created, "day": food.day(conn, created[0]["date"])}
+    except food.FoodError as e:
+        return _food_error(e)
+    finally:
+        conn.close()
+
+
+@app.patch("/api/food/entries/{entry_id}")
+def food_edit(entry_id: int, body: FoodEntryPatch):
+    conn = db.connect()
+    try:
+        # exclude_unset: only the fields the page actually sent count as changes.
+        changes = body.model_dump(exclude_unset=True)
+        if changes.get("date"):
+            changes["date"] = changes["date"].isoformat()
+        entry = food.patch_entry(conn, entry_id, changes)
+        if not entry:
+            return _food_error("No such food entry.", 404)
+        return {"entry": entry, "day": food.day(conn, entry["date"])}
+    except food.FoodError as e:
+        return _food_error(e)
+    finally:
+        conn.close()
+
+
+@app.delete("/api/food/entries/{entry_id}")
+def food_delete(entry_id: int):
+    conn = db.connect()
+    try:
+        entry = food.delete_entry(conn, entry_id)
+        if not entry:
+            return _food_error("No such food entry.", 404)
+        return {"day": food.day(conn, entry["date"])}
+    finally:
+        conn.close()
+
+
+@app.post("/api/food/copy")
+def food_copy(body: FoodCopy):
+    conn = db.connect()
+    try:
+        created = food.copy_entries(conn, body.entry_ids, body.to_date.isoformat(), body.meal)
+        return {"created": created, "day": food.day(conn, body.to_date.isoformat())}
+    except food.FoodError as e:
+        return _food_error(e)
+    finally:
+        conn.close()
+
+
+@app.get("/api/food/recent")
+def food_recent(limit: int = 12):
+    conn = db.connect()
+    try:
+        return food.recent(conn, limit=limit)
+    finally:
+        conn.close()
+
+
+@app.get("/api/food/search")
+def food_search(q: str = "", limit: int = 20):
+    conn = db.connect()
+    try:
+        return fooddb.search(conn, q, max(1, min(limit, 100)))
+    finally:
+        conn.close()
+
+
+@app.get("/api/food/foods/{food_id}")
+def food_get(food_id: int):
+    conn = db.connect()
+    try:
+        f = fooddb.get_food(conn, food_id)
+        return f if f else _food_error("No such food.", 404)
+    finally:
+        conn.close()
+
+
+@app.post("/api/food/foods")
+def food_create(body: NewFood):
+    if body.source not in ("label", "custom"):
+        return _food_error('source must be "label" or "custom".')
+    conn = db.connect()
+    try:
+        return fooddb.create_food(conn, body.model_dump(), source=body.source)
+    except fooddb.FoodExists as e:
+        return JSONResponse({"error": str(e), "food": e.food}, status_code=409)
+    except fooddb.FoodDBError as e:
+        return _food_error(e)
+    finally:
+        conn.close()
+
+
+@app.get("/api/food/barcode/{code}")
+def food_barcode(code: str):
+    """My foods first, then Open Food Facts. A plain `def`: the OFF call is slow network
+    work, so FastAPI runs it in a worker thread."""
+    # The check digit catches a misread code before we ask anyone about it.
+    if not _food_ai().ean_ok(code):
+        return _food_error("That isn't a valid barcode (8, 12 or 13 digits with a correct check digit).")
+    conn = db.connect()
+    try:
+        return fooddb.find_barcode(conn, code)
+    except fooddb.FoodDBError as e:
+        return _food_error(e, 502)
+    finally:
+        conn.close()
+
+
+@app.post("/api/food/label")
+async def food_label(request: Request):
+    """Photo of a nutrition label → per-100 g values to check and save (nothing saved here)."""
+    body = await _image_body(request)
+    if isinstance(body, JSONResponse):
+        return body
+    ai = _food_ai()
+    try:
+        # The Gemini call blocks for seconds: run it in a thread so other requests keep flowing.
+        label = await run_in_threadpool(ai.read_label, body)
+    except ai.FoodAIError as e:
+        return _food_error(e, 502)
+    return {**label, "per": "100g"}
+
+
+@app.post("/api/food/photo")
+async def food_photo(request: Request, hint: str | None = None):
+    """Photo of a plate → items. Each item is matched to a real food when the match is
+    confident (numbers from the database, source "db"); otherwise the AI's own per-100 g
+    estimate is kept (source "ai") so I know to double-check it."""
+    import time
+    started = time.monotonic()
+    body = await _image_body(request)
+    if isinstance(body, JSONResponse):
+        return body
+    ai = _food_ai()
+    try:
+        items = await run_in_threadpool(ai.analyze_meal, body, (hint or "").strip() or None)
+    except ai.FoodAIError as e:
+        return _food_error(e, 502)
+    conn = db.connect()
+    try:
+        out = []
+        for it in items:
+            found = fooddb.match(conn, it.get("name_he"), it.get("name"))
+            if found and not fooddb.plausible(found, it):
+                found = None    # the names matched but the numbers don't: a wrong match is worse than none
+            values = found if found else it
+            out.append({"name": it.get("name"), "name_he": it.get("name_he"), "grams": it.get("grams"),
+                        "food_id": found["id"] if found else None,
+                        "matched_name": found["name"] if found else None,
+                        **{m: values.get(m) for m in ("kcal", "protein", "carbs", "fat")},
+                        "source": "db" if found else "ai"})
+    finally:
+        conn.close()
+    return {"items": out, "seconds": round(time.monotonic() - started, 1)}
+
+
+@app.post("/api/food/barcode-photo")
+async def food_barcode_photo(request: Request):
+    """Fallback when live scanning fails: read the digits under the barcode from a photo."""
+    body = await _image_body(request)
+    if isinstance(body, JSONResponse):
+        return body
+    ai = _food_ai()
+    try:
+        code = await run_in_threadpool(ai.read_barcode, body)
+    except ai.FoodAIError as e:
+        return _food_error(e, 502)
+    if not code:
+        return _food_error("Couldn't read a barcode in that photo. Try closer, with the digits in focus.", 404)
+    return {"code": code}
+
+
+@app.get("/api/food/history")
+def food_history(days: int = 28):
+    conn = db.connect()
+    try:
+        return food.history(conn, days=days)
     finally:
         conn.close()
 

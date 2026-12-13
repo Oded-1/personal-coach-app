@@ -214,6 +214,36 @@ async function saveWeight(event) {
   }
 }
 
+// --- 2b. food today ------------------------------------------------------------------------------
+
+const fmt = (n) => Math.round(n).toLocaleString("en-US");   // 1940 → "1,940"
+
+function foodBar(label, done, target, unit = "") {
+  const pct = target ? Math.min(100, (done / target) * 100) : 0;
+  return `<div>
+    <div class="prow-top"><span>${label}</span><span class="count">${fmt(done)} / ${fmt(target)}${unit}</span></div>
+    <div class="track"><span style="width: ${pct}%"></span></div>
+  </div>`;
+}
+
+// Kcal + protein so far today. Anything going wrong (no data, endpoint missing, offline)
+// just shows "Nothing logged yet": this card must never break the Today page.
+async function loadFood() {
+  const rows = $("food-rows");
+  const extra = $("food-extra");
+  try {
+    const d = await api(`/api/food/day?date=${isoDate(new Date())}`);
+    if (!d.entries || !d.entries.length) throw new Error("empty");
+    const t = d.totals, target = d.targets || { kcal: 2800, protein: 150 };
+    rows.hidden = false;
+    rows.innerHTML = foodBar("Calories", t.kcal, target.kcal) + foodBar("Protein", t.protein, target.protein, " g");
+    extra.textContent = `Carbs ${fmt(t.carbs || 0)} g · Fat ${fmt(t.fat || 0)} g`;
+  } catch {
+    rows.hidden = true;
+    extra.textContent = "Nothing logged yet";
+  }
+}
+
 // --- 3. readiness -------------------------------------------------------------------------------
 
 const READY_ICON = { train: "check", lighter: "lighter", rest: "moon", rest_day: "moon", unknown: "question" };
@@ -319,8 +349,12 @@ drawSyncButton(false);
 $("sync-btn").addEventListener("click", syncNow);
 $("weigh-form").addEventListener("submit", saveWeight);
 $("log-workout").addEventListener("click", () => openLogWorkout(() => { loadToday(); loadWeek(); }));
+// The whole Food card opens the Food tab; the "+ Food" link inside is its own link.
+$("food-card").addEventListener("click", (e) => { if (!e.target.closest("a")) location.href = "/food"; });
+$("food-card").addEventListener("keydown", (e) => { if (e.key === "Enter") location.href = "/food"; });
 loadNudges();
 loadToday();
+loadFood();
 loadSyncStatus();
 autoSync();
 api("/api/bodyweight").then(drawWeighFooter).catch(() => {});

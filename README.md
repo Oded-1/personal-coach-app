@@ -145,6 +145,24 @@ Restart the app, then Settings → **Test connection** should show Garmin connec
 - **Copy workout** under each run shows the exact workout text, to paste into intervals.icu by hand.
 - **Progress → Runs:** time in each heart-rate zone per run, "too hard" flags for easy runs over their cap, and running efficiency (metres per heartbeat) over time. The coach gets the same analysis.
 
+## Food
+
+The **Food** tab: recent foods (one tap), search, meal photo, barcode scan, copy from past days, quick add. Details and the why: `docs/food.md`.
+
+One-time setup:
+1. Get a free Gemini API key at [Google AI Studio](https://aistudio.google.com/apikey) (used for meal photos, nutrition labels and barcode photos) and add it to `.env`:
+   ```
+   GEMINI_API_KEY=...
+   ```
+   Optional: `FOOD_AI_MODEL` (default `gemini-flash-lite-latest`).
+2. Import Israel's national nutrient database (Tzameret, ~4,600 foods, about 10 s, safe to re-run):
+   ```bash
+   uv run python -m app.fooddb import-tzameret
+   ```
+
+Barcodes are looked up in your own foods, then Open Food Facts. Unknown ones: photograph the label once and name it.
+To re-run the photo-model benchmark: `uv run python -m bench.food_photo score` (see `bench/food_photo.py`).
+
 ## Bodyweight
 
 Type your weight next to **Weigh in** each morning. One entry per day: saving again the same day replaces it. The card shows your 7-day average and the change vs the week before. That trend is what matters, not single days.

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Food · Coach</title>
+  <!-- Apply the saved theme before anything draws (no flash of the wrong theme) -->
+  <script>try { const t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}</script>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <!-- Add to Home Screen: app icon, full screen, status bar colour -->
+  <link rel="manifest" href="/static/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/static/icon-180.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/food.css">
+</head>
+<body>
+  <main class="page">
+    <header class="header reveal">
+      <p class="eyebrow" id="day-eyebrow">&nbsp;</p>
+      <h1 class="large-title">Food</h1>
+    </header>
+
+    <!-- 1. Which day: ‹ › to move, "Today" to jump back -->
+    <div class="week-nav reveal" style="--i: 1">
+      <span class="range" id="day-label">&nbsp;</span>
+      <div class="buttons">
+        <button class="button" id="prev-day" type="button" aria-label="Previous day"></button>
+        <button class="button text" id="to-today" type="button">Today</button>
+        <button class="button" id="next-day" type="button" aria-label="Next day"></button>
+      </div>
+    </div>
+
+    <!-- 2. Totals vs targets. Built once and only its numbers change, so nothing jumps. -->
+    <section class="section reveal" style="--i: 1">
+      <div class="card padded ft" id="totals">
+        <div class="ft-top">
+          <div><span class="ft-big" id="t-kcal">–</span><span class="ft-of" id="t-kcal-of"> / – kcal</span></div>
+          <div class="ft-left" id="t-left">&nbsp;</div>
+        </div>
+        <div class="track"><span id="t-kcal-bar" style="width: 0%"></span></div>
+        <div class="ft-row">
+          <span>Protein</span>
+          <span><strong id="t-protein">–</strong><span class="secondary" id="t-protein-of"> / – g</span></span>
+        </div>
+        <div class="track protein"><span id="t-protein-bar" style="width: 0%"></span></div>
+        <p class="ft-foot" id="t-foot">&nbsp;</p>
+      </div>
+    </section>
+
+    <!-- 3. The five ways in -->
+    <section class="section reveal" style="--i: 2">
+      <div class="actions" id="actions"></div>
+    </section>
+
+    <!-- 4. Recent foods: tap = logged -->
+    <section class="section reveal" style="--i: 2" id="recent-section">
+      <h2 class="section-header"><span>Recent</span><span class="footnote">Tap to log · hold to change</span></h2>
+      <div class="recent" id="recent"><span class="rchip ghost"></span><span class="rchip ghost"></span><span class="rchip ghost"></span></div>
+    </section>
+
+    <!-- 5. What you ate, by meal -->
+    <div class="reveal" style="--i: 3" id="meals">
+      <section class="section"><div class="card padded"><span class="skeleton" style="width: 60%"></span><span class="skeleton" style="width: 40%"></span></div></section>
+    </div>
+
+    <!-- 6. Last 7 days -->
+    <section class="section reveal" style="--i: 4">
+      <h2 class="section-header"><span>Last 7 days</span></h2>
+      <div class="card" id="week-chart"><div class="padded" style="padding: 20px"><span class="skeleton"></span></div></div>
+      <p class="section-footer">Averages count logged days before today. Tap a day to open it.</p>
+    </section>
+  </main>
+
+  <!-- The meal camera. Opened by the Photo button; capture opens the rear camera. -->
+  <input type="file" id="photo-input" accept="image/*" capture="environment" hidden>
+
+  <script src="/static/common.js"></script>
+  <!-- Live barcode scanner (window.Scanner). food.js checks it exists before using it. -->
+  <script src="/static/scanner.js" defer></script>
+  <script src="/static/food.js" defer></script>
+</body>
+</html>

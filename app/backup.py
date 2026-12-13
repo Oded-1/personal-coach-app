@@ -4,8 +4,8 @@ Why two files:
 - `coach-<when>.db.gz` is the whole database (Garmin, Strong, everything). Restoring it
   brings the app back exactly as it was. Compressed: SQLite files shrink a lot.
 - `coach-<when>.json` holds only what exists nowhere else: coach answers, plans and plan
-  history, check-ins, bodyweight and your settings. You can open it in any text editor,
-  even if the app is gone. Garmin and Strong data can be pulled or exported again.
+  history, check-ins, bodyweight, the food log + my own foods, and your settings. You can
+  open it in any text editor, even if the app is gone. Garmin and Strong data can be pulled or exported again.
 
 Where they go:
 - always into data/backups/ on the machine itself (the last KEEP_LOCAL_DAYS days),
@@ -42,9 +42,12 @@ from app import db
 
 # Tables that only this app has. Garmin/Strong tables are in the .db.gz copy, but they
 # can also be pulled from Garmin or re-exported from Strong, so the JSON skips them.
-PERSONAL_TABLES = ["coach_runs", "plans", "checkins", "bodyweight"]
+PERSONAL_TABLES = ["coach_runs", "plans", "checkins", "bodyweight", "food_entries", "foods"]
+# Rows to skip in the readable JSON: the ~4,600 Tzameret foods can be imported again any
+# time (python -m app.fooddb import-tzameret); my own foods (label, custom, barcode hits) can't.
+ROW_FILTERS = {"foods": "WHERE source != 'tzameret'"}
 # Columns that hold JSON text: decoded in the JSON backup so it's readable, not "{\"a\":..."
-JSON_COLUMNS = {"response_json", "plan_json"}
+JSON_COLUMNS = {"response_json", "plan_json", "units"}
 # Never write secrets into the readable file. (The Garmin token is short-lived anyway.)
 SECRET_KEYS = {"garmin_token", "garmin_token_exp", "vapid_private"}
 
@@ -98,7 +101,8 @@ def personal_data(conn: sqlite3.Connection, made_at: str) -> dict:
     tables = {}
     for table in PERSONAL_TABLES:
         rows = []
-        for row in conn.execute(f"SELECT * FROM {table}"):       # table names are our constants
+        where = ROW_FILTERS.get(table, "")
+        for row in conn.execute(f"SELECT * FROM {table} {where}"):   # table names are our constants
             item = dict(row)
             for col in JSON_COLUMNS & item.keys():
                 if item[col]:

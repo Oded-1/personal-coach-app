@@ -1,0 +1,1171 @@
+// Food tab: log what you eat, fast. Most meals repeat, so a repeat is one tap (Recent);
+// new food comes in by photo, barcode, search or a quick kcal/protein number.
+// Every change returns the whole day from the server, and we redraw from that: one
+// source of truth, no second fetch. Spec: docs/food.md.
+
+const MEALS = ["breakfast", "lunch", "dinner", "snack"];
+const MEAL_LABEL = { breakfast: "Breakfast", lunch: "Lunch", dinner: "Dinner", snack: "Snack" };
+// Olive oil per 100 g. Hard-coded so the "Oil?" control on a photo works without a search.
+const OLIVE_OIL = { name: "Olive oil", kcal: 884, protein: 0, carbs: 0, fat: 100 };
+const DEFAULT_TARGETS = { kcal: 2800, protein: 150 };
+
+// A few icons the shared set doesn't have. Added to common.js's ICON_PATHS at runtime
+// (only if missing) so the normal icon() helper draws them.
+const FOOD_ICONS = {
+  "f-camera": '<path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.6l1.4-2h5l1.4 2h1.6A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.5"/>',
+  "f-barcode": '<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><path d="M8 8.5v7M11 8.5v7M13.5 8.5v7M16 8.5v7"/>',
+  "f-search": '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>',
+  "f-copy": '<rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>',
+  "f-plus": '<path d="M12 5v14M5 12h14"/>',
+  "f-close": '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+  "f-more": '<circle cx="6" cy="12" r="1.1"/><circle cx="12" cy="12" r="1.1"/><circle cx="18" cy="12" r="1.1"/>',
+};
+if (typeof ICON_PATHS === "object") {
+  for (const [k, v] of Object.entries(FOOD_ICONS)) if (!ICON_PATHS[k]) ICON_PATHS[k] = v;
+}
+
+const state = {
+  date: isoDate(new Date()),
+  day: null,
+  recent: [],
+  history: null,     // {days:[{date,kcal,protein,entries}], …} for the 7-day chart
+};
+
+// --- small helpers -------------------------------------------------------------------------
+
+const todayIso = () => isoDate(new Date());
+const addDays = (iso, n) => { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() + n); return isoDate(d); };
+const int = (n) => Math.round(Number(n) || 0).toLocaleString("en-US");   // 1940 → "1,940"
+const r0 = (n) => Math.round(Number(n) || 0);
+// esc() doesn't escape quotes, so text going into an attribute gets this instead.
+const attr = (t) => esc(t).replace(/"/g, "&quot;");
+// Numbers typed on a phone: accept "12,5" as well as "12.5". Empty → null.
+const num = (v) => { const n = parseFloat(String(v ?? "").replace(",", ".")); return Number.isFinite(n) ? n : null; };
+const postJson = (body) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+// Meal by the clock, same rule as the server: <11 breakfast, 11–16 lunch, 16–21 dinner, else snack.
+function mealNow() {
+  const h = new Date().getHours();
+  return h < 11 ? "breakfast" : h < 16 ? "lunch" : h < 21 ? "dinner" : "snack";
+}
+
+// "Today", "Yesterday" or "Thursday"
+function dayName(iso) {
+  if (iso === todayIso()) return "Today";
+  if (iso === addDays(todayIso(), -1)) return "Yesterday";
+  return niceDate(iso, { weekday: "long" });
+}
+
+// Macros for `grams` of a food given per 100 g.
+const forGrams = (per100, grams) => ({
+  kcal: (per100.kcal || 0) * grams / 100,
+  protein: (per100.protein || 0) * grams / 100,
+  carbs: (per100.carbs || 0) * grams / 100,
+  fat: (per100.fat || 0) * grams / 100,
+});
+
+// --- drawing the day -------------------------------------------------------------------------
+
+function render(day) {
+  if (!day || day.date !== state.date) return;   // an answer for a day we already left
+  state.day = day;
+  renderHeader();
+  renderTotals(day);
+  renderMeals(day);
+  patchHistory(day);
+  renderChart();
+}
+
+function renderHeader() {
+  const t = todayIso();
+  $("day-eyebrow").textContent = dayName(state.date);
+  $("day-label").textContent = niceDate(state.date, { weekday: "short", day: "numeric", month: "short" });
+  $("next-day").disabled = state.date >= t;     // no logging into the future
+  $("to-today").hidden = state.date === t;
+}
+
+function renderTotals(day) {
+  const targets = { ...DEFAULT_TARGETS, ...(day.targets || {}) };
+  const t = day.totals || {};
+  const pct = (v, of) => `${Math.min(100, (v / of) * 100 || 0)}%`;
+  $("t-kcal").textContent = int(t.kcal);
+  $("t-kcal-of").textContent = ` / ${int(targets.kcal)} kcal`;
+  const left = targets.kcal - (t.kcal || 0);
+  $("t-left").textContent = left > 0 ? `${int(left)} to go` : `${int(-left)} over ✓`;
+  $("t-left").classList.toggle("positive", left <= 0);
+  $("t-kcal-bar").style.width = pct(t.kcal, targets.kcal);
+  $("t-protein").textContent = r0(t.protein);
+  $("t-protein-of").textContent = ` / ${r0(targets.protein)} g`;
+  $("t-protein-bar").style.width = pct(t.protein, targets.protein);
+  $("t-foot").textContent = `Carbs ${r0(t.carbs)} g · Fat ${r0(t.fat)} g`;
+  $("totals").classList.toggle("hit-kcal", left <= 0);
+  $("totals").classList.toggle("hit-protein", (t.protein || 0) >= targets.protein);
+}
+
+function renderMeals(day) {
+  const byMeal = Object.fromEntries(MEALS.map((m) => [m, []]));
+  for (const e of day.entries || []) (byMeal[e.meal] || byMeal.snack).push(e);
+  const html = MEALS.filter((m) => byMeal[m].length).map((m) => {
+    const list = byMeal[m];
+    const kcal = list.reduce((s, e) => s + e.kcal, 0);
+    const protein = list.reduce((s, e) => s + e.protein, 0);
+    return `<section class="section">
+      <h2 class="section-header"><span>${MEAL_LABEL[m]}</span><span>${int(kcal)} kcal · ${r0(protein)} g</span></h2>
+      <div class="card">${list.map(entryRow).join("")}</div>
+    </section>`;
+  }).join("");
+  $("meals").innerHTML = html || `<section class="section"><div class="card empty-day">
+      <div class="empty-title">Nothing logged ${state.date === todayIso() ? "yet today" : "this day"}</div>
+      <p class="footnote secondary">Tap a recent food, snap a photo, or scan a barcode.</p>
+    </div></section>`;
+  $("meals").querySelectorAll("[data-entry]").forEach((b) => {
+    b.onclick = () => {
+      const e = state.day.entries.find((x) => String(x.id) === b.dataset.entry);
+      if (e) openEditEntry(e);
+    };
+  });
+}
+
+function entryRow(e) {
+  const sub = e.grams != null ? `${r0(e.grams)} g` : "Quick add";
+  return `<button class="row fe" type="button" data-entry="${e.id}">
+    <div class="fe-main">
+      <div class="fe-name" dir="auto">${esc(e.name)}</div>
+      <div class="fe-sub">${sub}</div>
+    </div>
+    <div class="fe-nums">
+      <div class="fe-kcal">${int(e.kcal)}<small> kcal</small></div>
+      <div class="fe-p">${r0(e.protein)} g protein</div>
+    </div>
+  </button>`;
+}
+
+// --- loading --------------------------------------------------------------------------------
+
+async function loadDay() {
+  const asked = state.date;
+  renderHeader();
+  $("meals").classList.add("dim");               // keep the old day on screen until the new one arrives
+  try {
+    const day = await api(`/api/food/day?date=${asked}`);
+    if (asked === state.date) render(day);
+  } catch (err) {
+    toast(err.message, "bad");
+  } finally {
+    if (asked === state.date) $("meals").classList.remove("dim");
+  }
+}
+
+async function loadRecent() {
+  try {
+    state.recent = await api("/api/food/recent?limit=12");
+  } catch {
+    state.recent = [];
+  }
+  renderRecent();
+}
+
+async function loadHistory() {
+  try {
+    state.history = await api("/api/food/history?days=7");
+  } catch {
+    state.history = null;
+  }
+  if (state.day) patchHistory(state.day);
+  renderChart();
+}
+
+function goTo(iso) {
+  if (iso > todayIso()) return;
+  state.date = iso;
+  loadDay();
+}
+
+// --- recent chips ---------------------------------------------------------------------------
+
+function renderRecent() {
+  const box = $("recent");
+  if (!state.recent.length) {
+    box.innerHTML = `<p class="recent-empty footnote secondary">Foods you log show up here, so the next time is one tap.</p>`;
+    return;
+  }
+  box.innerHTML = state.recent.map((r, i) => {
+    const sub = r.grams != null ? `${r0(r.grams)} g · ${int(r.kcal)} kcal` : `${int(r.kcal)} kcal · ${r0(r.protein)} g`;
+    return `<div class="rchip">
+      <button class="rc-main" type="button" data-recent="${i}">
+        <span class="rc-name" dir="auto">${esc(r.name)}</span>
+        <span class="rc-sub">${sub}</span>
+      </button>
+      <button class="rc-more" type="button" data-recent-more="${i}" aria-label="Change amount">${icon("f-more", 18)}</button>
+    </div>`;
+  }).join("");
+  box.querySelectorAll("[data-recent]").forEach((b) => {
+    const item = state.recent[+b.dataset.recent];
+    onTapOrHold(b, () => logRecent(item, b), () => openRecentGrams(item));
+  });
+  box.querySelectorAll("[data-recent-more]").forEach((b) => {
+    b.onclick = () => openRecentGrams(state.recent[+b.dataset.recentMore]);
+  });
+}
+
+// Tap vs long-press on one element. A sideways drag (scrolling the chips) cancels both.
+function onTapOrHold(el, onTap, onHold) {
+  let timer = null, held = false, x0 = 0, y0 = 0;
+  const cancel = () => { clearTimeout(timer); timer = null; };
+  el.addEventListener("pointerdown", (e) => {
+    held = false; x0 = e.clientX; y0 = e.clientY;
+    timer = setTimeout(() => { held = true; timer = null; navigator.vibrate?.(10); onHold(); }, 450);
+  });
+  el.addEventListener("pointermove", (e) => { if (Math.hypot(e.clientX - x0, e.clientY - y0) > 10) cancel(); });
+  el.addEventListener("pointerup", cancel);
+  el.addEventListener("pointercancel", () => { cancel(); held = true; });   // the browser took over (scroll)
+  el.addEventListener("contextmenu", (e) => e.preventDefault());           // no iOS callout on long-press
+  el.addEventListener("click", (e) => { if (held) { e.preventDefault(); held = false; return; } onTap(); });
+}
+
+// One tap: log it again with the same grams.
+async function logRecent(item, btn) {
+  btn?.classList.add("pop");
+  setTimeout(() => btn?.classList.remove("pop"), 300);
+  const entry = item.food_id
+    ? { food_id: item.food_id, grams: item.grams, source: "recent" }
+    : { name: item.name, grams: item.grams, kcal: item.kcal, protein: item.protein, carbs: item.carbs, fat: item.fat, source: "recent" };
+  await logEntries([entry], `Logged ${iso(item.name)}${item.grams != null ? ` · ${r0(item.grams)} g` : ""}`);
+}
+
+// Long-press: same food, choose the grams first. Opens at once with numbers worked out
+// from the recent item; the food's unit chips ("1 pita · 90 g") fill in when they arrive.
+function openRecentGrams(item) {
+  if (item.grams == null || !item.grams) {
+    openQuickAdd({ name: item.name, kcal: item.kcal, protein: item.protein });
+    return;
+  }
+  const per100 = {
+    id: item.food_id, name: item.name,
+    kcal: item.kcal / item.grams * 100, protein: item.protein / item.grams * 100,
+    carbs: (item.carbs || 0) / item.grams * 100, fat: (item.fat || 0) / item.grams * 100,
+  };
+  openGrams({ food: per100, grams: item.grams, lastGrams: item.grams, source: "recent" });
+}
+
+// --- logging + undo ----------------------------------------------------------------------------
+
+// Every log goes through here: adds the day's date + a meal, posts, redraws, offers Undo.
+async function logEntries(entries, message, meal) {
+  const m = meal || mealNow();
+  try {
+    const r = await api("/api/food/entries", postJson({
+      entries: entries.map((e) => ({ date: state.date, meal: m, ...e })),
+    }));
+    render(r.day);
+    const ids = (r.created || []).map((c) => c.id);
+    undoToast(message || `Logged ${ids.length} item${ids.length === 1 ? "" : "s"}`, () => deleteEntries(ids));
+    // A food logged a new way may now belong in Recent. Refresh quietly in the background.
+    if (!entries.every((e) => e.source === "recent")) loadRecent();
+    return r;
+  } catch (err) {
+    toast(err.message, "bad");
+    throw err;
+  }
+}
+
+async function deleteEntries(ids) {
+  let day = null;
+  try {
+    for (const id of ids) day = (await api(`/api/food/entries/${id}`, { method: "DELETE" })).day;
+    if (day) render(day);
+    toast("Undone");
+  } catch (err) {
+    toast(err.message, "bad");
+  }
+}
+
+// Like the app's toast, plus an Undo button. Stays 5 s.
+let undoTimer;
+function undoToast(text, onUndo) {
+  $("toast")?.classList.remove("show");
+  let el = $("undo-toast");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "undo-toast";
+    el.className = "undo-toast";
+    el.setAttribute("role", "status");
+    document.body.appendChild(el);
+  }
+  el.innerHTML = `<span class="ut-text" dir="auto"></span><button type="button">Undo</button>`;
+  el.querySelector(".ut-text").textContent = text;
+  el.querySelector("button").onclick = () => { hide(); onUndo(); };
+  const hide = () => el.classList.remove("show");
+  requestAnimationFrame(() => el.classList.add("show"));
+  clearTimeout(undoTimer);
+  undoTimer = setTimeout(hide, 5000);
+}
+
+// --- the bottom sheet (one at a time) ---------------------------------------------------------
+// openSheet() replaces whatever sheet is open, so flows can hop sheet → sheet (search →
+// grams) without stacking. onDismiss runs only when *you* close it (✕, backdrop, swipe
+// down, Esc), not when another sheet replaces it.
+
+let current = null;   // {backdrop, sheet, onDismiss}
+
+function openSheet({ title, body, foot = "", onDismiss = null, wide = false }) {
+  if (current) removeSheet(true);
+  const backdrop = document.createElement("div");
+  backdrop.className = "fs-backdrop";
+  backdrop.innerHTML = `<div class="fs ${wide ? "tall" : ""}" role="dialog" aria-modal="true" aria-label="${attr(title)}">
+    <div class="fs-grab" aria-hidden="true"></div>
+    <div class="fs-head"><h2>${esc(title)}</h2>
+      <button class="fs-x" type="button" aria-label="Close">${icon("f-close", 16)}</button></div>
+    <div class="fs-body">${body}</div>
+    ${foot ? `<div class="fs-foot">${foot}</div>` : ""}
+  </div>`;
+  document.body.appendChild(backdrop);
+  document.body.classList.add("sheet-open");
+  const sheet = backdrop.querySelector(".fs");
+  current = { backdrop, sheet, onDismiss };
+  backdrop.addEventListener("click", (e) => { if (e.target === backdrop) dismissSheet(); });
+  sheet.querySelector(".fs-x").onclick = dismissSheet;
+  swipeToClose(sheet);
+  fitToViewport();
+  return sheet;
+}
+
+function dismissSheet() {
+  const cb = current?.onDismiss;
+  closeSheet();
+  cb?.();
+}
+
+// Slide down, then remove. instant = no animation (another sheet is taking its place).
+function closeSheet() { removeSheet(false); }
+function removeSheet(instant) {
+  if (!current) return;
+  const { backdrop } = current;
+  current = null;
+  document.body.classList.remove("sheet-open");
+  if (instant) { backdrop.remove(); return; }
+  backdrop.classList.add("closing");
+  setTimeout(() => backdrop.remove(), 220);
+}
+
+// Drag the sheet down to close it (from the top, or anywhere once the list is scrolled up).
+function swipeToClose(sheet) {
+  const body = sheet.querySelector(".fs-body");
+  let y0 = null, dy = 0;
+  sheet.addEventListener("touchstart", (e) => {
+    const fromHead = e.target.closest(".fs-head, .fs-grab");
+    y0 = fromHead || body.scrollTop <= 0 ? e.touches[0].clientY : null;
+    dy = 0;
+  }, { passive: true });
+  sheet.addEventListener("touchmove", (e) => {
+    if (y0 == null) return;
+    dy = e.touches[0].clientY - y0;
+    if (dy > 0) { sheet.style.transition = "none"; sheet.style.transform = `translateY(${dy}px)`; }
+  }, { passive: true });
+  sheet.addEventListener("touchend", () => {
+    if (y0 == null) return;
+    sheet.style.transition = "";
+    if (dy > 90) dismissSheet();
+    else sheet.style.transform = "";
+    y0 = null;
+  });
+}
+
+// iOS keyboard: keep the sheet inside the *visible* part of the screen (above the
+// keyboard) by sizing the backdrop to the visual viewport.
+function fitToViewport() {
+  const vv = window.visualViewport;
+  if (!vv || !current) return;
+  current.backdrop.style.top = `${vv.offsetTop}px`;
+  current.backdrop.style.height = `${vv.height}px`;
+}
+window.visualViewport?.addEventListener("resize", fitToViewport);
+window.visualViewport?.addEventListener("scroll", fitToViewport);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && current) dismissSheet(); });
+
+// A sheet that's just a spinner and a line ("Reading your plate…").
+function openLoading(title, text) {
+  openSheet({ title, body: `<div class="working"><div class="spinner"></div><div>${esc(text)}</div></div>` });
+}
+
+// Focus right away, while we're still inside the tap: iOS only opens the keyboard for a focus()
+// that happens during a user gesture (a setTimeout loses that). preventScroll stops the page
+// jumping while the sheet slides in. Select now too (later would grab what you just typed).
+const focusSoon = (el, select = false) => {
+  el?.focus({ preventScroll: true });
+  if (select) el?.select?.();
+};
+
+// Wrap a food name so a Hebrew (right-to-left) name doesn't scramble the English text around it:
+// U+2068/U+2069 = "first strong isolate" … "pop directional isolate".
+const iso = (s) => `\u2068${s}\u2069`;
+
+// --- shared bits inside sheets ------------------------------------------------------------------
+
+function mealPickerHtml(selected) {
+  return `<div class="segmented four" role="group" aria-label="Meal">${MEALS.map((m) =>
+    `<button type="button" data-meal="${m}" aria-pressed="${m === selected}">${MEAL_LABEL[m]}</button>`).join("")}</div>`;
+}
+
+function wireMealPicker(root, onPick) {
+  root.querySelectorAll("[data-meal]").forEach((b) => {
+    b.onclick = () => {
+      root.querySelectorAll("[data-meal]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      onPick(b.dataset.meal);
+    };
+  });
+}
+
+// Grams: −50 −10 [ 250 g ] +10 +50 (or just −10/+10 when compact)
+function stepperHtml(value, compact = false) {
+  const steps = compact ? [-10] : [-50, -10];
+  const btn = (s) => `<button class="st-btn" type="button" data-step="${s}" aria-label="${s > 0 ? "Add" : "Remove"} ${Math.abs(s)} g">${s > 0 ? "+" : "−"}${Math.abs(s)}</button>`;
+  return `<div class="stepper ${compact ? "compact" : ""}">
+    ${steps.map(btn).join("")}
+    <label class="st-field"><input type="text" inputmode="decimal" autocomplete="off" value="${r0(value)}" aria-label="Grams"><span>g</span></label>
+    ${steps.map((s) => -s).reverse().map(btn).join("")}
+  </div>`;
+}
+
+// Calls onChange(grams) on every step or keystroke. Returns a setter for chips.
+function wireStepper(root, onChange) {
+  const input = root.querySelector("input");
+  const set = (g) => { input.value = r0(Math.max(0, g)); onChange(Math.max(0, g)); };
+  root.querySelectorAll("[data-step]").forEach((b) => {
+    b.onclick = () => set((num(input.value) || 0) + Number(b.dataset.step));
+  });
+  input.addEventListener("input", () => onChange(Math.max(0, num(input.value) || 0)));
+  input.addEventListener("focus", () => input.select());
+  return set;
+}
+
+const badge = (source) => {
+  const map = { tzameret: "IL DB", off: "OFF", label: "Label", custom: "Mine", db: "DB", ai: "AI" };
+  return `<span class="badge ${source === "ai" ? "ai" : ""}">${map[source] || esc(source || "")}</span>`;
+};
+
+// --- grams sheet: how much of one food ---------------------------------------------------------
+// Used by search, barcode, label and recent. `food` is per 100 g.
+
+function openGrams({ food, grams, lastGrams, source, from, onBack }) {
+  let g = grams || lastGrams || food.serving_g || 100;
+  let meal = mealNow();
+  const per = (n) => `${r0(n)}`;
+  const sub = [food.brand, from === "off" ? "Open Food Facts" : null,
+    `${per(food.kcal)} kcal · ${Math.round((food.protein || 0) * 10) / 10} g protein per 100 g`].filter(Boolean);
+  const sheet = openSheet({
+    title: "How much?",
+    onDismiss: onBack,
+    body: `
+      <div class="g-food">
+        <div class="g-name" dir="auto">${esc(food.name)}</div>
+        <div class="g-sub">${sub.map(esc).join(" · ")}</div>
+      </div>
+      ${stepperHtml(g)}
+      <div class="unit-chips" id="g-chips"></div>
+      <div class="g-preview" id="g-preview"></div>
+      ${mealPickerHtml(meal)}`,
+    foot: `<button class="button filled large" type="button" id="g-add">Add</button>`,
+  });
+  const preview = () => {
+    const m = forGrams(food, g);
+    sheet.querySelector("#g-preview").innerHTML =
+      `<span class="gp-big">${int(m.kcal)}</span> kcal · <strong>${r0(m.protein)} g</strong> protein`;
+    sheet.querySelector("#g-add").disabled = !(g > 0);
+    sheet.querySelectorAll("[data-g]").forEach((c) => c.setAttribute("aria-pressed", String(Number(c.dataset.g) === r0(g))));
+  };
+  const setGrams = wireStepper(sheet.querySelector(".stepper"), (v) => { g = v; preview(); });
+  const drawChips = (f) => {
+    const chips = [];
+    for (const u of f.units || []) chips.push([u.grams, `<span dir="auto">${esc(u.name)}</span> · ${r0(u.grams)} g`]);
+    if (f.serving_g) chips.push([f.serving_g, `Serving · ${r0(f.serving_g)} g`]);
+    if (lastGrams && !chips.some(([x]) => r0(x) === r0(lastGrams))) chips.push([lastGrams, `Last · ${r0(lastGrams)} g`]);
+    const box = sheet.querySelector("#g-chips");
+    box.innerHTML = chips.map(([v, label]) => `<button class="uchip" type="button" data-g="${r0(v)}">${label}</button>`).join("");
+    box.querySelectorAll("[data-g]").forEach((c) => { c.onclick = () => { setGrams(Number(c.dataset.g)); }; });
+    preview();
+  };
+  drawChips(food);
+  wireMealPicker(sheet, (m) => { meal = m; });
+  // Unit weights live on the food; fetch them if we only had a summary (e.g. from Recent).
+  if (food.id && !food.units) {
+    api(`/api/food/foods/${food.id}`).then((f) => {
+      if (current?.sheet !== sheet) return;
+      food = { ...food, units: f.units, serving_g: f.serving_g, brand: food.brand ?? f.brand };
+      drawChips(food);
+    }).catch(() => {});
+  }
+  sheet.querySelector("#g-add").onclick = async (e) => {
+    e.target.disabled = true;
+    const entry = food.id
+      ? { food_id: food.id, grams: g, source }
+      : { name: food.name, grams: g, ...forGrams(food, g), source };
+    try {
+      await logEntries([entry], `Logged ${iso(food.name)} · ${r0(g)} g`, meal);
+      closeSheet();
+    } catch { e.target.disabled = false; }
+  };
+}
+
+// --- edit an entry -------------------------------------------------------------------------
+
+function openEditEntry(entry) {
+  let meal = entry.meal;
+  const hasGrams = entry.grams != null && entry.grams > 0;
+  // Per 100 g worked out from the entry itself (macros are linear in grams).
+  const per100 = hasGrams ? {
+    kcal: entry.kcal / entry.grams * 100, protein: entry.protein / entry.grams * 100,
+    carbs: (entry.carbs || 0) / entry.grams * 100, fat: (entry.fat || 0) / entry.grams * 100,
+  } : null;
+  let g = entry.grams;
+  const sheet = openSheet({
+    title: "Edit",
+    body: `
+      <div class="g-food"><div class="g-name" dir="auto">${esc(entry.name)}</div>
+        <div class="g-sub">${esc(niceDate(entry.date))} · ${esc(entry.source)}</div></div>
+      ${hasGrams ? `${stepperHtml(g)}<div class="g-preview" id="g-preview"></div>` : `
+        <div class="form-card">
+          <label class="form-row"><span>kcal</span><input id="q-kcal" type="text" inputmode="decimal" autocomplete="off"></label>
+          <label class="form-row"><span>Protein (g)</span><input id="q-protein" type="text" inputmode="decimal" autocomplete="off"></label>
+        </div>`}
+      ${mealPickerHtml(meal)}`,
+    foot: `<div class="foot-row">
+      <button class="button large danger" type="button" id="e-del">Delete</button>
+      <button class="button filled large" type="button" id="e-save">Save</button></div>`,
+  });
+  if (hasGrams) {
+    const preview = () => {
+      const m = forGrams(per100, g);
+      sheet.querySelector("#g-preview").innerHTML =
+        `<span class="gp-big">${int(m.kcal)}</span> kcal · <strong>${r0(m.protein)} g</strong> protein`;
+      sheet.querySelector("#e-save").disabled = !(g > 0);
+    };
+    wireStepper(sheet.querySelector(".stepper"), (v) => { g = v; preview(); });
+    preview();
+  } else {
+    sheet.querySelector("#q-kcal").value = r0(entry.kcal);
+    sheet.querySelector("#q-protein").value = r0(entry.protein);
+  }
+  wireMealPicker(sheet, (m) => { meal = m; });
+
+  sheet.querySelector("#e-save").onclick = async (e) => {
+    const patch = { meal };
+    if (hasGrams) {
+      patch.grams = g;
+      // Foods from the DB get recomputed by the server; others (AI photo items) we scale here.
+      if (!entry.food_id) Object.assign(patch, forGrams(per100, g));
+    } else {
+      patch.kcal = num(sheet.querySelector("#q-kcal").value) ?? 0;
+      patch.protein = num(sheet.querySelector("#q-protein").value) ?? 0;
+    }
+    e.target.disabled = true;
+    try {
+      const r = await api(`/api/food/entries/${entry.id}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch),
+      });
+      render(r.day);
+      closeSheet();
+      toast("Saved");
+    } catch (err) { toast(err.message, "bad"); e.target.disabled = false; }
+  };
+
+  sheet.querySelector("#e-del").onclick = async (e) => {
+    e.target.disabled = true;
+    try {
+      const r = await api(`/api/food/entries/${entry.id}`, { method: "DELETE" });
+      render(r.day);
+      closeSheet();
+      // Undo = log it again as it was.
+      undoToast(`Deleted ${iso(entry.name)}`, () => {
+        const again = entry.food_id && hasGrams
+          ? { food_id: entry.food_id, grams: entry.grams }
+          : { name: entry.name, grams: entry.grams, kcal: entry.kcal, protein: entry.protein, carbs: entry.carbs, fat: entry.fat };
+        restoreEntry({ ...again, date: entry.date, meal: entry.meal, source: entry.source });
+      });
+    } catch (err) { toast(err.message, "bad"); e.target.disabled = false; }
+  };
+}
+
+async function restoreEntry(entry) {
+  try {
+    const r = await api("/api/food/entries", postJson({ entries: [entry] }));
+    render(r.day);
+    toast("Restored");
+  } catch (err) { toast(err.message, "bad"); }
+}
+
+// --- search ------------------------------------------------------------------------------------
+// onPick(food) lets the photo review reuse search to swap an item; default = grams sheet.
+
+function openSearch({ onPick = null, onBack = null, initial = "" } = {}) {
+  const sheet = openSheet({
+    title: onPick ? "Swap for…" : "Search",
+    wide: true,
+    onDismiss: onBack,
+    body: `
+      <div class="search-field">${icon("f-search", 17)}
+        <input id="s-q" type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false"
+               placeholder="Food, brand or barcode" dir="auto" aria-label="Search foods"></div>
+      <div id="s-results" class="results"></div>
+      ${onPick ? "" : `<div class="sheet-links">
+        <button class="copy-link" type="button" id="s-new">New food</button>
+        <button class="copy-link" type="button" id="s-barcode">Barcode won't scan?</button></div>`}`,
+  });
+  const q = sheet.querySelector("#s-q");
+  const box = sheet.querySelector("#s-results");
+  let timer, seq = 0;
+  const hint = `<p class="results-hint footnote secondary">Hebrew or English. Your own foods come first.</p>`;
+  box.innerHTML = hint;
+
+  const run = async () => {
+    const text = q.value.trim();
+    const mine = ++seq;                     // only the newest answer gets drawn
+    if (!text) { box.innerHTML = hint; return; }
+    const barcodeRow = /^\d{8,14}$/.test(text) && !onPick
+      ? `<button class="row res" type="button" data-code="${text}"><div class="res-main"><div class="res-name">Look up barcode ${text}</div></div>${icon("f-barcode", 18)}</button>` : "";
+    try {
+      const foods = await api(`/api/food/search?q=${encodeURIComponent(text)}&limit=20`);
+      if (mine !== seq) return;
+      box.innerHTML = barcodeRow + (foods.length ? `<div class="card">${foods.map((f, i) => `
+        <button class="row res" type="button" data-i="${i}">
+          <div class="res-main">
+            <div class="res-name" dir="auto">${esc(f.name)}</div>
+            <div class="res-sub">${f.brand ? `<span dir="auto">${esc(f.brand)}</span> · ` : ""}${badge(f.source)}</div>
+          </div>
+          <div class="res-nums"><div>${r0(f.kcal)}<small> kcal</small></div><div class="res-p">${Math.round(f.protein * 10) / 10} g P</div></div>
+        </button>`).join("")}</div><p class="results-hint footnote secondary">Per 100 g.</p>`
+        : `<p class="results-hint footnote secondary">Nothing found. Try another word, or add it as a new food.</p>`);
+      box.querySelectorAll("[data-i]").forEach((b) => {
+        b.onclick = () => {
+          const f = foods[+b.dataset.i];
+          if (onPick) onPick(f);
+          else openGrams({ food: f, source: "search", onBack: () => openSearch({ initial: text }) });
+        };
+      });
+    } catch (err) {
+      if (mine === seq) box.innerHTML = barcodeRow + `<p class="results-hint footnote negative">${esc(err.message)}</p>`;
+    }
+    box.querySelector("[data-code]")?.addEventListener("click", () => lookupBarcode(text));
+  };
+  q.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(run, 150); });
+  q.addEventListener("keydown", (e) => { if (e.key === "Enter") { clearTimeout(timer); run(); q.blur(); } });
+  if (initial) { q.value = initial; run(); }
+  sheet.querySelector("#s-new")?.addEventListener("click", () => openNewFood({ prefill: { name: q.value.trim() } }));
+  sheet.querySelector("#s-barcode")?.addEventListener("click", openBarcodeFallback);
+  focusSoon(q, true);
+}
+
+// --- quick add -------------------------------------------------------------------------------
+
+function openQuickAdd(prefill = {}) {
+  let meal = mealNow();
+  const sheet = openSheet({
+    title: "Quick add",
+    body: `
+      <div class="form-card">
+        <label class="form-row"><span>Name</span><input id="q-name" type="text" dir="auto" autocomplete="off" placeholder="Optional"></label>
+        <label class="form-row"><span>kcal</span><input id="q-kcal" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label>
+        <label class="form-row"><span>Protein (g)</span><input id="q-protein" type="text" inputmode="decimal" autocomplete="off" placeholder="0"></label>
+      </div>
+      ${mealPickerHtml(meal)}`,
+    foot: `<button class="button filled large" type="button" id="q-add" disabled>Add</button>`,
+  });
+  const name = sheet.querySelector("#q-name"), kcal = sheet.querySelector("#q-kcal"), protein = sheet.querySelector("#q-protein");
+  const add = sheet.querySelector("#q-add");
+  if (prefill.name) name.value = prefill.name;
+  if (prefill.kcal != null) kcal.value = r0(prefill.kcal);
+  if (prefill.protein != null) protein.value = r0(prefill.protein);
+  const check = () => { add.disabled = !(num(kcal.value) > 0 || num(protein.value) > 0); };
+  [kcal, protein].forEach((i) => i.addEventListener("input", check));
+  check();
+  wireMealPicker(sheet, (m) => { meal = m; });
+  add.onclick = async () => {
+    add.disabled = true;
+    const n = name.value.trim() || "Quick add";
+    try {
+      await logEntries([{ name: n, kcal: num(kcal.value) ?? 0, protein: num(protein.value) ?? 0, source: "quick" }],
+        `Logged ${n} · ${int(num(kcal.value))} kcal`, meal);
+      closeSheet();
+    } catch { check(); }
+  };
+  focusSoon(kcal, true);
+}
+
+// --- photo of a meal ----------------------------------------------------------------------------
+
+// Shrink a photo in the browser before upload: long side 1280 px, JPEG 0.8. A 4 MB phone
+// photo becomes ~200 KB, so the upload (and Gemini) is much faster.
+async function resizeImage(file, maxSide = 1280, quality = 0.8) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error("Couldn't open that photo."));
+      i.src = url;
+    });
+    const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(img.naturalWidth * scale);
+    canvas.height = Math.round(img.naturalHeight * scale);
+    canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+    return await new Promise((resolve, reject) =>
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Couldn't prepare the photo."))), "image/jpeg", quality));
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+const postImage = (path, blob) => api(path, { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: blob });
+
+// Open the camera (or photo picker) and hand the chosen file on. Must run inside a tap
+// handler: iOS only opens the camera from a real user tap.
+function pickImage(onFile, { capture = true } = {}) {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = "image/*";
+  if (capture) input.setAttribute("capture", "environment");
+  input.hidden = true;
+  document.body.appendChild(input);
+  input.addEventListener("change", () => { const f = input.files[0]; input.remove(); if (f) onFile(f); });
+  input.click();
+}
+
+let photo = null;   // {blob, items, oil, meal, hint} while the photo review is open
+
+async function analyzePhoto(file) {
+  openLoading("Photo", "Reading your plate…");
+  try {
+    const blob = file instanceof Blob && file.type === "image/jpeg" && photo?.blob === file ? file : await resizeImage(file);
+    photo = { blob, items: [], oil: 0, meal: mealNow(), hint: photo?.blob === file ? photo.hint : "" };
+    const r = await postImage(`/api/food/photo${photo.hint ? `?hint=${encodeURIComponent(photo.hint)}` : ""}`, blob);
+    photo.items = (r.items || []).map((it) => ({ ...it, grams: r0(it.grams) || 100 }));
+    openPhotoReview();
+  } catch (err) {
+    closeSheet();
+    toast(err.message, "bad");
+  }
+}
+
+function photoItemMacros(it) { return forGrams(it, it.grams); }
+
+function openPhotoReview() {
+  const p = photo;
+  const all = () => [...p.items, ...(p.oil ? [{ ...OLIVE_OIL, grams: p.oil, source: "db", oil: true }] : [])];
+  const sheet = openSheet({
+    title: "Your plate",
+    wide: true,
+    onDismiss: () => { photo = null; },
+    body: `
+      ${p.items.length ? "" : `<p class="footnote secondary">Couldn't spot any food. Try again closer, or add a hint below.</p>`}
+      <div class="card pitems">${p.items.map((it, i) => `
+        <div class="pi" data-pi="${i}">
+          <div class="pi-top">
+            <button class="pi-name" type="button" data-swap="${i}" aria-label="Swap this food">
+              <span dir="auto">${esc(it.matched_name || it.name)}</span>${badge(it.source)}</button>
+            <button class="pi-x" type="button" data-remove="${i}" aria-label="Remove">${icon("f-close", 14)}</button>
+          </div>
+          ${it.source === "db" && it.matched_name && it.name && it.matched_name !== it.name
+            ? `<div class="pi-saw">Saw: <span dir="auto">${esc(it.name)}</span></div>` : ""}
+          <div class="pi-bottom">${stepperHtml(it.grams, true)}<div class="pi-nums"></div></div>
+        </div>`).join("")}</div>
+      <div class="oil">
+        <span>Oil?</span>
+        <div class="segmented" role="group" aria-label="Cooking oil">
+          ${[[0, "None"], [5, "A little"], [15, "A lot"]].map(([g, l]) =>
+            `<button type="button" data-oil="${g}" aria-pressed="${p.oil === g}">${l}</button>`).join("")}
+        </div>
+      </div>
+      ${mealPickerHtml(p.meal)}
+      <div class="pi-total" id="pi-total"></div>
+      <div class="hint-row">
+        <input id="pi-hint" type="text" dir="auto" autocomplete="off" placeholder="Wrong? Add a hint">
+        <button class="button" type="button" id="pi-retry">Retry</button>
+      </div>
+      <p class="footnote secondary">Grams are a guess: fix them. DB = numbers from a food database; AI = estimated, tap the name to swap it for a real food.</p>`,
+    foot: `<button class="button filled large" type="button" id="pi-log"></button>`,
+  });
+
+  const update = () => {
+    sheet.querySelectorAll("[data-pi]").forEach((row) => {
+      const m = photoItemMacros(p.items[+row.dataset.pi]);
+      row.querySelector(".pi-nums").innerHTML = `<div>${int(m.kcal)}<small> kcal</small></div><div class="res-p">${r0(m.protein)} g P</div>`;
+    });
+    const items = all().filter((it) => it.grams > 0);
+    const tot = items.reduce((s, it) => { const m = photoItemMacros(it); s.kcal += m.kcal; s.protein += m.protein; return s; }, { kcal: 0, protein: 0 });
+    sheet.querySelector("#pi-total").innerHTML = `Total <strong>${int(tot.kcal)} kcal</strong> · <strong>${r0(tot.protein)} g</strong> protein`;
+    const btn = sheet.querySelector("#pi-log");
+    btn.textContent = `Log ${items.length} item${items.length === 1 ? "" : "s"}`;
+    btn.disabled = !items.length;
+  };
+
+  sheet.querySelectorAll("[data-pi]").forEach((row) => {
+    const it = p.items[+row.dataset.pi];
+    wireStepper(row.querySelector(".stepper"), (g) => { it.grams = g; update(); });
+  });
+  sheet.querySelectorAll("[data-remove]").forEach((b) => {
+    b.onclick = () => { p.items.splice(+b.dataset.remove, 1); openPhotoReview(); };
+  });
+  sheet.querySelectorAll("[data-swap]").forEach((b) => {
+    b.onclick = () => {
+      const i = +b.dataset.swap;
+      const it = p.items[i];
+      openSearch({
+        initial: it.name_he || it.name,
+        onBack: openPhotoReview,
+        onPick: (f) => {
+          p.items[i] = { name: f.name, name_he: f.name, matched_name: f.name, food_id: f.id, grams: it.grams,
+                         kcal: f.kcal, protein: f.protein, carbs: f.carbs, fat: f.fat, source: "db" };
+          openPhotoReview();
+        },
+      });
+    };
+  });
+  sheet.querySelectorAll("[data-oil]").forEach((b) => {
+    b.onclick = () => {
+      p.oil = Number(b.dataset.oil);
+      sheet.querySelectorAll("[data-oil]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      update();
+    };
+  });
+  wireMealPicker(sheet, (m) => { p.meal = m; });
+  const hint = sheet.querySelector("#pi-hint");
+  hint.value = p.hint || "";
+  hint.addEventListener("input", () => { p.hint = hint.value.trim(); });
+  sheet.querySelector("#pi-retry").onclick = () => analyzePhoto(p.blob);
+  sheet.querySelector("#pi-log").onclick = async (e) => {
+    const items = all().filter((it) => it.grams > 0);
+    const entries = items.map((it) => it.food_id
+      ? { food_id: it.food_id, grams: it.grams, source: "photo" }
+      : { name: it.matched_name || it.name, grams: it.grams, ...photoItemMacros(it), source: "photo" });
+    e.target.disabled = true;
+    try {
+      await logEntries(entries, `Logged ${entries.length} item${entries.length === 1 ? "" : "s"} from your photo`, p.meal);
+      photo = null;
+      closeSheet();
+    } catch { e.target.disabled = false; }
+  };
+  update();
+}
+
+// --- barcode -----------------------------------------------------------------------------------
+
+function startScan() {
+  if (window.Scanner && typeof window.Scanner.open === "function") {
+    try {
+      // onCancel: "closed" = you tapped ✕ (do nothing); "no-camera" = scanning can't work
+      // here (denied, unsupported…), so offer typing the digits or a photo instead.
+      window.Scanner.open({
+        onCode: (code) => lookupBarcode(code),
+        onCancel: (why) => { if (why?.reason === "no-camera") openBarcodeFallback(); },
+      });
+      return;
+    } catch { /* camera unavailable: fall through to the manual options */ }
+  }
+  openBarcodeFallback();
+}
+
+// When live scanning doesn't work: type the digits, or photograph the barcode.
+function openBarcodeFallback() {
+  const sheet = openSheet({
+    title: "Barcode",
+    body: `
+      <div class="search-field">${icon("f-barcode", 17)}
+        <input id="b-code" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="Type the digits under the barcode" aria-label="Barcode"></div>
+      <button class="button large" type="button" id="b-photo">${icon("f-camera", 18)} Photo of the barcode</button>`,
+    foot: `<button class="button filled large" type="button" id="b-go" disabled>Look up</button>`,
+  });
+  const code = sheet.querySelector("#b-code"), go = sheet.querySelector("#b-go");
+  code.addEventListener("input", () => { code.value = code.value.replace(/\D/g, ""); go.disabled = code.value.length < 8; });
+  code.addEventListener("keydown", (e) => { if (e.key === "Enter" && !go.disabled) go.click(); });
+  go.onclick = () => lookupBarcode(code.value);
+  sheet.querySelector("#b-photo").onclick = () => pickImage(async (file) => {
+    openLoading("Barcode", "Reading the barcode…");
+    try {
+      const r = await postImage("/api/food/barcode-photo", await resizeImage(file));
+      lookupBarcode(r.code);
+    } catch (err) {
+      openBarcodeFallback();
+      toast(err.message, "bad");
+    }
+  });
+  focusSoon(code);
+}
+
+async function lookupBarcode(code) {
+  code = String(code || "").replace(/\D/g, "");
+  if (!code) return;
+  openLoading("Barcode", `Looking up ${code}…`);
+  try {
+    const r = await api(`/api/food/barcode/${code}`);
+    if (r.found) openGrams({ food: r.food, source: "barcode", from: r.from });
+    else openNotFound(code);
+  } catch (err) {
+    closeSheet();
+    toast(err.message, "bad");
+  }
+}
+
+// Not in any database: read the nutrition label, you check it and name it, saved for next time.
+function openNotFound(code) {
+  const sheet = openSheet({
+    title: "New product",
+    body: `
+      <p class="secondary">Barcode <strong>${esc(code)}</strong> isn't in any database yet. Add it once; next scan it's instant.</p>
+      <button class="button filled large" type="button" id="nf-photo">${icon("f-camera", 18)} Take a photo of the nutrition label</button>
+      <button class="button large" type="button" id="nf-type">Type the values instead</button>`,
+  });
+  sheet.querySelector("#nf-photo").onclick = () => pickImage(async (file) => {
+    openLoading("New product", "Reading the label…");
+    try {
+      const label = await postImage("/api/food/label", await resizeImage(file));
+      openNewFood({ barcode: code, label });
+    } catch (err) {
+      toast(err.message, "bad");
+      openNewFood({ barcode: code });
+    }
+  });
+  sheet.querySelector("#nf-type").onclick = () => openNewFood({ barcode: code });
+}
+
+// The new-food form: per-100 g values (prefilled from a label photo), plus a name you must type.
+function openNewFood({ barcode = null, label = null, prefill = {} } = {}) {
+  const v = { ...prefill, ...(label || {}) };
+  const lowConfidence = label && label.confidence != null && (label.confidence === "low" || Number(label.confidence) < 0.6);
+  const field = (id, text, value) =>
+    `<label class="form-row"><span>${text}</span><input id="${id}" type="text" inputmode="decimal" autocomplete="off" placeholder="0" value="${value != null ? attr(Math.round(value * 10) / 10) : ""}"></label>`;
+  const sheet = openSheet({
+    title: "New food",
+    wide: true,
+    body: `
+      ${label ? `<p class="footnote ${lowConfidence ? "warn-text" : "secondary"}">${lowConfidence
+        ? "The label was hard to read. Check every number."
+        : "Read from the label. Check the numbers, then name it."}</p>` : ""}
+      <div class="form-card">
+        <label class="form-row name-row"><span>Name</span><input id="n-name" type="text" dir="auto" autocomplete="off" placeholder="Required" required></label>
+        <label class="form-row"><span>Brand</span><input id="n-brand" type="text" dir="auto" autocomplete="off" placeholder="Optional"></label>
+      </div>
+      <h3 class="form-label">Per 100 g</h3>
+      <div class="form-card">
+        ${field("n-kcal", "kcal", v.kcal)}
+        ${field("n-protein", "Protein (g)", v.protein)}
+        ${field("n-carbs", "Carbs (g)", v.carbs)}
+        ${field("n-fat", "Fat (g)", v.fat)}
+      </div>
+      <div class="form-card">${field("n-serving", "Serving (g)", v.serving_g)}</div>
+      ${barcode ? `<p class="footnote secondary">Barcode ${esc(barcode)}</p>` : ""}`,
+    foot: `<button class="button filled large" type="button" id="n-save" disabled>Save &amp; continue</button>`,
+  });
+  const name = sheet.querySelector("#n-name"), save = sheet.querySelector("#n-save");
+  name.value = v.name_guess || v.name || "";
+  const val = (id) => num(sheet.querySelector(`#${id}`).value);
+  const check = () => { save.disabled = !name.value.trim() || val("n-kcal") == null; };
+  sheet.querySelectorAll("input").forEach((i) => i.addEventListener("input", check));
+  check();
+  save.onclick = async () => {
+    save.disabled = true;
+    const body = {
+      name: name.value.trim(), brand: sheet.querySelector("#n-brand").value.trim() || null, barcode,
+      kcal: val("n-kcal") ?? 0, protein: val("n-protein") ?? 0, carbs: val("n-carbs") ?? 0, fat: val("n-fat") ?? 0,
+      serving_g: val("n-serving"), source: label ? "label" : "custom",
+    };
+    try {
+      const food = await createFood(body);
+      openGrams({ food, source: label ? "label" : "search" });
+    } catch (err) { toast(err.message, "bad"); check(); }
+  };
+  focusSoon(name, true);   // the name is the one thing the label can't tell us: confirm it
+}
+
+// POST /api/food/foods, but a 409 (barcode already saved) just hands back that food.
+// Plain fetch here because api() keeps only the error message, not the `food` in the body.
+async function createFood(body) {
+  let res;
+  try {
+    res = await fetch("/api/food/foods", postJson(body));
+  } catch {
+    throw new Error("Can't reach the app. Is it still running?");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 409 && data.food) return data.food;
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+
+// --- copy from another day -------------------------------------------------------------------
+
+const copyCache = {};   // date → day, so hopping between chips is instant
+
+function openCopy(fromDate = addDays(state.date, -1)) {
+  const to = state.date;
+  const chips = Array.from({ length: 7 }, (_, i) => addDays(to, -(i + 1)));
+  const label = (iso) => iso === addDays(todayIso(), -1) ? "Yesterday" : niceDate(iso, { weekday: "short", day: "numeric" });
+  const toName = to === todayIso() ? "today" : niceDate(to, { weekday: "short", day: "numeric", month: "short" });
+  const picked = new Set();
+  const sheet = openSheet({
+    title: "Copy from",
+    wide: true,
+    body: `
+      <div class="day-chips">${chips.map((d) =>
+        `<button class="uchip" type="button" data-from="${d}" aria-pressed="${d === fromDate}">${esc(label(d))}</button>`).join("")}</div>
+      <div id="c-list"><div class="working"><div class="spinner"></div><div>Loading…</div></div></div>`,
+    foot: `<button class="button filled large" type="button" id="c-go" disabled>Copy</button>`,
+  });
+  const go = sheet.querySelector("#c-go");
+  const updateBtn = () => {
+    go.disabled = !picked.size;
+    go.textContent = picked.size ? `Copy ${picked.size} to ${toName}` : "Pick what to copy";
+  };
+  updateBtn();
+  sheet.querySelectorAll("[data-from]").forEach((b) => { b.onclick = () => openCopy(b.dataset.from); });
+
+  const draw = (day) => {
+    const list = sheet.querySelector("#c-list");
+    if (!day.entries.length) { list.innerHTML = `<p class="results-hint footnote secondary">Nothing logged that day.</p>`; return; }
+    list.innerHTML = MEALS.filter((m) => day.entries.some((e) => e.meal === m)).map((m) => {
+      const es = day.entries.filter((e) => e.meal === m);
+      return `<div class="copy-meal">
+        <div class="section-header"><span>${MEAL_LABEL[m]}</span><button class="copy-link" type="button" data-all="${m}">Select all</button></div>
+        <div class="card">${es.map((e) => `
+          <label class="row copy-row">
+            <input type="checkbox" class="check" data-id="${e.id}">
+            <div class="fe-main"><div class="fe-name" dir="auto">${esc(e.name)}</div>
+              <div class="fe-sub">${e.grams != null ? `${r0(e.grams)} g` : "Quick add"}</div></div>
+            <div class="fe-nums"><div class="fe-kcal">${int(e.kcal)}<small> kcal</small></div><div class="fe-p">${r0(e.protein)} g protein</div></div>
+          </label>`).join("")}</div></div>`;
+    }).join("");
+    list.querySelectorAll("[data-id]").forEach((c) => {
+      c.onchange = () => { c.checked ? picked.add(+c.dataset.id) : picked.delete(+c.dataset.id); updateBtn(); };
+    });
+    list.querySelectorAll("[data-all]").forEach((b) => {
+      b.onclick = () => {
+        const boxes = [...b.closest(".copy-meal").querySelectorAll("[data-id]")];
+        const on = !boxes.every((c) => c.checked);   // all ticked already → untick all
+        boxes.forEach((c) => { c.checked = on; on ? picked.add(+c.dataset.id) : picked.delete(+c.dataset.id); });
+        updateBtn();
+      };
+    });
+  };
+
+  if (copyCache[fromDate]) draw(copyCache[fromDate]);
+  else api(`/api/food/day?date=${fromDate}`).then((day) => {
+    copyCache[fromDate] = day;
+    if (current?.sheet === sheet) draw(day);
+  }).catch((err) => { sheet.querySelector("#c-list").innerHTML = `<p class="results-hint footnote negative">${esc(err.message)}</p>`; });
+
+  go.onclick = async () => {
+    go.disabled = true;
+    try {
+      const r = await api("/api/food/copy", postJson({ entry_ids: [...picked], to_date: to }));
+      render(r.day);
+      closeSheet();
+      const ids = (r.created || []).map((c) => c.id);
+      undoToast(`Copied ${ids.length} item${ids.length === 1 ? "" : "s"}`, () => deleteEntries(ids));
+    } catch (err) { toast(err.message, "bad"); updateBtn(); }
+  };
+}
+
+// --- last 7 days chart --------------------------------------------------------------------------
+// Plain HTML bars (no chart library needed for 7 bars): kcal on top with the target as a
+// dashed line, protein underneath. Tap a day to open it.
+
+// Keep the chart in step with edits on the shown day without refetching the history.
+function patchHistory(day) {
+  if (!state.history?.days) return;
+  const t = day.totals || {};
+  const row = state.history.days.find((d) => d.date === day.date);
+  const fresh = { date: day.date, kcal: t.kcal || 0, protein: t.protein || 0, entries: (day.entries || []).length };
+  if (row) Object.assign(row, fresh);
+  else if (day.date >= addDays(todayIso(), -6)) state.history.days.push(fresh);
+}
+
+function renderChart() {
+  const box = $("week-chart");
+  if (!state.history) { box.innerHTML = `<p class="results-hint footnote secondary" style="padding: 16px 20px">No history yet.</p>`; return; }
+  const targets = { ...DEFAULT_TARGETS, ...(state.history.targets || state.day?.targets || {}) };
+  const byDate = Object.fromEntries((state.history.days || []).map((d) => [d.date, d]));
+  const t = todayIso();
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const date = addDays(t, i - 6);
+    return { date, kcal: 0, protein: 0, entries: 0, ...(byDate[date] || {}) };
+  });
+  // Averages: logged days only, today left out (a half-eaten day would drag them down).
+  const done = days.filter((d) => d.date !== t && d.entries > 0);
+  const avg = (k) => (done.length ? done.reduce((s, d) => s + d[k], 0) / done.length : null);
+  const aK = avg("kcal"), aP = avg("protein");
+  const maxK = Math.max(targets.kcal * 1.15, ...days.map((d) => d.kcal));
+  const maxP = Math.max(targets.protein * 1.15, ...days.map((d) => d.protein));
+  const h = (v, max) => `${Math.min(100, (v / max) * 100)}%`;
+  box.innerHTML = `
+    <div class="stats">
+      <div><div class="v">${aK == null ? "–" : int(aK)}</div><div class="k">avg kcal</div></div>
+      <div><div class="v">${aP == null ? "–" : `${r0(aP)} g`}</div><div class="k">avg protein</div></div>
+      <div><div class="v">${done.length}/6</div><div class="k">days logged</div></div>
+    </div>
+    <div class="wk">
+      <div class="wk-plot kcal">
+        <div class="wk-target" style="bottom: ${h(targets.kcal, maxK)}"><span>${int(targets.kcal)}</span></div>
+        ${days.map((d) => `<button type="button" class="wk-col ${d.date === state.date ? "on" : ""}" data-go="${d.date}" aria-label="${attr(niceDate(d.date))}: ${int(d.kcal)} kcal, ${r0(d.protein)} g protein">
+          <span class="wk-bar ${d.kcal >= targets.kcal ? "hit" : ""}" style="height: ${h(d.kcal, maxK)}"></span></button>`).join("")}
+      </div>
+      <div class="wk-plot protein">
+        <div class="wk-target" style="bottom: ${h(targets.protein, maxP)}"><span>${r0(targets.protein)} g</span></div>
+        ${days.map((d) => `<button type="button" class="wk-col ${d.date === state.date ? "on" : ""}" data-go="${d.date}" tabindex="-1" aria-hidden="true">
+          <span class="wk-bar ${d.protein >= targets.protein ? "hit" : ""}" style="height: ${h(d.protein, maxP)}"></span></button>`).join("")}
+      </div>
+      <div class="wk-days">${days.map((d) => `<span class="${d.date === state.date ? "on" : ""}">${esc(niceDate(d.date, { weekday: "narrow" }))}</span>`).join("")}</div>
+      <div class="wk-legend"><span><i class="k"></i>kcal</span><span><i class="p"></i>protein</span></div>
+    </div>`;
+  box.querySelectorAll("[data-go]").forEach((b) => { b.onclick = () => { goTo(b.dataset.go); window.scrollTo({ top: 0, behavior: "smooth" }); }; });
+}
+
+// --- start ------------------------------------------------------------------------------------
+
+function drawActions() {
+  const actions = [
+    ["photo", "f-camera", "Photo"], ["scan", "f-barcode", "Scan"], ["search", "f-search", "Search"],
+    ["copy", "f-copy", "Copy"], ["quick", "f-plus", "Quick"],
+  ];
+  $("actions").innerHTML = actions.map(([key, ic, label]) =>
+    `<button class="action" type="button" data-action="${key}"><span class="action-icon">${icon(ic, 24)}</span><span>${label}</span></button>`).join("");
+  const handlers = {
+    photo: () => $("photo-input").click(),   // straight to the camera: no sheet in between
+    scan: startScan,
+    search: () => openSearch(),
+    copy: () => openCopy(),
+    quick: () => openQuickAdd(),
+  };
+  $("actions").querySelectorAll("[data-action]").forEach((b) => { b.onclick = handlers[b.dataset.action]; });
+  $("photo-input").addEventListener("change", (e) => {
+    const f = e.target.files[0];
+    e.target.value = "";                     // so the same photo can be picked twice
+    if (f) { photo = null; analyzePhoto(f); }
+  });
+}
+
+$("prev-day").innerHTML = icon("left", 18);
+$("next-day").innerHTML = icon("right", 18);
+$("prev-day").onclick = () => goTo(addDays(state.date, -1));
+$("next-day").onclick = () => goTo(addDays(state.date, 1));
+$("to-today").onclick = () => goTo(todayIso());
+if (typeof tabbar === "function") tabbar("food");
+drawActions();
+// "+ Food" on Today links here with ?add=1: point at the ways to add (pulse the action row
+// and Recent) instead of opening a sheet, since a recent food is often the one-tap answer.
+if (new URLSearchParams(location.search).has("add")) {
+  history.replaceState(null, "", "/food");   // a reload shouldn't pulse again
+  setTimeout(() => ["actions", "recent"].forEach((id) => $(id).classList.add("pulse")), 450);
+}
+loadDay();
+loadRecent();
+loadHistory();
+
+// Back to the app after midnight (or hours later): if you were on "today", follow the new today.
+let lastToday = todayIso();
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  if (state.date === lastToday && todayIso() !== lastToday) state.date = todayIso();
+  lastToday = todayIso();
+  loadDay();
+  loadHistory();
+});

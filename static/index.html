@@ -20,7 +20,11 @@
   <main class="page">
     <header class="header reveal">
       <p class="eyebrow" id="date-line">&nbsp;</p>
-      <h1 class="large-title">Today</h1>
+      <!-- Title + a small "Week" button on the right (the Week tab became Food) -->
+      <div class="title-row">
+        <h1 class="large-title">Today</h1>
+        <a class="button" href="/plan" id="week-link" aria-label="This week's plan">Week</a>
+      </div>
     </header>
 
     <!-- Small nudges: weigh in, a new Strong export waiting in Downloads -->
@@ -66,6 +70,18 @@
         <button class="row row-button" id="log-workout" type="button">Log a workout from Strong…</button>
       </div>
       <p class="section-footer" id="weigh-footer">Weigh in each morning, before eating.</p>
+    </section>
+
+    <!-- 2b. Food today: kcal + protein vs target. Tapping the card opens the Food tab. -->
+    <section class="section reveal" style="--i: 2">
+      <h2 class="section-header">Food</h2>
+      <div class="card food-today" id="food-card" role="link" tabindex="0" aria-label="Open Food">
+        <div class="progress-rows" id="food-rows"><span class="skeleton"></span></div>
+        <div class="row food-foot">
+          <span class="footnote secondary" id="food-extra">&nbsp;</span>
+          <a class="button" href="/food?add=1" id="food-add">+ Food</a>
+        </div>
+      </div>
     </section>
 
     <!-- 3. Readiness from last night -->
