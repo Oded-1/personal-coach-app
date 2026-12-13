@@ -897,12 +897,38 @@ async function lookupBarcode(code) {
   if (!code) return;
   openLoading("Barcode", `Looking up ${code}…`);
   try {
-    const r = await api(`/api/food/barcode/${code}`);
+    // My foods first (server). Then Open Food Facts straight from the phone: the server is
+    // IPv6-only and OFF has no IPv6 address, but OFF lets browsers call it (CORS).
+    let r = await api(`/api/food/barcode/${code}?off=false`);
+    if (!r.found) {
+      const product = await offProduct(code);
+      if (product === undefined) {
+        toast("Couldn't reach Open Food Facts. Read the label instead.", "bad");
+        openNotFound(code);
+        return;
+      }
+      r = await api(`/api/food/barcode/${code}/off`, postJson(product));
+    }
     if (r.found) openGrams({ food: r.food, source: "barcode", from: r.from });
     else openNotFound(code);
   } catch (err) {
     closeSheet();
     toast(err.message, "bad");
+  }
+}
+
+// OFF's product for a barcode: the product, null when OFF doesn't know it, undefined when unreachable.
+async function offProduct(code) {
+  const url = `https://world.openfoodfacts.org/api/v2/product/${code}.json`
+    + "?fields=product_name,product_name_he,brands,nutriments,serving_quantity";
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    if (res.status === 404) return null;
+    if (!res.ok) return undefined;
+    const body = await res.json();
+    return body.product || null;
+  } catch {
+    return undefined;
   }
 }
 

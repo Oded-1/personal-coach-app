@@ -369,14 +369,33 @@ def lookup_off(code: str, http: httpx.Client | None = None) -> dict | None:
     return parse_off_product(code, body["product"])
 
 
-def find_barcode(conn: sqlite3.Connection, code: str, http: httpx.Client | None = None) -> dict:
-    """My foods first (instant, offline), then Open Food Facts (a hit gets saved)."""
+def find_barcode(conn: sqlite3.Connection, code: str, http: httpx.Client | None = None,
+                 ask_off: bool = True) -> dict:
+    """My foods first (instant, offline), then Open Food Facts (a hit gets saved).
+    ask_off=False stops after my foods: the phone then asks OFF itself (see save_off_product)."""
     code = clean_barcode(code)
     if not code:
         raise FoodDBError("A barcode is 6 to 14 digits.")
     if mine := by_barcode(conn, code):
         return {"found": True, "food": mine, "from": "mine"}
+    if not ask_off:
+        return {"found": False, "code": code}
     fields = lookup_off(code, http)
+    if not fields:
+        return {"found": False, "code": code}
+    return {"found": True, "food": create_food(conn, fields, source="off"), "from": "off"}
+
+
+def save_off_product(conn: sqlite3.Connection, code: str, product: dict | None) -> dict:
+    """An OFF product the phone fetched itself → saved like a server-side hit.
+    Why: the server is IPv6-only and OFF has no IPv6 address, but OFF allows browsers to
+    call it (CORS), so the phone does the lookup and hands the product over."""
+    code = clean_barcode(code)
+    if not code:
+        raise FoodDBError("A barcode is 6 to 14 digits.")
+    if mine := by_barcode(conn, code):
+        return {"found": True, "food": mine, "from": "mine"}
+    fields = parse_off_product(code, product) if isinstance(product, dict) else None
     if not fields:
         return {"found": False, "code": code}
     return {"found": True, "food": create_food(conn, fields, source="off"), "from": "off"}
@@ -454,19 +473,26 @@ def save_tzameret(conn: sqlite3.Connection, rows: list[dict]) -> dict:
     return {"added": added, "updated": updated, "with_units": sum(1 for r in rows if r["units"])}
 
 
-def import_tzameret(conn: sqlite3.Connection, http: httpx.Client | None = None) -> dict:
+def download_tzameret(http: httpx.Client | None = None) -> dict:
+    """The three raw tables from data.gov.il."""
     client = http or httpx.Client()
     try:
-        foods = fetch_resource(TZAMERET_FOODS, client)
-        unit_names = fetch_resource(TZAMERET_UNIT_NAMES, client)
-        unit_weights = fetch_resource(TZAMERET_UNIT_WEIGHTS, client)
+        return {"foods": fetch_resource(TZAMERET_FOODS, client),
+                "unit_names": fetch_resource(TZAMERET_UNIT_NAMES, client),
+                "unit_weights": fetch_resource(TZAMERET_UNIT_WEIGHTS, client)}
     except (httpx.HTTPError, KeyError, ValueError) as e:
         raise FoodDBError(f"Couldn't download Tzameret from data.gov.il: {e}")
     finally:
         if http is None:
             client.close()
-    rows = parse_tzameret(foods, unit_names, unit_weights)
-    return {"records": len(foods), **save_tzameret(conn, rows)}
+
+
+def import_tzameret(conn: sqlite3.Connection, http: httpx.Client | None = None, raw: dict | None = None) -> dict:
+    """raw: the tables already downloaded (a dump file). The server needs this because
+    data.gov.il has no IPv6 address: download on the Mac, copy the file over, import there."""
+    raw = raw or download_tzameret(http)
+    rows = parse_tzameret(raw["foods"], raw["unit_names"], raw["unit_weights"])
+    return {"records": len(raw["foods"]), **save_tzameret(conn, rows)}
 
 
 # --- command line -------------------------------------------------------------------------------
@@ -474,15 +500,32 @@ def import_tzameret(conn: sqlite3.Connection, http: httpx.Client | None = None) 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="python -m app.fooddb", description="The food database")
     sub = p.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("import-tzameret", help="download Israel's nutrient database into the app (safe to re-run)")
+    i = sub.add_parser("import-tzameret", help="download Israel's nutrient database into the app (safe to re-run)")
+    i.add_argument("--from", dest="src", metavar="FILE", help="import a file made by dump-tzameret instead of downloading")
+    d = sub.add_parser("dump-tzameret", help="download the raw tables to a JSON file (for a machine without IPv4)")
+    d.add_argument("file")
     s = sub.add_parser("search", help="search foods like the app does")
     s.add_argument("q")
     args = p.parse_args(argv)
+    if args.cmd == "dump-tzameret":     # no DB needed
+        try:
+            raw = download_tzameret()
+        except FoodDBError as e:
+            print(e, file=sys.stderr)
+            return 1
+        with open(args.file, "w", encoding="utf-8") as f:
+            json.dump(raw, f, ensure_ascii=False)
+        print(f"Saved {len(raw['foods'])} foods to {args.file}.")
+        return 0
     conn = db.connect()
     try:
         if args.cmd == "import-tzameret":
-            print("Downloading Tzameret from data.gov.il (takes a minute)...")
-            r = import_tzameret(conn)
+            if args.src:
+                with open(args.src, encoding="utf-8") as f:
+                    r = import_tzameret(conn, raw=json.load(f))
+            else:
+                print("Downloading Tzameret from data.gov.il (takes a minute)...")
+                r = import_tzameret(conn)
             print(f"Done: {r['records']} records, {r['added']} added, {r['updated']} updated, "
                   f"{r['with_units']} with unit weights.")
         elif args.cmd == "search":

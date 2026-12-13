@@ -905,17 +905,37 @@ def food_create(body: NewFood):
 
 
 @app.get("/api/food/barcode/{code}")
-def food_barcode(code: str):
+def food_barcode(code: str, off: bool = True):
     """My foods first, then Open Food Facts. A plain `def`: the OFF call is slow network
-    work, so FastAPI runs it in a worker thread."""
+    work, so FastAPI runs it in a worker thread. off=false: my foods only (the app asks
+    OFF from the phone, since the IPv6-only server can't reach it)."""
     # The check digit catches a misread code before we ask anyone about it.
     if not _food_ai().ean_ok(code):
         return _food_error("That isn't a valid barcode (8, 12 or 13 digits with a correct check digit).")
     conn = db.connect()
     try:
-        return fooddb.find_barcode(conn, code)
+        return fooddb.find_barcode(conn, code, ask_off=off)
     except fooddb.FoodDBError as e:
         return _food_error(e, 502)
+    finally:
+        conn.close()
+
+
+@app.post("/api/food/barcode/{code}/off")
+async def food_barcode_off(code: str, request: Request):
+    """The phone looked the barcode up on Open Food Facts; save the product it found.
+    Body: OFF's `product` object (or null when OFF had nothing)."""
+    if not _food_ai().ean_ok(code):
+        return _food_error("That isn't a valid barcode (8, 12 or 13 digits with a correct check digit).")
+    try:
+        product = await request.json()
+    except ValueError:
+        return _food_error("Send Open Food Facts' product as JSON.")
+    conn = db.connect()
+    try:
+        return fooddb.save_off_product(conn, code, product)
+    except fooddb.FoodDBError as e:
+        return _food_error(e)
     finally:
         conn.close()
 

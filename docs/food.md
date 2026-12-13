@@ -80,7 +80,8 @@ Ranking: my foods used most often first, then exact/prefix matches, then the res
 | `GET /api/food/search?q=&limit=20` | | `[Food]` |
 | `GET /api/food/foods/{id}` | | `Food` |
 | `POST /api/food/foods` | `{name, barcode?, brand?, kcal, protein, carbs, fat, serving_g?, source:"label"\|"custom"}` (per 100 g) | `Food` (409 if barcode exists → returns that food in `food`) |
-| `GET /api/food/barcode/{code}` | digits only | `{found:true, food:Food, from:"mine"\|"off"}` or `{found:false, code}` |
+| `GET /api/food/barcode/{code}?off=false` | digits only; `off=false` = my foods only | `{found:true, food:Food, from:"mine"\|"off"}` or `{found:false, code}` |
+| `POST /api/food/barcode/{code}/off` | OFF's `product` object (or `null`), fetched by the phone | same as above; a hit is saved |
 | `POST /api/food/label` | raw image body (`Content-Type: image/jpeg`) | `{kcal, protein, carbs, fat, serving_g, name_guess, per:"100g", confidence}` (not saved) |
 | `POST /api/food/photo?hint=` | raw image body | `{items:[PhotoItem], seconds}` |
 | `POST /api/food/barcode-photo` | raw image body | `{code}` or 404: fallback when live scanning fails |

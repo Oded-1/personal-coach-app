@@ -510,3 +510,34 @@ def test_plausible_rejects_name_matches_with_wrong_numbers():
     assert not fooddb.plausible(pasta, {"kcal": 170, "protein": 18})
     # No AI numbers to compare: keep the name match.
     assert fooddb.plausible(rice, {})
+
+
+def test_barcode_local_only_then_phone_hands_over_off_product(client, monkeypatch):
+    # The server is IPv6-only and can't reach OFF, so off=false must never call it.
+    def boom(code, http=None):
+        raise AssertionError("asked OFF")
+    monkeypatch.setattr(fooddb, "lookup_off", boom)
+    r = client.get("/api/food/barcode/7290000066318?off=false").json()
+    assert r == {"found": False, "code": "7290000066318"}
+
+    product = {"product_name_he": "במבה", "brands": "Osem", "serving_quantity": 25,
+               "nutriments": {"energy-kcal_100g": 534, "proteins_100g": 15.5}}
+    r = client.post("/api/food/barcode/7290000066318/off", json=product).json()
+    assert r["found"] and r["from"] == "off" and r["food"]["name"] == "במבה" and r["food"]["kcal"] == 534
+    # now it's mine: found locally, and a second hand-over doesn't duplicate it
+    assert client.get("/api/food/barcode/7290000066318?off=false").json()["from"] == "mine"
+    assert client.post("/api/food/barcode/7290000066318/off", json=product).json()["from"] == "mine"
+
+    assert client.post("/api/food/barcode/7290000000008/off", content=b"null").json()["found"] is False
+    assert client.post("/api/food/barcode/7290000000008/off", json={"nutriments": {}}).json()["found"] is False
+    assert client.post("/api/food/barcode/7290000066319/off", json=product).status_code == 400
+
+
+def test_import_tzameret_from_dump(conn):
+    raw = {"foods": [{"Code": "1946", "shmmitzrach": "פיתה", "english_name": "Pita", "food_energy": "275",
+                      "protein": "9.1", "carbohydrates": "55.7", "total_fat": "1.2"}],
+           "unit_names": [{"smlmida": "2", "shmmida": "יחידה קטנה"}],
+           "unit_weights": [{"mmitzrach": "1946", "mida": "2", "mishkal": "50"}]}
+    r = fooddb.import_tzameret(conn, raw=raw)
+    assert r["records"] == 1 and r["added"] == 1 and r["with_units"] == 1
+    assert fooddb.search(conn, "פיתה")[0]["units"] == [{"name": "יחידה קטנה", "grams": 50.0}]

@@ -747,6 +747,7 @@ The Round A benchmark (`bench/food_photo.py`, 40 weighed Nutrition5k dishes) sho
 1. **Your foods**: anything you used before. Most meals repeat, so the **Recent** chips (one tap) are the fastest path of all.
 2. **Tzameret**: Israel's national nutrient database (Ministry of Health, data.gov.il): ~4,600 foods with Hebrew names and unit weights ("1 medium pita = 90 g", shown as chips). Imported once by `python -m app.fooddb import-tzameret` (safe to re-run).
 3. **Open Food Facts** for barcodes: good coverage of Israeli `729…` products. A hit is saved locally, so the next scan is instant.
+   - **The phone asks OFF, not the server.** The server is IPv6-only (IPv4 costs money) and neither OFF nor data.gov.il has an IPv6 address. OFF allows browsers to call it (CORS), so the app checks my foods on the server (`?off=false`), then fetches OFF from the phone and posts the product to `/api/food/barcode/{code}/off` to save it. Tzameret is downloaded on the Mac (`dump-tzameret`) and imported on the server from that file (`import-tzameret --from`).
 4. **Not found anywhere** → photo of the nutrition label → Gemini reads the per-100 g column (Israeli labels always have one) → you check the numbers and **type a name** → saved with the barcode. You add each product once.
 
 ### Matching a photo item to a food (`fooddb.match` + `fooddb.plausible`)

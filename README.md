@@ -159,8 +159,13 @@ One-time setup:
    ```bash
    uv run python -m app.fooddb import-tzameret
    ```
+   On the server (IPv6 only; data.gov.il has no IPv6) download on the Mac and copy the file over:
+   ```bash
+   uv run python -m app.fooddb dump-tzameret /tmp/tzameret.json
+   scp /tmp/tzameret.json coach-vm:/tmp/ && ssh coach-vm 'cd coach-app && ~/.local/bin/uv run --no-dev python -m app.fooddb import-tzameret --from /tmp/tzameret.json'
+   ```
 
-Barcodes are looked up in your own foods, then Open Food Facts. Unknown ones: photograph the label once and name it.
+Barcodes are looked up in your own foods (server), then Open Food Facts (from the phone, because OFF has no IPv6 address). Unknown ones: photograph the label once and name it.
 To re-run the photo-model benchmark: `uv run python -m bench.food_photo score` (see `bench/food_photo.py`).
 
 ## Bodyweight
