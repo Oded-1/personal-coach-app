@@ -48,6 +48,10 @@ function setTheme(theme) {
 
 // --- bottom tab bar: same on every page, current page highlighted ----------------------
 
+// Pinch-to-zoom off (iOS Safari ignores user-scalable=no, but honours a cancelled gesture).
+// Charts still get their own pointer events for scrubbing.
+document.addEventListener("gesturestart", (e) => e.preventDefault(), { passive: false });
+
 function tabbar(current) {
   // Food took Week's spot (logging food is daily; the week plan is one tap away from Today).
   const tabs = [["today", "/", "Today"], ["food", "/food", "Food"], ["progress", "/progress", "Progress"],

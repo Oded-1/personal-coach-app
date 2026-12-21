@@ -71,7 +71,36 @@
 /* ---------- base ---------------------------------------------------------- */
 
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+html {
+  -webkit-text-size-adjust: 100%;
+  background: var(--bg);        /* the iOS bounce at the top/bottom shows this, never white */
+  touch-action: manipulation;   /* no double-tap zoom (and no 300 ms tap delay) */
+}
+
+/* ---------- feel like an app, not a web page ----------------------------------------------
+   No text selection or long-press "Copy / Look Up" bubble on buttons, cards and labels:
+   long-pressing while scrolling kept selecting text. Typing fields stay selectable, and so
+   does the workout text that's meant to be copied (.sheet-text, .selectable).
+   Pinch zoom is blocked in common.js; the viewport's maximum-scale=1 stops iOS zooming
+   in on a text box when it gets focus. */
+body {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;          /* no link preview / callout on long press */
+  -webkit-tap-highlight-color: transparent;
+}
+input, textarea, select, [contenteditable], .sheet-text, .selectable {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+img, svg { -webkit-user-drag: none; }
+:focus:not(:focus-visible) { outline: none; }   /* no focus ring after a tap; keyboards still get one */
+
+/* Switching tabs is a page load. Cross-document view transitions (Safari 18.2+, Chrome 126+)
+   cross-fade the pages instead of flashing, and keep the tab bar still. Older browsers ignore it. */
+@view-transition { navigation: auto; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.18s; }
 /* The HTML `hidden` attribute must always win. Without this, any element we give
    display: flex/grid (like .banner) would ignore `hidden` and stay visible. */
 [hidden] { display: none !important; }
@@ -901,6 +930,8 @@ details .row + .row::before { left: 20px; }
   letter-spacing: 0.01em;
 }
 .tabbar a[aria-current="page"] { color: var(--blue); }
+.tabbar a:active { opacity: 0.55; }
+.tabbar { view-transition-name: tabbar; }   /* stays put while the page under it changes */
 
 /* ---------- week page ------------------------------------------------------------------------------ */
 
