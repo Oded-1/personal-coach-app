@@ -767,6 +767,30 @@ iOS only opens the keyboard for a `focus()` that happens **during** a tap. Focus
 ### The coach
 `food.for_coach` adds a `nutrition` block to the snapshot: last 14 days of kcal/protein, days logged, 7-day averages, top foods. The coach judges intake against 2,800 / 150 g **together with the bodyweight trend**, and calls out under-logging (few logged days, or logged kcal too low for a stable weight).
 
+## 18c. Voice logging, library photos, app feel (Dec 2026)
+
+**Voice.** The phone records audio with `MediaRecorder` and posts the raw bytes to `/api/food/voice`.
+Why not the browser's own speech-to-text (`webkitSpeechRecognition`)? It's unreliable in home-screen
+apps on iOS and bad at Hebrew and English in one sentence. Gemini can *hear* audio, so one call does
+both jobs: write down what you said, and split it into foods with grams. The trick that makes it
+useful for food you eat every day: the prompt includes **your own foods** (id, name, usual grams),
+and Gemini answers with `my_food_id` when it's one of them. The server never trusts that id blindly:
+`fooddb.resolve_items` only accepts ids that were in the list it sent. Then the same review sheet as
+photos: you fix grams, swap or remove items, and log. Nothing is saved until you tap Log.
+
+**Library photos.** `capture="environment"` on a file input forces the camera. Without it, iOS asks
+Library or Camera. Photos taken hours ago carry their capture time in EXIF; `photoTakenAt()` in
+`food.js` reads it from the JPEG's bytes (a small walk through the TIFF structure, both byte orders)
+before the photo is shrunk on a canvas (which throws EXIF away).
+
+**App feel** (`style.css` "feel like an app" block + `common.js`):
+- No zoom: `maximum-scale=1` in the viewport stops iOS zooming in on a text box; `touch-action:
+  manipulation` kills double-tap zoom; a cancelled `gesturestart` stops pinch zoom.
+- No accidental copy: `user-select: none` and `-webkit-touch-callout: none` on the body, turned back
+  on for inputs and `.sheet-text` / `.selectable` (text meant to be copied).
+- No grey tap flash, no focus ring after a tap, the bounce area shows the app's background, and
+  tab switches cross-fade with `@view-transition` (the tab bar stays still).
+
 ## 19. File map and reading order
 
 ```

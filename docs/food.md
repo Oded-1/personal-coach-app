@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS food_entries (
     protein     REAL NOT NULL,
     carbs       REAL NOT NULL DEFAULT 0,
     fat         REAL NOT NULL DEFAULT 0,
-    source      TEXT NOT NULL,          -- recent / search / photo / barcode / label / quick / copy
+    source      TEXT NOT NULL,          -- recent / search / photo / voice / barcode / label / quick / copy
     created_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_food_entries_date ON food_entries(date);
@@ -85,6 +85,7 @@ Ranking: my foods used most often first, then exact/prefix matches, then the res
 | `POST /api/food/label` | raw image body (`Content-Type: image/jpeg`) | `{kcal, protein, carbs, fat, serving_g, name_guess, per:"100g", confidence}` (not saved) |
 | `POST /api/food/photo?hint=` | raw image body | `{items:[PhotoItem], seconds}` |
 | `POST /api/food/barcode-photo` | raw image body | `{code}` or 404: fallback when live scanning fails |
+| `POST /api/food/voice` | raw audio body (m4a/webm/…), or JSON `{text}` | `{transcript, meal|null, items:[PhotoItem], seconds}` |
 | `GET /api/food/history?days=28` | | `{days:[{date, kcal, protein, entries}], avg7:{kcal, protein, days_logged}, targets}` |
 
 Shapes:
@@ -94,6 +95,7 @@ Shapes:
 - `Food` = `{id, name, name_en, brand, barcode, source, kcal, protein, carbs, fat, serving_g, units:[{name, grams}]}` (per 100 g)
 - `PhotoItem` = `{name, name_he, grams, food_id|null, matched_name|null, kcal, protein, carbs, fat (per 100 g), source:"db"|"ai"}`:
   the server tries to match each AI item to a food (`name_he` against Tzameret/my foods); a confident match → `source:"db"` with that food's per-100 g; otherwise the AI's per-100 g estimate, `source:"ai"`.
+  Voice items can also be `source:"mine"`: Gemini got my foods (`fooddb.my_foods`: anything logged, plus saved label/custom/barcode foods, most-logged first) and picked one by id; the server checks the id is really in that list. No amount said → the food's usual grams (`serving_g`, the last amount logged). Shared logic: `fooddb.resolve_items`.
 
 Raw-image endpoints read `await request.body()` (no python-multipart dependency), cap 8 MB.
 
@@ -114,14 +116,15 @@ Raw-image endpoints read `await request.body()` (no python-multipart dependency)
 Top → bottom:
 1. Header "Food", date line with ‹ › to change day (defaults today).
 2. **Totals card:** two bars, kcal `1,940 / 2,800` and protein `118 / 150 g`, carbs/fat as small text.
-3. **Action row** (big round icon buttons, one row): 📷 Photo · ▦ Scan · 🔍 Search · ⧉ Copy · ＋ Quick.
+3. **Action row** (big round icon buttons, one row): 🎤 Voice · 📷 Photo · ▦ Scan · 🔍 Search · ⧉ Copy · ＋ Quick.
 4. **Recent chips:** horizontal list of recent foods ("Cottage 5% · 250 g"). Tap = log now with those grams (toast with Undo). Long-press/… = change grams first.
 5. **Today's entries** grouped by meal; each row: name, grams, kcal, protein. Tap a row → edit sheet (grams stepper ±10 / ±50, meal, delete).
 6. **Last 7 days:** small bar chart of kcal vs target + protein, with 7-day averages.
 
 Sheets (bottom sheets, one at a time):
 - **Search:** input autofocus, results as you type (debounced 150 ms), tap → grams sheet (units chips from Tzameret like "1 medium (90 g)", serving chip, number field) → Add.
-- **Photo:** camera input (`capture="environment"`) → resize → "Reading your plate…" → item list, each with grams stepper, source badge (DB/AI), tap name to swap via search, remove ×; optional "Oil? none / a little / a lot" (+0 / +5 / +15 g olive oil) → "Log N items".
+- **Voice (Dec 2026):** tap → recording starts (MediaRecorder: iPhone AAC/m4a, Chrome WebM), tap the mic again to send (max 60 s), or type / use the keyboard's dictation. Gemini hears the audio directly (one call, copes with Hebrew + English mixed) and gets my foods, so "my usual oats" lands on my oats. Review = the photo review sheet without Oil, with "Fix what I heard" + Redo (re-parses the edited text). Meal from the sentence ("for lunch…") if said, else by the clock.
+- **Photo:** file input **without** `capture`, so iOS offers Photo Library as well as the camera (photos are often added hours later). The EXIF capture time (read in the browser before resizing, which drops EXIF) sets the meal, and the day when it's within the last week: "Taken Yesterday 13:42 · logs to Yesterday" with a "Log to Today" button. Then resize → "Reading your plate…" → item list, each with grams stepper, source badge (DB/AI), tap name to swap via search, remove ×; optional "Oil? none / a little / a lot" (+0 / +5 / +15 g olive oil) → "Log N items".
 - **Scan:** live camera → code → `/api/food/barcode/{code}` → found: grams sheet → Add. Not found: "New product" flow → take label photo → fields prefilled (editable) + name input (required) → Save & log.
 - **Copy:** day chips (Yesterday, then the 6 days before), entries of that day with checkboxes grouped by meal, "Select all" per meal, "Copy N to <day>".
 - **Quick add:** name (optional), kcal, protein.

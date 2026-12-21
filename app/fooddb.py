@@ -314,6 +314,45 @@ def plausible(food: dict, ai_item: dict) -> bool:
     return kcal_ok and protein_ok
 
 
+def my_foods(conn: sqlite3.Connection, limit: int = 80) -> list[dict]:
+    """The foods I actually eat, most-logged first: the list the voice parser picks from.
+    Any food I logged once counts (whatever its source), plus my own saved foods (label /
+    custom / barcode) even if never logged yet."""
+    rows = conn.execute(
+        "SELECT foods.*, COUNT(e.id) AS uses, MAX(e.date) AS last_date FROM foods "
+        "LEFT JOIN food_entries e ON e.food_id = foods.id "
+        "GROUP BY foods.id HAVING uses > 0 OR foods.source != 'tzameret' "
+        "ORDER BY uses DESC, last_date DESC, foods.id DESC LIMIT ?", (limit,)).fetchall()
+    return [food_out(r) for r in rows]
+
+
+def resolve_items(conn: sqlite3.Connection, items: list[dict], mine: list[dict] | None = None) -> list[dict]:
+    """AI items (photo or voice) -> review rows. Per item, in order:
+    1. my_food_id that's really one of MY foods (voice only) -> that food; with no amount
+       said, its usual portion (the last grams I logged).
+    2. a confident, plausible name match in the food DB -> the DB numbers.
+    3. otherwise the AI's own per-100 g estimate, marked "ai" so I double-check it."""
+    mine_by_id = {f["id"]: f for f in (mine or [])}
+    out = []
+    for it in items:
+        grams = it.get("grams")
+        found, how = mine_by_id.get(it.get("my_food_id") or 0), "mine"
+        if found:
+            if not it.get("amount_said") and found.get("serving_g"):
+                grams = found["serving_g"]
+        else:
+            found, how = match(conn, it.get("name_he"), it.get("name")), "db"
+            if found and not plausible(found, it):
+                found = None    # the names matched but the numbers don't: a wrong match is worse than none
+        values = found if found else it
+        out.append({"name": it.get("name"), "name_he": it.get("name_he"), "grams": grams,
+                    "food_id": found["id"] if found else None,
+                    "matched_name": found["name"] if found else None,
+                    **{m: values.get(m) for m in ("kcal", "protein", "carbs", "fat")},
+                    "source": how if found else "ai"})
+    return out
+
+
 # --- Open Food Facts (barcodes) ------------------------------------------------------------------
 
 def _num(v) -> float | None:

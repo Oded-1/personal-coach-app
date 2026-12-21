@@ -1,5 +1,5 @@
 // Food tab: log what you eat, fast. Most meals repeat, so a repeat is one tap (Recent);
-// new food comes in by photo, barcode, search or a quick kcal/protein number.
+// new food comes in by voice, photo, barcode, search or a quick kcal/protein number.
 // Every change returns the whole day from the server, and we redraw from that: one
 // source of truth, no second fetch. Spec: docs/food.md.
 
@@ -16,6 +16,7 @@ const FOOD_ICONS = {
   "f-barcode": '<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><path d="M8 8.5v7M11 8.5v7M13.5 8.5v7M16 8.5v7"/>',
   "f-search": '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>',
   "f-copy": '<rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>',
+  "f-mic": '<rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/>',
   "f-plus": '<path d="M12 5v14M5 12h14"/>',
   "f-close": '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
   "f-more": '<circle cx="6" cy="12" r="1.1"/><circle cx="12" cy="12" r="1.1"/><circle cx="18" cy="12" r="1.1"/>',
@@ -44,10 +45,11 @@ const num = (v) => { const n = parseFloat(String(v ?? "").replace(",", ".")); re
 const postJson = (body) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 // Meal by the clock, same rule as the server: <11 breakfast, 11–16 lunch, 16–21 dinner, else snack.
-function mealNow() {
-  const h = new Date().getHours();
+function mealAt(d) {
+  const h = d.getHours();
   return h < 11 ? "breakfast" : h < 16 ? "lunch" : h < 21 ? "dinner" : "snack";
 }
+const mealNow = () => mealAt(new Date());
 
 // "Today", "Yesterday" or "Thursday"
 function dayName(iso) {
@@ -116,7 +118,7 @@ function renderMeals(day) {
   }).join("");
   $("meals").innerHTML = html || `<section class="section"><div class="card empty-day">
       <div class="empty-title">Nothing logged ${state.date === todayIso() ? "yet today" : "this day"}</div>
-      <p class="footnote secondary">Tap a recent food, snap a photo, or scan a barcode.</p>
+      <p class="footnote secondary">Tap a recent food, say what you ate, or snap a photo.</p>
     </div></section>`;
   $("meals").querySelectorAll("[data-entry]").forEach((b) => {
     b.onclick = () => {
@@ -251,12 +253,14 @@ function openRecentGrams(item) {
 // --- logging + undo ----------------------------------------------------------------------------
 
 // Every log goes through here: adds the day's date + a meal, posts, redraws, offers Undo.
-async function logEntries(entries, message, meal) {
+// date: another day than the one on screen (a photo from yesterday) → we jump to that day.
+async function logEntries(entries, message, meal, date = state.date) {
   const m = meal || mealNow();
   try {
     const r = await api("/api/food/entries", postJson({
-      entries: entries.map((e) => ({ date: state.date, meal: m, ...e })),
+      entries: entries.map((e) => ({ date, meal: m, ...e })),
     }));
+    if (date !== state.date) { state.date = date; loadHistory(); }
     render(r.day);
     const ids = (r.created || []).map((c) => c.id);
     undoToast(message || `Logged ${ids.length} item${ids.length === 1 ? "" : "s"}`, () => deleteEntries(ids));
@@ -440,7 +444,7 @@ function wireStepper(root, onChange) {
 }
 
 const badge = (source) => {
-  const map = { tzameret: "IL DB", off: "OFF", label: "Label", custom: "Mine", db: "DB", ai: "AI" };
+  const map = { tzameret: "IL DB", off: "OFF", label: "Label", custom: "Mine", mine: "Mine", db: "DB", ai: "AI" };
   return `<span class="badge ${source === "ai" ? "ai" : ""}">${map[source] || esc(source || "")}</span>`;
 };
 
@@ -731,33 +735,97 @@ function pickImage(onFile, { capture = true } = {}) {
   input.click();
 }
 
-let photo = null;   // {blob, items, oil, meal, hint} while the photo review is open
+// When was this photo taken? Reads EXIF DateTimeOriginal from a JPEG: iPhone keeps it when
+// you pick a photo from the library (it converts HEIC to JPEG on upload). null when there's
+// none (screenshots, edited/stripped files). Must read the original file: resizing on a
+// canvas throws EXIF away. Only the first 256 KB is read; EXIF sits at the very start.
+async function photoTakenAt(file) {
+  try {
+    const v = new DataView(await file.slice(0, 256 * 1024).arrayBuffer());
+    if (v.getUint16(0) !== 0xffd8) return null;                 // not a JPEG
+    let off = 2;
+    while (off + 10 < v.byteLength) {
+      const marker = v.getUint16(off);
+      if ((marker & 0xff00) !== 0xff00) return null;
+      if (marker === 0xffe1 && v.getUint32(off + 4) === 0x45786966) return exifDate(v, off + 10);   // "Exif"
+      off += 2 + v.getUint16(off + 2);
+    }
+  } catch { /* a broken or odd file: just no date */ }
+  return null;
+}
+
+// TIFF structure inside the EXIF block: IFD0 → (tag 0x8769) Exif IFD → 0x9003 DateTimeOriginal
+// "YYYY:MM:DD HH:MM:SS", in the camera's local time. Falls back to IFD0's DateTime (0x0132).
+function exifDate(v, tiff) {
+  const le = v.getUint16(tiff) === 0x4949;                       // "II" = little-endian
+  const u16 = (o) => v.getUint16(tiff + o, le);
+  const u32 = (o) => v.getUint32(tiff + o, le);
+  const tags = (ifd) => {
+    const out = {};
+    for (let i = 0, n = u16(ifd); i < n; i++) out[u16(ifd + 2 + i * 12)] = ifd + 2 + i * 12;
+    return out;
+  };
+  const ascii = (entry) => {
+    let str = "";
+    for (let i = 0, n = u32(entry + 4) - 1, at = u32(entry + 8); i < n; i++) str += String.fromCharCode(v.getUint8(tiff + at + i));
+    return str;
+  };
+  const ifd0 = tags(u32(4));
+  let text = null;
+  if (ifd0[0x8769]) { const exif = tags(u32(ifd0[0x8769] + 8)); if (exif[0x9003]) text = ascii(exif[0x9003]); }
+  if (!text && ifd0[0x0132]) text = ascii(ifd0[0x0132]);
+  const m = text && text.match(/^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d)/);
+  return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) : null;
+}
+
+const hhmm = (d) => d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+
+// The review sheet is shared by photo and voice. While it's open, `review` holds:
+// {kind: "photo"|"voice", items, oil, meal, date, hint, blob (photo), taken (photo), transcript (voice)}
+let review = null;
 
 async function analyzePhoto(file) {
   openLoading("Photo", "Reading your plate…");
   try {
-    const blob = file instanceof Blob && file.type === "image/jpeg" && photo?.blob === file ? file : await resizeImage(file);
-    photo = { blob, items: [], oil: 0, meal: mealNow(), hint: photo?.blob === file ? photo.hint : "" };
-    const r = await postImage(`/api/food/photo${photo.hint ? `?hint=${encodeURIComponent(photo.hint)}` : ""}`, blob);
-    photo.items = (r.items || []).map((it) => ({ ...it, grams: r0(it.grams) || 100 }));
-    openPhotoReview();
+    if (review?.kind !== "photo" || review.blob !== file) {     // a new photo, not Retry
+      // A photo picked hours later should land in the meal (and day) it was eaten, not now.
+      // Only trust a date from the last week; older or future = a wrong camera clock.
+      const taken = await photoTakenAt(file);
+      const ok = taken && Date.now() - taken < 7 * 864e5 && taken - Date.now() < 36e5;
+      review = { kind: "photo", blob: await resizeImage(file), items: [], oil: 0, hint: "",
+                 taken: ok ? taken : null, meal: ok ? mealAt(taken) : mealNow(),
+                 date: ok ? isoDate(taken) : state.date };
+    }
+    const p = review;
+    const r = await postImage(`/api/food/photo${p.hint ? `?hint=${encodeURIComponent(p.hint)}` : ""}`, p.blob);
+    p.items = (r.items || []).map((it) => ({ ...it, grams: r0(it.grams) || 100 }));
+    openReview();
   } catch (err) {
     closeSheet();
     toast(err.message, "bad");
   }
 }
 
-function photoItemMacros(it) { return forGrams(it, it.grams); }
+function itemMacros(it) { return forGrams(it, it.grams); }
 
-function openPhotoReview() {
-  const p = photo;
+function openReview() {
+  const p = review;
+  const voice = p.kind === "voice";
   const all = () => [...p.items, ...(p.oil ? [{ ...OLIVE_OIL, grams: p.oil, source: "db", oil: true }] : [])];
+  const when = p.taken ? `<div class="pi-when">
+      <span>Taken ${dayName(isoDate(p.taken))} ${hhmm(p.taken)}${p.date !== state.date ? ` · logs to <strong>${dayName(p.date)}</strong>` : ""}</span>
+      ${p.date !== state.date ? `<button class="copy-link" type="button" id="pi-here">Log to ${dayName(state.date)}</button>` : ""}
+    </div>` : "";
   const sheet = openSheet({
-    title: "Your plate",
+    title: voice ? "What you ate" : "Your plate",
     wide: true,
-    onDismiss: () => { photo = null; },
+    onDismiss: () => { review = null; },
     body: `
-      ${p.items.length ? "" : `<p class="footnote secondary">Couldn't spot any food. Try again closer, or add a hint below.</p>`}
+      ${voice && p.transcript ? `<div class="heard" dir="auto">“${esc(p.transcript)}”</div>` : ""}
+      ${when}
+      ${p.items.length ? "" : `<p class="footnote secondary">${voice
+        ? "Didn't catch any food. Fix the text below and tap Redo."
+        : "Couldn't spot any food. Try again closer, or add a hint below."}</p>`}
       <div class="card pitems">${p.items.map((it, i) => `
         <div class="pi" data-pi="${i}">
           <div class="pi-top">
@@ -766,33 +834,35 @@ function openPhotoReview() {
             <button class="pi-x" type="button" data-remove="${i}" aria-label="Remove">${icon("f-close", 14)}</button>
           </div>
           ${it.source === "db" && it.matched_name && it.name && it.matched_name !== it.name
-            ? `<div class="pi-saw">Saw: <span dir="auto">${esc(it.name)}</span></div>` : ""}
+            ? `<div class="pi-saw">${voice ? "Heard" : "Saw"}: <span dir="auto">${esc(it.name)}</span></div>` : ""}
           <div class="pi-bottom">${stepperHtml(it.grams, true)}<div class="pi-nums"></div></div>
         </div>`).join("")}</div>
-      <div class="oil">
+      ${voice ? "" : `<div class="oil">
         <span>Oil?</span>
         <div class="segmented" role="group" aria-label="Cooking oil">
           ${[[0, "None"], [5, "A little"], [15, "A lot"]].map(([g, l]) =>
             `<button type="button" data-oil="${g}" aria-pressed="${p.oil === g}">${l}</button>`).join("")}
         </div>
-      </div>
+      </div>`}
       ${mealPickerHtml(p.meal)}
       <div class="pi-total" id="pi-total"></div>
       <div class="hint-row">
-        <input id="pi-hint" type="text" dir="auto" autocomplete="off" placeholder="Wrong? Add a hint">
-        <button class="button" type="button" id="pi-retry">Retry</button>
+        <input id="pi-hint" type="text" dir="auto" autocomplete="off" enterkeyhint="go" placeholder="${voice ? "Fix what I heard" : "Wrong? Add a hint"}">
+        <button class="button" type="button" id="pi-retry">${voice ? "Redo" : "Retry"}</button>
       </div>
-      <p class="footnote secondary">Grams are a guess: fix them. DB = numbers from a food database; AI = estimated, tap the name to swap it for a real food.</p>`,
+      <p class="footnote secondary">${voice
+        ? "Mine = one of your foods (usual amount unless you said one). DB = food database; AI = estimated, tap the name to swap it."
+        : "Grams are a guess: fix them. DB = numbers from a food database; AI = estimated, tap the name to swap it for a real food."}</p>`,
     foot: `<button class="button filled large" type="button" id="pi-log"></button>`,
   });
 
   const update = () => {
     sheet.querySelectorAll("[data-pi]").forEach((row) => {
-      const m = photoItemMacros(p.items[+row.dataset.pi]);
+      const m = itemMacros(p.items[+row.dataset.pi]);
       row.querySelector(".pi-nums").innerHTML = `<div>${int(m.kcal)}<small> kcal</small></div><div class="res-p">${r0(m.protein)} g P</div>`;
     });
     const items = all().filter((it) => it.grams > 0);
-    const tot = items.reduce((s, it) => { const m = photoItemMacros(it); s.kcal += m.kcal; s.protein += m.protein; return s; }, { kcal: 0, protein: 0 });
+    const tot = items.reduce((s, it) => { const m = itemMacros(it); s.kcal += m.kcal; s.protein += m.protein; return s; }, { kcal: 0, protein: 0 });
     sheet.querySelector("#pi-total").innerHTML = `Total <strong>${int(tot.kcal)} kcal</strong> · <strong>${r0(tot.protein)} g</strong> protein`;
     const btn = sheet.querySelector("#pi-log");
     btn.textContent = `Log ${items.length} item${items.length === 1 ? "" : "s"}`;
@@ -804,7 +874,7 @@ function openPhotoReview() {
     wireStepper(row.querySelector(".stepper"), (g) => { it.grams = g; update(); });
   });
   sheet.querySelectorAll("[data-remove]").forEach((b) => {
-    b.onclick = () => { p.items.splice(+b.dataset.remove, 1); openPhotoReview(); };
+    b.onclick = () => { p.items.splice(+b.dataset.remove, 1); openReview(); };
   });
   sheet.querySelectorAll("[data-swap]").forEach((b) => {
     b.onclick = () => {
@@ -812,11 +882,11 @@ function openPhotoReview() {
       const it = p.items[i];
       openSearch({
         initial: it.name_he || it.name,
-        onBack: openPhotoReview,
+        onBack: openReview,
         onPick: (f) => {
           p.items[i] = { name: f.name, name_he: f.name, matched_name: f.name, food_id: f.id, grams: it.grams,
                          kcal: f.kcal, protein: f.protein, carbs: f.carbs, fat: f.fat, source: "db" };
-          openPhotoReview();
+          openReview();
         },
       });
     };
@@ -828,24 +898,144 @@ function openPhotoReview() {
       update();
     };
   });
+  const here = sheet.querySelector("#pi-here");
+  if (here) here.onclick = () => { p.date = state.date; openReview(); };
   wireMealPicker(sheet, (m) => { p.meal = m; });
   const hint = sheet.querySelector("#pi-hint");
-  hint.value = p.hint || "";
+  hint.value = (voice ? p.transcript : p.hint) || "";
   hint.addEventListener("input", () => { p.hint = hint.value.trim(); });
-  sheet.querySelector("#pi-retry").onclick = () => analyzePhoto(p.blob);
+  const retry = () => {
+    if (!voice) return analyzePhoto(p.blob);
+    const text = hint.value.trim();
+    if (text) sendVoice({ text });
+  };
+  sheet.querySelector("#pi-retry").onclick = retry;
+  hint.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); hint.blur(); retry(); } });
   sheet.querySelector("#pi-log").onclick = async (e) => {
     const items = all().filter((it) => it.grams > 0);
+    const source = voice ? "voice" : "photo";
     const entries = items.map((it) => it.food_id
-      ? { food_id: it.food_id, grams: it.grams, source: "photo" }
-      : { name: it.matched_name || it.name, grams: it.grams, ...photoItemMacros(it), source: "photo" });
+      ? { food_id: it.food_id, grams: it.grams, source }
+      : { name: it.matched_name || it.name, grams: it.grams, ...itemMacros(it), source });
     e.target.disabled = true;
     try {
-      await logEntries(entries, `Logged ${entries.length} item${entries.length === 1 ? "" : "s"} from your photo`, p.meal);
-      photo = null;
+      await logEntries(entries, `Logged ${entries.length} item${entries.length === 1 ? "" : "s"}${voice ? "" : " from your photo"}`,
+        p.meal, p.date);
+      review = null;
       closeSheet();
     } catch { e.target.disabled = false; }
   };
   update();
+}
+
+// --- voice: say what you ate ---------------------------------------------------------------------
+// Records with MediaRecorder (iPhone: AAC in .m4a; Chrome: WebM/Opus) and sends the audio to the
+// server, which hands it to Gemini together with my foods (app/food_ai.py parse_spoken_meal).
+// No browser speech-to-text: it's flaky in home-screen apps on iOS and bad at Hebrew/English mixed.
+// Typing works too, and so does the keyboard's own dictation mic in the text box.
+
+const MAX_RECORD_S = 60;
+let rec = null;   // {stream, recorder, chunks, started, timer, send} while recording
+
+function openVoice({ autoStart = true, text = "", error = "" } = {}) {
+  const sheet = openSheet({
+    title: "Say what you ate",
+    onDismiss: () => stopRecording(false),
+    body: `
+      <div class="voice">
+        <button class="mic" type="button" id="v-mic" aria-label="Record">${icon("f-mic", 34)}</button>
+        <div class="v-status" id="v-status">${error ? esc(error) : "Tap the mic and talk"}</div>
+        <p class="footnote secondary">Like “two eggs, my usual oats and a pita with hummus”. Amounts help: “150 g chicken”, “half a pita”.</p>
+      </div>
+      <div class="hint-row">
+        <input id="v-text" type="text" dir="auto" autocomplete="off" enterkeyhint="go" placeholder="Or type it">
+        <button class="button" type="button" id="v-go">Go</button>
+      </div>`,
+  });
+  const mic = sheet.querySelector("#v-mic");
+  const input = sheet.querySelector("#v-text");
+  input.value = text;
+  mic.onclick = () => (rec ? stopRecording(true) : startRecording(sheet));
+  const go = () => { const t = input.value.trim(); if (t) { stopRecording(false); sendVoice({ text: t }); } };
+  sheet.querySelector("#v-go").onclick = go;
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } });
+  input.addEventListener("focus", () => stopRecording(false));   // typing instead: drop the recording
+  if (autoStart) startRecording(sheet);                          // still inside the tap: iOS allows the mic
+}
+
+function setMicState(sheet, recording, status) {
+  sheet.querySelector("#v-mic")?.classList.toggle("on", recording);
+  sheet.querySelector("#v-mic")?.setAttribute("aria-label", recording ? "Stop and send" : "Record");
+  const el = sheet.querySelector("#v-status");
+  if (el && status != null) el.textContent = status;
+}
+
+async function startRecording(sheet) {
+  if (rec) return;
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+    setMicState(sheet, false, "Recording doesn't work here. Type it, or use the keyboard's mic.");
+    return;
+  }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (err) {
+    setMicState(sheet, false, err?.name === "NotAllowedError"
+      ? "Mic access is off. Allow it in Settings, or type instead."
+      : "Couldn't start the mic. Type it instead.");
+    return;
+  }
+  if (current?.sheet !== sheet) { stream.getTracks().forEach((t) => t.stop()); return; }   // closed meanwhile
+  const type = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm"].find((t) => MediaRecorder.isTypeSupported?.(t));
+  const recorder = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+  const r = { stream, recorder, chunks: [], started: Date.now(), send: false, timer: null };
+  rec = r;
+  recorder.ondataavailable = (e) => { if (e.data.size) r.chunks.push(e.data); };
+  recorder.onstop = () => {
+    clearInterval(r.timer);
+    stream.getTracks().forEach((t) => t.stop());       // mic indicator off right away
+    if (rec === r) rec = null;
+    if (!r.send) return;
+    const blob = new Blob(r.chunks, { type: (recorder.mimeType || type || "audio/mp4").split(";")[0] });
+    if (Date.now() - r.started < 800 || blob.size < 500) {
+      setMicState(sheet, false, "That was too short. Tap the mic and say what you ate.");
+      return;
+    }
+    sendVoice({ audio: blob });
+  };
+  recorder.start();
+  setMicState(sheet, true, "Listening… tap to finish");
+  r.timer = setInterval(() => {
+    const s = Math.floor((Date.now() - r.started) / 1000);
+    setMicState(sheet, true, `Listening… 0:${String(s).padStart(2, "0")} · tap to finish`);
+    if (s >= MAX_RECORD_S) stopRecording(true);
+  }, 250);
+}
+
+function stopRecording(send) {
+  if (!rec) return;
+  rec.send = send;
+  if (rec.recorder.state !== "inactive") rec.recorder.stop();
+  else { rec.stream.getTracks().forEach((t) => t.stop()); rec = null; }
+}
+
+async function sendVoice({ audio = null, text = "" }) {
+  const before = review?.kind === "voice" ? review : null;     // Redo keeps the meal you picked
+  openLoading("Voice", "Working out what you ate…");
+  try {
+    const r = await api("/api/food/voice", audio
+      ? { method: "POST", headers: { "Content-Type": audio.type || "audio/mp4" }, body: audio }
+      : postJson({ text }));
+    review = {
+      kind: "voice", transcript: r.transcript || text, oil: 0, hint: "", date: state.date,
+      meal: before?.meal || r.meal || mealNow(),
+      items: (r.items || []).map((it) => ({ ...it, grams: r0(it.grams) || 100 })),
+    };
+    openReview();
+  } catch (err) {
+    // Back to the voice sheet with the error, and the text if you typed it, so nothing is lost.
+    openVoice({ autoStart: false, text, error: err.message });
+  }
 }
 
 // --- barcode -----------------------------------------------------------------------------------
@@ -1149,13 +1339,14 @@ function renderChart() {
 
 function drawActions() {
   const actions = [
-    ["photo", "f-camera", "Photo"], ["scan", "f-barcode", "Scan"], ["search", "f-search", "Search"],
+    ["voice", "f-mic", "Voice"], ["photo", "f-camera", "Photo"], ["scan", "f-barcode", "Scan"], ["search", "f-search", "Search"],
     ["copy", "f-copy", "Copy"], ["quick", "f-plus", "Quick"],
   ];
   $("actions").innerHTML = actions.map(([key, ic, label]) =>
     `<button class="action" type="button" data-action="${key}"><span class="action-icon">${icon(ic, 24)}</span><span>${label}</span></button>`).join("");
   const handlers = {
-    photo: () => $("photo-input").click(),   // straight to the camera: no sheet in between
+    voice: () => openVoice(),
+    photo: () => $("photo-input").click(),   // iOS asks: Photo Library / Take Photo / Choose File
     scan: startScan,
     search: () => openSearch(),
     copy: () => openCopy(),
@@ -1165,7 +1356,7 @@ function drawActions() {
   $("photo-input").addEventListener("change", (e) => {
     const f = e.target.files[0];
     e.target.value = "";                     // so the same photo can be picked twice
-    if (f) { photo = null; analyzePhoto(f); }
+    if (f) { review = null; analyzePhoto(f); }
   });
 }
 

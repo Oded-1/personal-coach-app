@@ -429,7 +429,8 @@ def fake_ai(monkeypatch):
     class FoodAIError(Exception):
         pass
     fake = types.SimpleNamespace(FoodAIError=FoodAIError, ean_ok=real.ean_ok, calls=[],
-                                 analyze_meal=None, read_label=None, read_barcode=None)
+                                 analyze_meal=None, read_label=None, read_barcode=None,
+                                 parse_spoken_meal=None)
     monkeypatch.setitem(sys.modules, "app.food_ai", fake)
     return fake
 
@@ -465,6 +466,60 @@ def test_photo_route_errors(client, fake_ai):
     assert r.status_code == 502 and r.json()["error"] == "Gemini is busy. Try again in a minute."
     assert client.post("/api/food/photo", content=b"").status_code == 400
     assert client.post("/api/food/photo", content=b"x" * (8 * 1024 * 1024 + 1)).status_code == 413
+
+
+def test_my_foods_lists_what_i_eat_not_all_of_tzameret(conn):
+    add_tz(conn, "1", "פיתה")
+    add_tz(conn, "2", "אורז")
+    pita = fooddb.match(conn, "פיתה")
+    label = add_food(conn, "חטיף חלבון", source="label")      # saved, never logged: still mine
+    food.create_entries(conn, [{"food_id": pita["id"], "grams": 90, "source": "search"}] * 2)
+    names = [f["name"] for f in fooddb.my_foods(conn)]
+    assert names == ["פיתה", label["name"]]                    # most-logged first, no rice
+
+
+def test_voice_route_prefers_my_foods(client, fake_ai):
+    conn = db.connect()
+    oats = add_food(conn, "שיבולת שועל שלי", kcal=380, protein=13, serving_g=80)
+    add_tz(conn, "1", "פיתה", kcal=270, protein=9)
+    conn.close()
+
+    def parse(audio, text, mine):
+        fake_ai.calls.append((audio, text, [f["id"] for f in mine]))
+        return {"transcript": "my oats and a pita", "items": [
+            {"name": "oats", "name_he": "שיבולת שועל", "my_food_id": oats["id"], "amount_said": False,
+             "grams": 50, "kcal": 380, "protein": 13, "carbs": 60, "fat": 7},
+            {"name": "pita", "name_he": "פיתה", "my_food_id": None, "amount_said": True, "grams": 90,
+             "kcal": 275, "protein": 8, "carbs": 55, "fat": 1},
+            {"name": "ghost", "name_he": "רוח", "my_food_id": 99999, "amount_said": True, "grams": 10,
+             "kcal": 100, "protein": 1, "carbs": 1, "fat": 1}]}
+    fake_ai.parse_spoken_meal = parse
+    r = client.post("/api/food/voice", content=b"\x00\x00\x00\x1cftypM4A ", headers={"Content-Type": "audio/mp4"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["transcript"] == "my oats and a pita"
+    mine, pita, ghost = body["items"]
+    assert (mine["source"], mine["food_id"], mine["grams"]) == ("mine", oats["id"], 80)   # no amount said: usual 80 g
+    assert (pita["source"], pita["matched_name"], pita["kcal"]) == ("db", "פיתה", 270)
+    assert (ghost["source"], ghost["food_id"]) == ("ai", None)       # an id that isn't mine is ignored
+    assert fake_ai.calls[0][0].startswith(b"\x00\x00\x00\x1cftyp") and fake_ai.calls[0][2] == [oats["id"]]
+
+
+def test_voice_route_typed_text_and_errors(client, fake_ai):
+    fake_ai.parse_spoken_meal = lambda audio, text, mine: (fake_ai.calls.append((audio, text)) or
+                                                           {"transcript": text, "items": []})
+    r = client.post("/api/food/voice", json={"text": "  two eggs "})
+    assert r.status_code == 200 and fake_ai.calls == [(None, "two eggs")]
+    assert client.post("/api/food/voice", json={"text": ""}).status_code == 400
+    assert client.post("/api/food/voice", content=b"", headers={"Content-Type": "audio/mp4"}).status_code == 400
+    assert client.post("/api/food/voice", content=b"x" * (8 * 1024 * 1024 + 1),
+                       headers={"Content-Type": "audio/mp4"}).status_code == 413
+
+    def fail(audio, text, mine):
+        raise fake_ai.FoodAIError("Gemini is busy, try again.")
+    fake_ai.parse_spoken_meal = fail
+    r = client.post("/api/food/voice", json={"text": "eggs"})
+    assert r.status_code == 502 and r.json()["error"] == "Gemini is busy, try again."
 
 
 def test_label_and_barcode_photo_routes(client, fake_ai):

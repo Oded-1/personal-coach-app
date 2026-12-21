@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <title>Food · Coach</title>
   <!-- Apply the saved theme before anything draws (no flash of the wrong theme) -->
   <script>try { const t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}</script>
@@ -75,8 +75,9 @@
     </section>
   </main>
 
-  <!-- The meal camera. Opened by the Photo button; capture opens the rear camera. -->
-  <input type="file" id="photo-input" accept="image/*" capture="environment" hidden>
+  <!-- The meal photo. Opened by the Photo button. No `capture` attribute on purpose: without it
+       iOS offers Photo Library as well as the camera (photos are often added hours later). -->
+  <input type="file" id="photo-input" accept="image/*" hidden>
 
   <script src="/static/common.js"></script>
   <!-- Live barcode scanner (window.Scanner). food.js checks it exists before using it. -->

@@ -244,3 +244,50 @@ def test_blocked_answer_without_content(fake_gemini):
     fake_gemini["responses"] = [httpx.Response(200, json={"candidates": [{"finishReason": "SAFETY"}]})]
     with pytest.raises(FoodAIError, match="didn't make sense"):
         food_ai.analyze_meal(JPEG)
+
+
+# ---------- spoken meals ----------
+
+M4A = b"\x00\x00\x00\x1cftypM4A " + b"\x00" * 20
+
+
+@pytest.mark.parametrize("head,mime", [
+    (M4A, "audio/m4a"), (b"\x1a\x45\xdf\xa3" + b"\x00" * 8, "audio/webm"), (b"OggS" + b"\x00" * 8, "audio/ogg"),
+    (b"RIFF\x00\x00\x00\x00WAVE", "audio/wav"), (b"ID3\x04" + b"\x00" * 8, "audio/mp3")])
+def test_audio_mime_type(head, mime):
+    assert food_ai._audio_mime_type(head) == mime
+
+
+def test_audio_mime_type_rejects_junk():
+    with pytest.raises(FoodAIError, match="recording"):
+        food_ai._audio_mime_type(b"hello there!")
+
+
+def test_parse_spoken_meal_sends_audio_my_foods_and_cleans(fake_gemini):
+    fake_gemini["responses"] = [gemini_reply({"transcript": "my oats and two eggs", "meal": "Breakfast", "items": [
+        {"name": "oats", "name_he": "שיבולת שועל", "my_food_id": 12, "amount_said": False, "grams": 80,
+         "kcal": 380, "protein": 13, "carbs": 60, "fat": 7},
+        {"name": "eggs", "name_he": "ביצה", "my_food_id": 0, "amount_said": True, "grams": 110,
+         "kcal": 155, "protein": 13, "carbs": 1, "fat": 11},
+        {"name": "", "name_he": "", "my_food_id": 0, "amount_said": True, "grams": 50,
+         "kcal": 1, "protein": 1, "carbs": 1, "fat": 1}]})]
+    out = food_ai.parse_spoken_meal(audio=M4A, my_foods=[{"id": 12, "name": "שיבולת שועל", "name_en": "oats",
+                                                          "serving_g": 80}])
+    assert out["transcript"] == "my oats and two eggs" and out["meal"] == "breakfast"
+    assert [(i["name"], i["my_food_id"], i["amount_said"]) for i in out["items"]] == [
+        ("oats", 12, False), ("eggs", None, True)]
+    body = json.loads(fake_gemini["requests"][0].content)
+    parts = body["contents"][0]["parts"]
+    assert "12 | שיבולת שועל (oats) | usual 80 g" in parts[0]["text"]
+    assert parts[1]["inline_data"]["mime_type"] == "audio/m4a"
+    assert body["generationConfig"]["responseSchema"] == food_ai.SPOKEN_SCHEMA
+
+
+def test_parse_spoken_meal_typed_text(fake_gemini):
+    fake_gemini["responses"] = [gemini_reply({"transcript": "", "items": []})]
+    out = food_ai.parse_spoken_meal(text="two eggs")
+    assert out == {"transcript": "two eggs", "meal": None, "items": []}
+    parts = json.loads(fake_gemini["requests"][0].content)["contents"][0]["parts"]
+    assert len(parts) == 2 and "two eggs" in parts[1]["text"] and "(none yet)" in parts[0]["text"]
+    with pytest.raises(FoodAIError, match="first"):
+        food_ai.parse_spoken_meal()

@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta
 from app import db, fooddb
 
 MEALS = ("breakfast", "lunch", "dinner", "snack")
-ENTRY_SOURCES = {"recent", "search", "photo", "barcode", "label", "quick", "copy"}
+ENTRY_SOURCES = {"recent", "search", "photo", "voice", "barcode", "label", "quick", "copy"}
 DEFAULT_TARGETS = {"kcal": 2800, "protein": 150}
 RECENT_DAYS = 21
 MACROS = ("kcal", "protein", "carbs", "fat")

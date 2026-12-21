@@ -1,4 +1,5 @@
-"""Gemini vision calls for the Food tab: meal photos, nutrition labels, barcodes.
+"""Gemini calls for the Food tab: meal photos, nutrition labels, barcodes, and spoken
+(or typed) meal descriptions.
 
 Why Gemini Flash-Lite and not `claude -p`: the Round A benchmark
 (bench/food_photo.py) showed it is about as good at naming food, much faster,
@@ -110,6 +111,55 @@ BARCODE_SCHEMA = {
 }
 
 
+SPOKEN_PROMPT = """You are a nutrition assistant for a young man in Israel logging what he ate.
+He describes it in his own words (Hebrew, English or a mix), e.g. "two eggs, my usual oats,
+80 grams, and a pita with hummus". List each SEPARATE food he mentions. For each item:
+- name: short English name of the food only, no amount ("egg", not "2 eggs"; "cottage cheese 5%")
+- name_he: the Hebrew name in the style of Israel's Tzameret nutrient database (food first,
+  then preparation after a comma), e.g. "ביצה, מבושלת", "פיתה", "חומוס, ממרח", "קוטג' 5%".
+- my_food_id: if the item is one of HIS FOODS listed below (same food, even said differently,
+  e.g. "my oats", "the usual yogurt", or a brand name), that food's id. Otherwise 0.
+  Prefer his foods whenever it plausibly is one: he eats the same things all the time.
+- amount_said: true if he gave an amount (grams, a count, "a bowl", "half"), else false.
+- grams: the weight he ate. Use his number when he says grams. Convert counts and household
+  measures (1 egg ~ 55 g, 1 pita ~ 90 g, 1 tbsp tahini ~ 15 g, 1 cup cooked rice ~ 160 g).
+  If he gave no amount and it's one of his foods, use its usual grams; else a normal portion.
+- kcal, protein, carbs, fat: values PER 100 g of that food (not for the portion).
+Only list foods he actually said he ate. Ignore filler words and corrections he took back
+("no wait, one pita, not two" = one pita).
+Also return transcript: what he said, written out in the language he spoke, and meal:
+"breakfast", "lunch", "dinner" or "snack" if he named the meal, else "".
+If he didn't mention any food, return an empty list."""
+
+SPOKEN_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "transcript": {"type": "string"},
+        "meal": {"type": "string"},
+        "items": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "name_he": {"type": "string"},
+                    "my_food_id": {"type": "integer"},
+                    "amount_said": {"type": "boolean"},
+                    "grams": {"type": "number"},
+                    "kcal": {"type": "number"},
+                    "protein": {"type": "number"},
+                    "carbs": {"type": "number"},
+                    "fat": {"type": "number"},
+                },
+                "required": ["name", "name_he", "my_food_id", "amount_said", "grams",
+                             "kcal", "protein", "carbs", "fat"],
+            },
+        },
+    },
+    "required": ["transcript", "meal", "items"],
+}
+
+
 # ---------- the HTTP call ----------
 
 def _mime_type(image: bytes) -> str:
@@ -126,6 +176,24 @@ def _mime_type(image: bytes) -> str:
     raise FoodAIError("That file isn't a photo I can read (JPEG, PNG, HEIC or WebP).")
 
 
+def _audio_mime_type(audio: bytes) -> str:
+    """Same idea for voice recordings. iPhone Safari records AAC in an MP4 box ("ftyp"),
+    which Gemini lists as audio/m4a; Chrome records WebM/Opus."""
+    if audio[4:8] == b"ftyp":
+        return "audio/m4a"
+    if audio[:4] == b"\x1a\x45\xdf\xa3":
+        return "audio/webm"
+    if audio[:4] == b"OggS":
+        return "audio/ogg"
+    if audio[:4] == b"RIFF" and audio[8:12] == b"WAVE":
+        return "audio/wav"
+    if audio[:3] == b"ID3" or audio[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"):
+        return "audio/mp3"
+    if audio[:2] in (b"\xff\xf1", b"\xff\xf9"):
+        return "audio/aac"
+    raise FoodAIError("Couldn't read that recording. Try again, or type it instead.")
+
+
 def _client() -> httpx.Client:
     """One place to build the client, so tests can swap in httpx.MockTransport."""
     return httpx.Client(timeout=TIMEOUT_S)
@@ -133,18 +201,23 @@ def _client() -> httpx.Client:
 
 def _ask(image: bytes, prompt: str, schema: dict) -> dict:
     """Send one image + prompt to Gemini and return the parsed JSON answer."""
-    key = os.environ.get("GEMINI_API_KEY")
-    if not key:
-        raise FoodAIError("No GEMINI_API_KEY in .env, so photo reading is off.")
     if not image:
         raise FoodAIError("The photo is empty.")
+    return _ask_parts([_inline(image, _mime_type(image)), {"text": prompt}], schema)
+
+
+def _inline(data: bytes, mime: str) -> dict:
+    return {"inline_data": {"mime_type": mime, "data": base64.b64encode(data).decode()}}
+
+
+def _ask_parts(parts: list[dict], schema: dict) -> dict:
+    """Send content parts (image/audio/text) to Gemini and return the parsed JSON answer."""
+    key = os.environ.get("GEMINI_API_KEY")
+    if not key:
+        raise FoodAIError("No GEMINI_API_KEY in .env, so food AI is off.")
     model = os.environ.get("FOOD_AI_MODEL") or DEFAULT_MODEL
     body = {
-        "contents": [{"parts": [
-            {"inline_data": {"mime_type": _mime_type(image),
-                             "data": base64.b64encode(image).decode()}},
-            {"text": prompt},
-        ]}],
+        "contents": [{"parts": parts}],
         "generationConfig": {"responseMimeType": "application/json",
                              "responseSchema": schema,
                              "temperature": 0.1},  # low: same photo, same answer
@@ -299,3 +372,53 @@ def read_barcode(image: bytes) -> str | None:
     out = _ask(image, BARCODE_PROMPT, BARCODE_SCHEMA)
     digits = re.sub(r"\D", "", str(out.get("digits") or ""))
     return digits if ean_ok(digits) else None
+
+
+def _my_foods_text(my_foods: list[dict]) -> str:
+    """His foods as compact lines for the prompt: "12 | שיבולת שועל (oats) | usual 80 g"."""
+    lines = []
+    for f in my_foods:
+        name = f["name"] + (f" ({f['name_en']})" if f.get("name_en") else "") + (f" [{f['brand']}]" if f.get("brand") else "")
+        usual = f" | usual {round(f['serving_g'])} g" if f.get("serving_g") else ""
+        lines.append(f"{f['id']} | {name}{usual}")
+    return "\n".join(lines) or "(none yet)"
+
+
+def parse_spoken_meal(audio: bytes | None = None, text: str | None = None,
+                      my_foods: list[dict] | None = None) -> dict:
+    """A spoken recording (or typed text) of what I ate -> {transcript, items}.
+
+    Gemini hears the audio itself (no separate speech-to-text step: one call, and it copes
+    with Hebrew/English mixed in one sentence). It gets my own foods so "my usual oats"
+    lands on the oats I always log; my_food_id is checked against that list by the caller.
+    Macros are per 100 g, like analyze_meal."""
+    text = (text or "").strip()
+    if not audio and not text:
+        raise FoodAIError("Say or type what you ate first.")
+    prompt = SPOKEN_PROMPT + "\n\nHIS FOODS (id | name | usual amount):\n" + _my_foods_text(my_foods or [])
+    parts = [{"text": prompt}]
+    if audio:
+        parts.append(_inline(audio, _audio_mime_type(audio)))
+    if text:
+        parts.append({"text": f"What he said (typed): {text[:1000]}"})
+    out = _ask_parts(parts, SPOKEN_SCHEMA)
+    items = []
+    for it in out.get("items") or []:
+        if not isinstance(it, dict):
+            continue
+        name = str(it.get("name") or "").strip()
+        grams = _num(it.get("grams"))
+        if not name or grams <= 0:
+            continue
+        items.append({
+            "name": name,
+            "name_he": str(it.get("name_he") or "").strip() or name,
+            "my_food_id": int(_num(it.get("my_food_id"))) or None,
+            "amount_said": bool(it.get("amount_said")),
+            "grams": round(min(grams, 2000)),
+            **_clean_per100(it),
+        })
+    meal = str(out.get("meal") or "").strip().lower()
+    return {"transcript": str(out.get("transcript") or text).strip(),
+            "meal": meal if meal in ("breakfast", "lunch", "dinner", "snack") else None,
+            "items": items}

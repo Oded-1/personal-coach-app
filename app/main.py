@@ -972,20 +972,52 @@ async def food_photo(request: Request, hint: str | None = None):
         return _food_error(e, 502)
     conn = db.connect()
     try:
-        out = []
-        for it in items:
-            found = fooddb.match(conn, it.get("name_he"), it.get("name"))
-            if found and not fooddb.plausible(found, it):
-                found = None    # the names matched but the numbers don't: a wrong match is worse than none
-            values = found if found else it
-            out.append({"name": it.get("name"), "name_he": it.get("name_he"), "grams": it.get("grams"),
-                        "food_id": found["id"] if found else None,
-                        "matched_name": found["name"] if found else None,
-                        **{m: values.get(m) for m in ("kcal", "protein", "carbs", "fat")},
-                        "source": "db" if found else "ai"})
+        out = fooddb.resolve_items(conn, items)
     finally:
         conn.close()
     return {"items": out, "seconds": round(time.monotonic() - started, 1)}
+
+
+MAX_AUDIO_BYTES = 8 * 1024 * 1024    # a minute of iPhone AAC is ~0.5 MB
+
+
+@app.post("/api/food/voice")
+async def food_voice(request: Request):
+    """What I ate, said out loud (raw audio body) or typed (JSON {"text": ...}) → items,
+    matched first to my own foods, then the food DB (fooddb.resolve_items)."""
+    import time
+    started = time.monotonic()
+    audio, text = None, None
+    if request.headers.get("content-type", "").startswith("application/json"):
+        try:
+            text = str((await request.json()).get("text") or "").strip()
+        except ValueError:
+            return _food_error("Bad request.")
+        if not text:
+            return _food_error("Type what you ate first.")
+    else:
+        audio = await request.body()
+        if not audio:
+            return _food_error("No recording received.")
+        if len(audio) > MAX_AUDIO_BYTES:
+            return _food_error("That recording is too long. Keep it under a minute.", 413)
+    conn = db.connect()
+    try:
+        mine = fooddb.my_foods(conn)
+    finally:
+        conn.close()
+    ai = _food_ai()
+    try:
+        parsed = await run_in_threadpool(ai.parse_spoken_meal, audio, text, mine)
+    except ai.FoodAIError as e:
+        return _food_error(e, 502)
+    conn = db.connect()
+    try:
+        items = fooddb.resolve_items(conn, parsed["items"], mine)
+    finally:
+        conn.close()
+    return {"transcript": parsed["transcript"], "meal": parsed.get("meal"), "items": items,
+            "seconds": round(time.monotonic() - started, 1)}
 
 
 @app.post("/api/food/barcode-photo")

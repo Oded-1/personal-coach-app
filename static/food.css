@@ -15,8 +15,8 @@
 .ft-foot { margin-top: 12px; font-size: 13px; color: var(--secondary); }
 .ft.hit-kcal .track:not(.protein) > span { background: var(--green); }
 
-/* ---------- action row: five round buttons ---------- */
-.actions { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+/* ---------- action row: six round buttons ---------- */
+.actions { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; }
 .action {
   display: flex; flex-direction: column; align-items: center; gap: 6px;
   padding: 0; border: 0; background: none; color: var(--label);
@@ -25,7 +25,7 @@
 }
 .action-icon {
   display: grid; place-items: center;
-  width: 56px; height: 56px; border-radius: 50%;
+  width: min(54px, 13.5vw); height: min(54px, 13.5vw); border-radius: 50%;   /* six fit on a 375 px phone */
   background: var(--cell); color: var(--blue); box-shadow: var(--shadow);
   transition: transform 0.15s var(--ease), opacity 0.15s var(--ease);
 }
@@ -261,6 +261,27 @@ body.sheet-open { overflow: hidden; }
   flex: 1; min-width: 0; height: 40px; padding: 0 12px;
   border: 0; border-radius: 10px; outline: none; background: var(--fill); color: var(--label); font: inherit;
 }
+
+.pi-when { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--secondary); }
+.pi-when strong { color: var(--label); font-weight: 600; }
+.pi-when .copy-link { flex: none; margin: 0; min-height: 32px; text-transform: none; }
+.heard { padding: 10px 14px; border-radius: 12px; background: var(--fill); font-size: 15px; line-height: 1.4; }
+
+/* ---------- voice ---------- */
+.voice { display: grid; justify-items: center; gap: 12px; padding: 10px 0 6px; text-align: center; }
+.mic {
+  display: grid; place-items: center; width: 88px; height: 88px; border: 0; border-radius: 50%;
+  background: var(--blue-tint); color: var(--blue);
+  transition: transform 0.15s var(--ease), background-color 0.2s var(--ease), color 0.2s var(--ease);
+}
+.mic:active { transform: scale(0.94); }
+.mic.on { background: var(--red); color: #fff; animation: mic-pulse 1.4s ease-out infinite; }
+@keyframes mic-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--red) 45%, transparent); }
+  100% { box-shadow: 0 0 0 22px transparent; }
+}
+.v-status { min-height: 22px; font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.voice .footnote { max-width: 320px; margin: 0; }
 
 /* ---------- copy ---------- */
 .copy-meal .section-header { align-items: center; margin-top: 4px; }
