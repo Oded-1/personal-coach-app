@@ -22,6 +22,7 @@
   const NATIVE_FORMATS = ["ean_13", "ean_8", "upc_a", "upc_e"];
   const ZXING_FORMATS = ["EAN13", "EAN8", "UPCA", "UPCE"];
   const FRAME_GAP_MS = 90;          // wait between decodes: ~8-10 reads a second
+  const DECODER_WAIT_MS = 20000;    // the ~1 MB reader didn't arrive by then: offer typing instead
   const MAX_CROP_WIDTH = 800;       // shrink big crops: faster, and barcodes stay readable
 
   // --- check digits --------------------------------------------------------------------
@@ -331,8 +332,12 @@
         sub.textContent = "Loading the reader…";
         let decode;
         try {
-          decode = await decoderReady;
+          // Without a limit a stalled download says "Loading the reader…" forever.
+          decode = await Promise.race([decoderReady,
+            new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), DECODER_WAIT_MS))]);
         } catch {
+          decoderPromise = null;                     // load it afresh next time
+          if (closed) return;
           showProblem("Scanner didn't load", "The barcode reader couldn't start. Type the number under the barcode instead.", "decoder");
           return;
         }

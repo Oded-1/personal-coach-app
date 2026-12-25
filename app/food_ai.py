@@ -27,7 +27,14 @@ import httpx
 API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 DEFAULT_MODEL = "gemini-flash-lite-latest"
 TIMEOUT_S = 25        # a phone is waiting; Flash-Lite usually answers in 2-5 s
+TOTAL_S = 35          # both tries together. The phone gives up at 45 s (AI_TIMEOUT_MS in
+                      # food.js), so our own, clearer error has to arrive before that.
+PING_TIMEOUT_S = 8
 RETRY_PAUSE_S = 1.5   # one retry on 503/5xx (Google's "model overloaded" happens)
+
+
+_last_error: tuple[float, str] | None = None   # (when, why) the latest call failed; None after a success
+LAST_ERROR_KEEP_S = 600                        # older than this says nothing about now
 
 
 class FoodAIError(Exception):
@@ -199,6 +206,41 @@ def _client() -> httpx.Client:
     return httpx.Client(timeout=TIMEOUT_S)
 
 
+def _key_and_model() -> tuple[str, str]:
+    key = os.environ.get("GEMINI_API_KEY")
+    if not key:
+        raise FoodAIError("No GEMINI_API_KEY in .env, so food AI is off.")
+    return key, os.environ.get("FOOD_AI_MODEL") or DEFAULT_MODEL
+
+
+def _check_status(status: int, model: str) -> None:
+    if status == 429:
+        raise FoodAIError("Gemini's free quota is used up for now. Try again in a minute.")
+    if status >= 500:
+        raise FoodAIError("Gemini is busy, try again.")
+    if status in (401, 403):
+        raise FoodAIError("Gemini rejected the API key. Check GEMINI_API_KEY in .env.")
+    if status == 404:
+        raise FoodAIError(f"Gemini doesn't know the model '{model}'. Check FOOD_AI_MODEL.")
+    if status != 200:
+        raise FoodAIError(f"Gemini said no (HTTP {status}).")
+
+
+def ping() -> None:
+    """Raise FoodAIError if Gemini can't be used. Asks for the model's description, which
+    checks the network, the key and the model name without using up any quota."""
+    key, model = _key_and_model()
+    with _client() as http:
+        try:
+            r = http.get(API_URL.format(model=model).removesuffix(":generateContent"),
+                         headers={"x-goog-api-key": key}, timeout=PING_TIMEOUT_S)
+        except httpx.TimeoutException:
+            raise FoodAIError("Gemini isn't answering.") from None
+        except httpx.HTTPError:
+            raise FoodAIError("The server can't reach Gemini.") from None
+    _check_status(r.status_code, model)
+
+
 def _ask(image: bytes, prompt: str, schema: dict) -> dict:
     """Send one image + prompt to Gemini and return the parsed JSON answer."""
     if not image:
@@ -212,10 +254,25 @@ def _inline(data: bytes, mime: str) -> dict:
 
 def _ask_parts(parts: list[dict], schema: dict) -> dict:
     """Send content parts (image/audio/text) to Gemini and return the parsed JSON answer."""
-    key = os.environ.get("GEMINI_API_KEY")
-    if not key:
-        raise FoodAIError("No GEMINI_API_KEY in .env, so food AI is off.")
-    model = os.environ.get("FOOD_AI_MODEL") or DEFAULT_MODEL
+    global _last_error
+    try:
+        out = _call(parts, schema)
+    except FoodAIError as e:
+        _last_error = (time.monotonic(), str(e))
+        raise
+    _last_error = None
+    return out
+
+
+def last_error() -> str | None:
+    """Why the latest call failed, if that was in the last 10 minutes (for food_health.py)."""
+    if _last_error and time.monotonic() - _last_error[0] < LAST_ERROR_KEEP_S:
+        return _last_error[1]
+    return None
+
+
+def _call(parts: list[dict], schema: dict) -> dict:
+    key, model = _key_and_model()
     body = {
         "contents": [{"parts": parts}],
         "generationConfig": {"responseMimeType": "application/json",
@@ -225,10 +282,13 @@ def _ask_parts(parts: list[dict], schema: dict) -> dict:
     # The key goes in a header, never the URL (URLs end up in logs).
     headers = {"Content-Type": "application/json", "x-goog-api-key": key}
 
+    deadline = time.monotonic() + TOTAL_S
     with _client() as http:
         for attempt in (1, 2):
+            left = max(1.0, deadline - time.monotonic())
             try:
-                r = http.post(API_URL.format(model=model), json=body, headers=headers)
+                r = http.post(API_URL.format(model=model), json=body, headers=headers,
+                              timeout=min(TIMEOUT_S, left))
             except httpx.TimeoutException:
                 raise FoodAIError("Gemini took too long to answer. Try again.") from None
             except httpx.HTTPError:
@@ -239,16 +299,7 @@ def _ask_parts(parts: list[dict], schema: dict) -> dict:
                 continue
             break
 
-    if r.status_code == 429:
-        raise FoodAIError("Gemini's free quota is used up for now. Try again in a minute.")
-    if r.status_code >= 500:
-        raise FoodAIError("Gemini is busy, try again.")
-    if r.status_code in (401, 403):
-        raise FoodAIError("Gemini rejected the API key. Check GEMINI_API_KEY in .env.")
-    if r.status_code == 404:
-        raise FoodAIError(f"Gemini doesn't know the model '{model}'. Check FOOD_AI_MODEL.")
-    if r.status_code != 200:
-        raise FoodAIError(f"Gemini said no (HTTP {r.status_code}).")
+    _check_status(r.status_code, model)
 
     try:
         text = r.json()["candidates"][0]["content"]["parts"][0]["text"]

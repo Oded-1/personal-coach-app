@@ -69,19 +69,29 @@ function tabbar(current) {
 
 // fetch() wrapper: parses JSON and turns error responses into exceptions
 // carrying the server's own message ({"error": "..."}).
-async function api(path, options = {}) {
-  let res;
+// Extra options: timeoutMs (give up after this long; without it a stalled connection can
+// spin forever) and quiet (no red bar on top: the page shows its own message).
+// err.kind says what went wrong: "timeout", "offline", "server" (5xx) or "refused" (4xx).
+async function api(path, { timeoutMs, quiet, ...options } = {}) {
+  const fail = (message, kind) => Object.assign(new Error(message), { kind });
+  if (timeoutMs) options.signal = AbortSignal.timeout(timeoutMs);
+  let res, data;
   try {
     res = await fetch(path, options);
+    // A bad body is fine (some errors have none), but the timeout can also hit while reading it.
+    data = await res.json().catch((err) => { if (options.signal?.aborted) throw err; return {}; });
   } catch {
+    if (options.signal?.aborted) throw fail(`No answer after ${Math.round(timeoutMs / 1000)} seconds.`, "timeout");
     // fetch() itself failing means the server isn't reachable at all (stopped, or
-    // the phone left the Wi-Fi). Show it once, at the top, instead of random errors.
-    setOffline(true);
-    throw new Error("Can't reach the app. Is it still running on your Mac?");
+    // Tailscale is off). Show it once, at the top, instead of random errors.
+    if (!quiet) setOffline(true);
+    throw fail("Can't reach the app. Is Tailscale on?", "offline");
   }
   setOffline(false);
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  if (!res.ok) {
+    const err = fail(data.error || `Request failed (${res.status})`, res.status >= 500 ? "server" : "refused");
+    throw Object.assign(err, { data });      // the whole answer, for pages that need more than the message
+  }
   return data;
 }
 
@@ -93,7 +103,7 @@ function setOffline(offline) {
   el.id = "offline";
   el.className = "offline";
   el.setAttribute("role", "alert");
-  el.innerHTML = `Can't reach the app. Check it's running on your Mac (<code>uv run python -m app.main</code>), then <a href="">reload</a>.`;
+  el.innerHTML = `Can't reach the app. Check that Tailscale is on, then <a href="">reload</a>.`;
   document.body.prepend(el);
 }
 

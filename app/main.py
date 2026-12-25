@@ -14,15 +14,15 @@ from pathlib import Path
 import httpx
 import uvicorn
 from dotenv import load_dotenv
-from fastapi import FastAPI, Query, Request
+from fastapi import FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
-from app import (backup, bodyweight, checkins, coach, db, food, fooddb, garmin, intervals, notify, plan, profile,
-                 progress, zones, readiness, strong, week)
+from app import (backup, bodyweight, checkins, coach, db, food, food_health, fooddb, garmin, intervals,
+                 notify, plan, profile, progress, zones, readiness, strong, week)
 
 # Read settings/secrets from .env into environment variables.
 # Existing environment variables win, so .env never overrides something set on purpose.
@@ -931,13 +931,10 @@ async def food_barcode_off(code: str, request: Request):
         product = await request.json()
     except ValueError:
         return _food_error("Send Open Food Facts' product as JSON.")
-    conn = db.connect()
     try:
-        return fooddb.save_off_product(conn, code, product)
+        return await run_in_threadpool(_save_off_product, code, product)
     except fooddb.FoodDBError as e:
         return _food_error(e)
-    finally:
-        conn.close()
 
 
 @app.post("/api/food/label")
@@ -955,6 +952,32 @@ async def food_label(request: Request):
     return {**label, "per": "100g"}
 
 
+# In an `async def` route, database work must also go through run_in_threadpool: waiting for a
+# busy database (up to 15 s) right in the route would freeze the whole app, not just that request.
+def _resolve_items(items: list[dict], mine: list[dict] | None = None) -> list[dict]:
+    conn = db.connect()
+    try:
+        return fooddb.resolve_items(conn, items, mine)
+    finally:
+        conn.close()
+
+
+def _save_off_product(code: str, product: dict | None) -> dict:
+    conn = db.connect()
+    try:
+        return fooddb.save_off_product(conn, code, product)
+    finally:
+        conn.close()
+
+
+def _my_foods() -> list[dict]:
+    conn = db.connect()
+    try:
+        return fooddb.my_foods(conn)
+    finally:
+        conn.close()
+
+
 @app.post("/api/food/photo")
 async def food_photo(request: Request, hint: str | None = None):
     """Photo of a plate → items. Each item is matched to a real food when the match is
@@ -970,11 +993,7 @@ async def food_photo(request: Request, hint: str | None = None):
         items = await run_in_threadpool(ai.analyze_meal, body, (hint or "").strip() or None)
     except ai.FoodAIError as e:
         return _food_error(e, 502)
-    conn = db.connect()
-    try:
-        out = fooddb.resolve_items(conn, items)
-    finally:
-        conn.close()
+    out = await run_in_threadpool(_resolve_items, items)
     return {"items": out, "seconds": round(time.monotonic() - started, 1)}
 
 
@@ -1001,21 +1020,13 @@ async def food_voice(request: Request):
             return _food_error("No recording received.")
         if len(audio) > MAX_AUDIO_BYTES:
             return _food_error("That recording is too long. Keep it under a minute.", 413)
-    conn = db.connect()
-    try:
-        mine = fooddb.my_foods(conn)
-    finally:
-        conn.close()
+    mine = await run_in_threadpool(_my_foods)
     ai = _food_ai()
     try:
         parsed = await run_in_threadpool(ai.parse_spoken_meal, audio, text, mine)
     except ai.FoodAIError as e:
         return _food_error(e, 502)
-    conn = db.connect()
-    try:
-        items = fooddb.resolve_items(conn, parsed["items"], mine)
-    finally:
-        conn.close()
+    items = await run_in_threadpool(_resolve_items, parsed["items"], mine)
     return {"transcript": parsed["transcript"], "meal": parsed.get("meal"), "items": items,
             "seconds": round(time.monotonic() - started, 1)}
 
@@ -1034,6 +1045,28 @@ async def food_barcode_photo(request: Request):
     if not code:
         return _food_error("Couldn't read a barcode in that photo. Try closer, with the digits in focus.", 404)
     return {"code": code}
+
+
+@app.get("/api/food/health")
+def food_health_check(quick: bool = False):
+    """Is food logging working? quick=true: just "I'm up" (the phone polls it after a restart)."""
+    out = {"boot": food_health.BOOT_ID}
+    if not quick:
+        out |= {"database": food_health.check_database(), "ai": food_health.check_ai()}
+    return out
+
+
+@app.post("/api/restart")
+def restart_app(x_coach_app: str | None = Header(None)):
+    """Restart the app from the phone. The custom header is there because another website open
+    in my browser could send a plain POST here, but browsers don't let it add headers."""
+    if not x_coach_app:
+        return _food_error("Restart only works from the app.", 403)
+    try:
+        food_health.restart()
+    except food_health.RestartError as e:
+        return _food_error(e, 409)
+    return {"ok": True, "boot": food_health.BOOT_ID}
 
 
 @app.get("/api/food/history")

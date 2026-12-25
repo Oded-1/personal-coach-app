@@ -66,6 +66,158 @@ const forGrams = (per100, grams) => ({
   fat: (per100.fat || 0) * grams / 100,
 });
 
+// --- talking to the server: never spin forever ------------------------------------------------------
+// Every request here has a time limit, and any failure that isn't your input shows the banner
+// at the top of the page ("Food logging isn't working"), which opens the check-and-fix sheet.
+
+const READ_TIMEOUT_MS = 8000;
+const WRITE_TIMEOUT_MS = 20000;    // the server itself waits up to 15 s for a busy database
+const AI_TIMEOUT_MS = 45000;       // the server gives Gemini 35 s (TOTAL_S in app/food_ai.py)
+const AI_PATHS = /^\/api\/food\/(photo|voice|label|barcode-photo)/;
+
+async function call(path, options = {}) {
+  const read = !options.method || options.method === "GET";
+  const timeoutMs = options.timeoutMs || (read ? READ_TIMEOUT_MS : AI_PATHS.test(path) ? AI_TIMEOUT_MS : WRITE_TIMEOUT_MS);
+  const go = () => api(path, { quiet: true, ...options, timeoutMs });
+  try {
+    // Coming back to the app, the phone may reuse a connection that died in the background: the
+    // first request hangs, a second one works. So reads get one retry. Saves don't: the first
+    // try may have arrived, and you'd log the food twice.
+    const data = await go().catch((err) => { if (read && err.kind === "timeout") return go(); throw err; });
+    // Any answer proves the connection is back; a Gemini problem needs a Gemini success.
+    if (trouble && (AI_PATHS.test(path) || trouble.path === path || !AI_PATHS.test(trouble.path))) clearTrouble();
+    return data;
+  } catch (err) {
+    if (err.kind !== "refused") {
+      if (err.kind === "timeout" && path === "/api/food/entries") {
+        err.message = "No answer, so it may not have saved. Check the list before adding it again.";
+      }
+      showTrouble(err, path);
+    }
+    throw err;
+  }
+}
+
+let trouble = null;     // {kind, message, path, at} while something is broken
+
+function showTrouble(err, path) {
+  if (trouble?.path === "/api/food/entries") return;   // "may not have saved" matters most: keep it
+  trouble = { kind: err.kind || "server", message: err.message, path, at: new Date() };
+  $("food-trouble").hidden = false;
+  $("food-trouble-title").textContent = err.kind === "server" && AI_PATHS.test(path)
+    ? "Photo and voice aren't working" : "Food logging isn't working";
+  $("food-trouble-text").textContent = err.message;
+}
+
+function clearTrouble() {
+  trouble = null;
+  $("food-trouble").hidden = true;
+}
+
+// --- check and fix -----------------------------------------------------------------------------------
+
+const RESTART_WAIT_MS = 60000;
+const SERVER_CONSOLE = "https://console.cloud.google.com/compute/instances";
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const health = (quick, timeoutMs) => api(`/api/food/health${quick ? "?quick=true" : ""}`, { quiet: true, timeoutMs });
+
+// Runs every check at once and draws each as it finishes, then says what to do about it.
+async function openHealth() {
+  const names = { server: "Connection to the app", database: "Saving food", ai: "Photo, voice and labels (Gemini)",
+                  barcode: "Barcode database (Open Food Facts)" };
+  const last = trouble;
+  const sheet = openSheet({
+    title: "Check food logging",
+    body: `
+      ${last ? `<p class="secondary">Last problem, ${hhmm(last.at)}: ${esc(last.message)}</p>` : ""}
+      <div class="card">${Object.entries(names).map(([k, name]) => `
+        <div class="row hc" data-check="${k}"><div class="hc-main"><div>${name}</div><div class="hc-sub">Checking…</div></div>
+          <span class="hc-mark"><span class="spinner small"></span></span></div>`).join("")}</div>
+      <div id="hc-advice" role="status"></div>`,
+    foot: `<div class="foot-row"><button class="button large" type="button" id="hc-again">Check again</button>
+      <button class="button filled large" type="button" id="hc-restart">Restart the app</button></div>`,
+  });
+  sheet.querySelector("#hc-again").onclick = openHealth;
+  sheet.querySelector("#hc-restart").onclick = () => restartApp();
+  const set = (k, r) => {
+    const row = sheet.querySelector(`[data-check="${k}"]`);
+    row.querySelector(".hc-sub").textContent = r.message;
+    row.querySelector(".hc-mark").innerHTML = r.ok == null ? "–" : icon(r.ok ? "check" : "warn", 20);
+    row.classList.add(r.ok == null ? "skip" : r.ok ? "ok" : "bad");
+    return r.ok;
+  };
+  const started = Date.now();
+  // Two steps on purpose: the quick one says whether the app answers at all.
+  const server = (async () => {
+    try {
+      await health(true, READ_TIMEOUT_MS).catch(() => health(true, READ_TIMEOUT_MS));
+      set("server", { ok: true, message: `Working (${((Date.now() - started) / 1000).toFixed(1)} s)` });
+    } catch (err) {
+      set("server", { ok: false, message: err.message });
+      for (const k of ["database", "ai"]) set(k, { ok: null, message: "Can't check without a connection" });
+      return { server: false };
+    }
+    try {
+      const h = await health(false, WRITE_TIMEOUT_MS);
+      return { server: true, database: set("database", h.database), ai: set("ai", h.ai), aiMessage: h.ai.message };
+    } catch (err) {
+      for (const k of ["database", "ai"]) set(k, { ok: false, message: err.message });
+      return { server: true, database: false, ai: false };
+    }
+  })();
+  // The phone asks Open Food Facts itself (see lookupBarcode). Any real product will do.
+  const barcode = offProduct("3017620422003").then((p) =>
+    set("barcode", p === undefined ? { ok: false, message: "Not answering" } : { ok: true, message: "Working" }));
+  const r = { ...(await server), barcode: await barcode };
+  if (current?.sheet !== sheet) return;             // closed, or checking again
+  if (r.server && r.database && r.ai) clearTrouble();
+  sheet.querySelector("#hc-restart").hidden = !r.server;     // no connection = nobody to tell
+  sheet.querySelector("#hc-advice").innerHTML = healthAdvice(r);
+}
+
+function healthAdvice(r) {
+  if (!r.server) {
+    return `<h3 class="form-label">How to fix it</h3><ol class="hc-steps">
+      <li>Open the <strong>Tailscale</strong> app and check it says Connected. If it does, switch it off and on.</li>
+      <li>Come back and tap <strong>Check again</strong>.</li>
+      <li>Still nothing? Restart the server: open <a href="${SERVER_CONSOLE}" target="_blank" rel="noopener">Google Cloud</a>,
+        tap <strong>coach-vm</strong>, then <strong>Reset</strong>. Give it 2 minutes. Your data stays.</li></ol>`;
+  }
+  const lines = [];
+  if (!r.database) lines.push("Food can't be saved right now. Tap <strong>Restart the app</strong>; it takes about 15 seconds.");
+  if (r.database && !r.ai) {
+    lines.push(`${/quota|busy/i.test(r.aiMessage) ? "That's on Google's side and passes by itself." : "Try <strong>Restart the app</strong>. If it stays like this, Google may be down."}
+      Until then, <strong>Search</strong>, <strong>Scan</strong> and <strong>Quick</strong> still work.`);
+  }
+  if (!r.barcode) lines.push("New barcodes can't be looked up right now. Products you've scanned before still work, or photograph the label.");
+  if (!lines.length) lines.push("Everything works. If something still hangs, tap <strong>Restart the app</strong>.");
+  return lines.map((l) => `<p>${l}</p>`).join("");
+}
+
+async function restartApp() {
+  openLoading("Restarting", "Restarting the app, about 15 seconds…");
+  const sheet = current.sheet;
+  try {
+    const { boot } = await api("/api/restart", { method: "POST", headers: { "X-Coach-App": "1" }, quiet: true, timeoutMs: READ_TIMEOUT_MS });
+    const end = Date.now() + RESTART_WAIT_MS;
+    while (Date.now() < end) {
+      await wait(2000);
+      const h = await health(true, 4000).catch(() => null);
+      if (h && h.boot !== boot) {                   // a new id: the fresh copy is answering
+        clearTrouble();
+        if (current?.sheet === sheet) closeSheet();
+        toast("Restarted. Try again now.");
+        loadDay(); loadRecent(); loadHistory();
+        return;
+      }
+    }
+    throw new Error("The app didn't come back after a minute.");
+  } catch (err) {
+    toast(err.message, "bad");
+    if (current?.sheet === sheet) openHealth();
+  }
+}
+
 // --- drawing the day -------------------------------------------------------------------------
 
 function render(day) {
@@ -149,7 +301,7 @@ async function loadDay() {
   renderHeader();
   $("meals").classList.add("dim");               // keep the old day on screen until the new one arrives
   try {
-    const day = await api(`/api/food/day?date=${asked}`);
+    const day = await call(`/api/food/day?date=${asked}`);
     if (asked === state.date) render(day);
   } catch (err) {
     toast(err.message, "bad");
@@ -160,7 +312,7 @@ async function loadDay() {
 
 async function loadRecent() {
   try {
-    state.recent = await api("/api/food/recent?limit=12");
+    state.recent = await call("/api/food/recent?limit=12");
   } catch {
     state.recent = [];
   }
@@ -169,7 +321,7 @@ async function loadRecent() {
 
 async function loadHistory() {
   try {
-    state.history = await api("/api/food/history?days=7");
+    state.history = await call("/api/food/history?days=7");
   } catch {
     state.history = null;
   }
@@ -257,7 +409,7 @@ function openRecentGrams(item) {
 async function logEntries(entries, message, meal, date = state.date) {
   const m = meal || mealNow();
   try {
-    const r = await api("/api/food/entries", postJson({
+    const r = await call("/api/food/entries", postJson({
       entries: entries.map((e) => ({ date, meal: m, ...e })),
     }));
     if (date !== state.date) { state.date = date; loadHistory(); }
@@ -269,6 +421,7 @@ async function logEntries(entries, message, meal, date = state.date) {
     return r;
   } catch (err) {
     toast(err.message, "bad");
+    if (err.kind === "timeout") loadDay();       // show whether it was saved after all
     throw err;
   }
 }
@@ -276,7 +429,7 @@ async function logEntries(entries, message, meal, date = state.date) {
 async function deleteEntries(ids) {
   let day = null;
   try {
-    for (const id of ids) day = (await api(`/api/food/entries/${id}`, { method: "DELETE" })).day;
+    for (const id of ids) day = (await call(`/api/food/entries/${id}`, { method: "DELETE" })).day;
     if (day) render(day);
     toast("Undone");
   } catch (err) {
@@ -389,8 +542,13 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && current)
 
 // A sheet that's just a spinner and a line ("Reading your plate…").
 function openLoading(title, text) {
-  openSheet({ title, body: `<div class="working"><div class="spinner"></div><div>${esc(text)}</div></div>` });
+  const sheet = openSheet({ title, body: `<div class="working"><div class="spinner"></div>
+    <div><div>${esc(text)}</div><div class="footnote secondary" data-slow hidden>Slower than usual. I'll stop by myself if there's no answer.</div></div></div>` });
+  setTimeout(() => { const el = sheet.querySelector("[data-slow]"); if (el) el.hidden = false; }, 8000);
+  return sheet;
 }
+// You closed the loading sheet (or opened something else) before the answer came: drop the answer.
+const gone = (sheet) => current?.sheet !== sheet;
 
 // Focus right away, while we're still inside the tap: iOS only opens the keyboard for a focus()
 // that happens during a user gesture (a setTimeout loses that). preventScroll stops the page
@@ -493,7 +651,7 @@ function openGrams({ food, grams, lastGrams, source, from, onBack }) {
   wireMealPicker(sheet, (m) => { meal = m; });
   // Unit weights live on the food; fetch them if we only had a summary (e.g. from Recent).
   if (food.id && !food.units) {
-    api(`/api/food/foods/${food.id}`).then((f) => {
+    call(`/api/food/foods/${food.id}`).then((f) => {
       if (current?.sheet !== sheet) return;
       food = { ...food, units: f.units, serving_g: f.serving_g, brand: food.brand ?? f.brand };
       drawChips(food);
@@ -564,7 +722,7 @@ function openEditEntry(entry) {
     }
     e.target.disabled = true;
     try {
-      const r = await api(`/api/food/entries/${entry.id}`, {
+      const r = await call(`/api/food/entries/${entry.id}`, {
         method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch),
       });
       render(r.day);
@@ -576,7 +734,7 @@ function openEditEntry(entry) {
   sheet.querySelector("#e-del").onclick = async (e) => {
     e.target.disabled = true;
     try {
-      const r = await api(`/api/food/entries/${entry.id}`, { method: "DELETE" });
+      const r = await call(`/api/food/entries/${entry.id}`, { method: "DELETE" });
       render(r.day);
       closeSheet();
       // Undo = log it again as it was.
@@ -592,7 +750,7 @@ function openEditEntry(entry) {
 
 async function restoreEntry(entry) {
   try {
-    const r = await api("/api/food/entries", postJson({ entries: [entry] }));
+    const r = await call("/api/food/entries", postJson({ entries: [entry] }));
     render(r.day);
     toast("Restored");
   } catch (err) { toast(err.message, "bad"); }
@@ -628,7 +786,7 @@ function openSearch({ onPick = null, onBack = null, initial = "" } = {}) {
     const barcodeRow = /^\d{8,14}$/.test(text) && !onPick
       ? `<button class="row res" type="button" data-code="${text}"><div class="res-main"><div class="res-name">Look up barcode ${text}</div></div>${icon("f-barcode", 18)}</button>` : "";
     try {
-      const foods = await api(`/api/food/search?q=${encodeURIComponent(text)}&limit=20`);
+      const foods = await call(`/api/food/search?q=${encodeURIComponent(text)}&limit=20`);
       if (mine !== seq) return;
       box.innerHTML = barcodeRow + (foods.length ? `<div class="card">${foods.map((f, i) => `
         <button class="row res" type="button" data-i="${i}">
@@ -685,12 +843,13 @@ function openQuickAdd(prefill = {}) {
   wireMealPicker(sheet, (m) => { meal = m; });
   add.onclick = async () => {
     add.disabled = true;
+    add.textContent = "Saving…";
     const n = name.value.trim() || "Quick add";
     try {
       await logEntries([{ name: n, kcal: num(kcal.value) ?? 0, protein: num(protein.value) ?? 0, source: "quick" }],
         `Logged ${n} · ${int(num(kcal.value))} kcal`, meal);
       closeSheet();
-    } catch { check(); }
+    } catch { add.textContent = "Add"; check(); }
   };
   focusSoon(kcal, true);
 }
@@ -720,7 +879,7 @@ async function resizeImage(file, maxSide = 1280, quality = 0.8) {
   }
 }
 
-const postImage = (path, blob) => api(path, { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: blob });
+const postImage = (path, blob) => call(path, { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: blob });
 
 // Open the camera (or photo picker) and hand the chosen file on. Must run inside a tap
 // handler: iOS only opens the camera from a real user tap.
@@ -785,7 +944,7 @@ const hhmm = (d) => d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-
 let review = null;
 
 async function analyzePhoto(file) {
-  openLoading("Photo", "Reading your plate…");
+  const loading = openLoading("Photo", "Reading your plate…");
   try {
     if (review?.kind !== "photo" || review.blob !== file) {     // a new photo, not Retry
       // A photo picked hours later should land in the meal (and day) it was eaten, not now.
@@ -798,11 +957,14 @@ async function analyzePhoto(file) {
     }
     const p = review;
     const r = await postImage(`/api/food/photo${p.hint ? `?hint=${encodeURIComponent(p.hint)}` : ""}`, p.blob);
+    if (gone(loading)) return;
     p.items = (r.items || []).map((it) => ({ ...it, grams: r0(it.grams) || 100 }));
     openReview();
   } catch (err) {
-    closeSheet();
-    toast(err.message, "bad");
+    if (gone(loading)) return;
+    // Keep the photo: Try again resends it, no need to take it twice.
+    if (review?.blob) openFailed("Photo", err, () => analyzePhoto(review.blob));
+    else { closeSheet(); toast(err.message, "bad"); }
   }
 }
 
@@ -1021,11 +1183,12 @@ function stopRecording(send) {
 
 async function sendVoice({ audio = null, text = "" }) {
   const before = review?.kind === "voice" ? review : null;     // Redo keeps the meal you picked
-  openLoading("Voice", "Working out what you ate…");
+  const loading = openLoading("Voice", "Working out what you ate…");
   try {
-    const r = await api("/api/food/voice", audio
+    const r = await call("/api/food/voice", audio
       ? { method: "POST", headers: { "Content-Type": audio.type || "audio/mp4" }, body: audio }
       : postJson({ text }));
+    if (gone(loading)) return;
     review = {
       kind: "voice", transcript: r.transcript || text, oil: 0, hint: "", date: state.date,
       meal: before?.meal || r.meal || mealNow(),
@@ -1033,9 +1196,23 @@ async function sendVoice({ audio = null, text = "" }) {
     };
     openReview();
   } catch (err) {
-    // Back to the voice sheet with the error, and the text if you typed it, so nothing is lost.
-    openVoice({ autoStart: false, text, error: err.message });
+    if (gone(loading)) return;
+    // Nothing is lost: a recording can be sent again, typed text goes back into the box.
+    if (audio) openFailed("Voice", err, () => sendVoice({ audio }));
+    else openVoice({ autoStart: false, text, error: err.message });
   }
+}
+
+// It didn't work: say why, offer the same thing again, or the check-and-fix sheet.
+function openFailed(title, err, again) {
+  const sheet = openSheet({
+    title,
+    body: `<p>${esc(err.message)}</p>`,
+    foot: `<div class="foot-row"><button class="button large" type="button" id="ff-check">What's wrong?</button>
+      <button class="button filled large" type="button" id="ff-again">Try again</button></div>`,
+  });
+  sheet.querySelector("#ff-check").onclick = openHealth;
+  sheet.querySelector("#ff-again").onclick = again;
 }
 
 // --- barcode -----------------------------------------------------------------------------------
@@ -1085,25 +1262,28 @@ function openBarcodeFallback() {
 async function lookupBarcode(code) {
   code = String(code || "").replace(/\D/g, "");
   if (!code) return;
-  openLoading("Barcode", `Looking up ${code}…`);
+  const loading = openLoading("Barcode", `Looking up ${code}…`);
   try {
     // My foods first (server). Then Open Food Facts straight from the phone: the server is
     // IPv6-only and OFF has no IPv6 address, but OFF lets browsers call it (CORS).
-    let r = await api(`/api/food/barcode/${code}?off=false`);
+    let r = await call(`/api/food/barcode/${code}?off=false`);
     if (!r.found) {
       const product = await offProduct(code);
+      if (gone(loading)) return;
       if (product === undefined) {
         toast("Couldn't reach Open Food Facts. Read the label instead.", "bad");
         openNotFound(code);
         return;
       }
-      r = await api(`/api/food/barcode/${code}/off`, postJson(product));
+      r = await call(`/api/food/barcode/${code}/off`, postJson(product));
     }
+    if (gone(loading)) return;
     if (r.found) openGrams({ food: r.food, source: "barcode", from: r.from });
     else openNotFound(code);
   } catch (err) {
-    closeSheet();
-    toast(err.message, "bad");
+    if (gone(loading)) return;
+    if (err.kind === "refused") { closeSheet(); toast(err.message, "bad"); }   // not a real barcode
+    else openFailed("Barcode", err, () => lookupBarcode(code));
   }
 }
 
@@ -1194,18 +1374,13 @@ function openNewFood({ barcode = null, label = null, prefill = {} } = {}) {
 }
 
 // POST /api/food/foods, but a 409 (barcode already saved) just hands back that food.
-// Plain fetch here because api() keeps only the error message, not the `food` in the body.
 async function createFood(body) {
-  let res;
   try {
-    res = await fetch("/api/food/foods", postJson(body));
-  } catch {
-    throw new Error("Can't reach the app. Is it still running?");
+    return await call("/api/food/foods", postJson(body));
+  } catch (err) {
+    if (err.data?.food) return err.data.food;
+    throw err;
   }
-  const data = await res.json().catch(() => ({}));
-  if (res.status === 409 && data.food) return data.food;
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
-  return data;
 }
 
 // --- copy from another day -------------------------------------------------------------------
@@ -1264,7 +1439,7 @@ function openCopy(fromDate = addDays(state.date, -1)) {
   };
 
   if (copyCache[fromDate]) draw(copyCache[fromDate]);
-  else api(`/api/food/day?date=${fromDate}`).then((day) => {
+  else call(`/api/food/day?date=${fromDate}`).then((day) => {
     copyCache[fromDate] = day;
     if (current?.sheet === sheet) draw(day);
   }).catch((err) => { sheet.querySelector("#c-list").innerHTML = `<p class="results-hint footnote negative">${esc(err.message)}</p>`; });
@@ -1272,7 +1447,7 @@ function openCopy(fromDate = addDays(state.date, -1)) {
   go.onclick = async () => {
     go.disabled = true;
     try {
-      const r = await api("/api/food/copy", postJson({ entry_ids: [...picked], to_date: to }));
+      const r = await call("/api/food/copy", postJson({ entry_ids: [...picked], to_date: to }));
       render(r.day);
       closeSheet();
       const ids = (r.created || []).map((c) => c.id);
@@ -1367,6 +1542,8 @@ $("next-day").onclick = () => goTo(addDays(state.date, 1));
 $("to-today").onclick = () => goTo(todayIso());
 if (typeof tabbar === "function") tabbar("food");
 drawActions();
+$("food-trouble").onclick = openHealth;
+$("food-check").onclick = openHealth;
 // "+ Food" on Today links here with ?add=1: point at the ways to add (pulse the action row
 // and Recent) instead of opening a sheet, since a recent food is often the one-tap answer.
 if (new URLSearchParams(location.search).has("add")) {

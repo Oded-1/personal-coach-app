@@ -86,6 +86,8 @@ Ranking: my foods used most often first, then exact/prefix matches, then the res
 | `POST /api/food/photo?hint=` | raw image body | `{items:[PhotoItem], seconds}` |
 | `POST /api/food/barcode-photo` | raw image body | `{code}` or 404: fallback when live scanning fails |
 | `POST /api/food/voice` | raw audio body (m4a/webm/…), or JSON `{text}` | `{transcript, meal|null, items:[PhotoItem], seconds}` |
+| `GET /api/food/health?quick=` | | `{boot, database:{ok,message}, ai:{ok,message}}`; `quick=true` = only `boot` (a new id per app start) |
+| `POST /api/restart` | header `X-Coach-App: 1` | `{ok, boot}`; 409 while the coach is working, or when not run by systemd |
 | `GET /api/food/history?days=28` | | `{days:[{date, kcal, protein, entries}], avg7:{kcal, protein, days_logged}, targets}` |
 
 Shapes:

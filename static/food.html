@@ -24,6 +24,12 @@
       <h1 class="large-title">Food</h1>
     </header>
 
+    <!-- Only shown when a request failed or timed out. Opens the check-and-fix sheet. -->
+    <button class="food-trouble" id="food-trouble" type="button" role="alert" hidden>
+      <span><strong id="food-trouble-title">Food logging isn't working</strong><span id="food-trouble-text"></span></span>
+      <span class="ft-fix">Fix</span>
+    </button>
+
     <!-- 1. Which day: ‹ › to move, "Today" to jump back -->
     <div class="week-nav reveal" style="--i: 1">
       <span class="range" id="day-label">&nbsp;</span>
@@ -73,6 +79,8 @@
       <div class="card" id="week-chart"><div class="padded" style="padding: 20px"><span class="skeleton"></span></div></div>
       <p class="section-footer">Averages count logged days before today. Tap a day to open it.</p>
     </section>
+
+    <button class="copy-link food-check" id="food-check" type="button">Something not working? Check food logging</button>
   </main>
 
   <!-- The meal photo. Opened by the Photo button. No `capture` attribute on purpose: without it

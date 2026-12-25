@@ -750,6 +750,13 @@ The Round A benchmark (`bench/food_photo.py`, 40 weighed Nutrition5k dishes) sho
    - **The phone asks OFF, not the server.** The server is IPv6-only (IPv4 costs money) and neither OFF nor data.gov.il has an IPv6 address. OFF allows browsers to call it (CORS), so the app checks my foods on the server (`?off=false`), then fetches OFF from the phone and posts the product to `/api/food/barcode/{code}/off` to save it. Tzameret is downloaded on the Mac (`dump-tzameret`) and imported on the server from that file (`import-tzameret --from`).
 4. **Not found anywhere** → photo of the nutrition label → Gemini reads the per-100 g column (Israeli labels always have one) → you check the numbers and **type a name** → saved with the barcode. You add each product once.
 
+### When food logging hangs (`app/food_health.py`, top of `static/food.js`)
+Requests used to have no time limit, so when the phone's connection stalled (Tailscale waking up, a dead connection reused after the app was in the background) the spinner never stopped. Now:
+- **Every request on the Food tab gives up**: 8 s for reading, 20 s for saving, 45 s for AI. The server's own limits are shorter (15 s for a busy database, 35 s for Gemini), so when it can answer, you get its clearer message instead of "no answer".
+- **Reads try twice, saves don't.** A second try usually gets a fresh connection. But a save that got no answer may still have arrived, and trying again would log the food twice.
+- **A red banner** opens **Check food logging** (also a link at the bottom of the tab). It tests the connection, saving, Gemini and Open Food Facts separately, and says what to do. The saving test takes the database's write lock and lets go, because reading keeps working when saving is stuck.
+- **Restart the app** makes the process stop itself; systemd starts it again (`Restart=always`). The phone knows the new one is up because its `boot` id changed. It can't work when the phone has no connection to the server: then the sheet explains Tailscale, and Reset in Google Cloud.
+
 ### Matching a photo item to a food (`fooddb.match` + `fooddb.plausible`)
 Matching by words alone made real mistakes in testing: "tofu" matched **baby formula**, "green salad" matched a soup. Two guards:
 - **Names:** word overlap, ignoring order; a one-word name ("עוף") only matches a food named exactly that; never a food that says "not" ("uncooked rice" for "cooked rice"); never restaurant chains or baby food; foods with fat the AI didn't mention ("broccoli with margarine") rank lower, because the photo sheet's **Oil?** question adds cooking fat separately.
