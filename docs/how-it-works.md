@@ -744,7 +744,7 @@ Full spec (tables, API, screens): `docs/food.md`. The why:
 The Round A benchmark (`bench/food_photo.py`, 40 weighed Nutrition5k dishes) showed vision models are fine at **naming** food and bad at **portion size**: even the best free one (Gemini Flash-Lite) was ~23% off on a typical plate. With the grams corrected, error fell to ~12%. So the photo flow is: the AI names foods and guesses grams → each name is matched to a real food in a database (per 100 g × grams) → **you fix the grams** with ± buttons. Every number on screen is from a database or a label, and items with no good match are marked **AI** so you know to check them.
 
 ### Where food numbers come from (`app/fooddb.py`)
-1. **Your foods**: anything you used before. Most meals repeat, so the **Recent** chips (one tap) are the fastest path of all.
+1. **Your foods**: anything you used before. They come first in search. Most meals repeat, so holding a food on any day copies it to today (`POST /api/food/copy` copies the stored numbers as they are).
 2. **Tzameret**: Israel's national nutrient database (Ministry of Health, data.gov.il): ~4,600 foods with Hebrew names and unit weights ("1 medium pita = 90 g", shown as chips). Imported once by `python -m app.fooddb import-tzameret` (safe to re-run).
 3. **Open Food Facts** for barcodes: good coverage of Israeli `729…` products. A hit is saved locally, so the next scan is instant.
    - **The phone asks OFF, not the server.** The server is IPv6-only (IPv4 costs money) and neither OFF nor data.gov.il has an IPv6 address. OFF allows browsers to call it (CORS), so the app checks my foods on the server (`?off=false`), then fetches OFF from the phone and posts the product to `/api/food/barcode/{code}/off` to save it. Tzameret is downloaded on the Mac (`dump-tzameret`) and imported on the server from that file (`import-tzameret --from`).
@@ -803,7 +803,7 @@ before the photo is shrunk on a canvas (which throws EXIF away).
 ```
 app/
   main.py        web server + routes              ← read 1st
-  food.py        food log: entries, day, copy, recent, coach summary
+  food.py        food log: entries, day, copy, coach summary
   fooddb.py      foods: search, Tzameret import, Open Food Facts, photo matching
   food_ai.py     Gemini Flash-Lite: meal photo, label, barcode digits
   db.py          SQLite tables + helpers          ← read 2nd

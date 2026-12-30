@@ -62,18 +62,12 @@
       <div class="actions" id="actions"></div>
     </section>
 
-    <!-- 4. Recent foods: tap = logged -->
-    <section class="section reveal" style="--i: 2" id="recent-section">
-      <h2 class="section-header"><span>Recent</span><span class="footnote">Tap to log · hold to change</span></h2>
-      <div class="recent" id="recent"><span class="rchip ghost"></span><span class="rchip ghost"></span><span class="rchip ghost"></span></div>
-    </section>
-
-    <!-- 5. What you ate, by meal -->
+    <!-- 4. What you ate, by meal. Tap = edit, hold = copy to today -->
     <div class="reveal" style="--i: 3" id="meals">
       <section class="section"><div class="card padded"><span class="skeleton" style="width: 60%"></span><span class="skeleton" style="width: 40%"></span></div></section>
     </div>
 
-    <!-- 6. Last 7 days -->
+    <!-- 5. Last 7 days -->
     <section class="section reveal" style="--i: 4">
       <h2 class="section-header"><span>Last 7 days</span></h2>
       <div class="card" id="week-chart"><div class="padded" style="padding: 20px"><span class="skeleton"></span></div></div>
@@ -90,6 +84,8 @@
   <script src="/static/common.js"></script>
   <!-- Live barcode scanner (window.Scanner). food.js checks it exists before using it. -->
   <script src="/static/scanner.js" defer></script>
+  <!-- The tiny picture left of each food: foodIcon(name) -->
+  <script src="/static/food-icons.js" defer></script>
   <script src="/static/food.js" defer></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-"""What I ate: food log entries, a day's totals, copying meals, recent foods, history,
+"""What I ate: food log entries, a day's totals, copying meals, history,
 targets and the nutrition summary the coach reads. The food database itself (search,
 barcodes, Tzameret) lives in app/fooddb.py. Spec: docs/food.md.
 
@@ -12,9 +12,9 @@ from datetime import date, datetime, timedelta
 from app import db, fooddb
 
 MEALS = ("breakfast", "lunch", "dinner", "snack")
+# "recent" = the one-tap chips, removed Dec 2026. Kept because old entries still have it (Undo re-saves it).
 ENTRY_SOURCES = {"recent", "search", "photo", "voice", "barcode", "label", "quick", "copy"}
 DEFAULT_TARGETS = {"kcal": 2800, "protein": 150}
-RECENT_DAYS = 21
 MACROS = ("kcal", "protein", "carbs", "fat")
 ENTRY_COLS = ("id", "date", "meal", "food_id", "name", "grams", "kcal", "protein", "carbs", "fat",
               "source", "created_at")
@@ -239,26 +239,6 @@ def day(conn: sqlite3.Connection, day_str: str | date | None = None) -> dict:
     totals = {m: round(sum(e[m] for e in entries), 1) for m in MACROS}
     by_meal = {m: [e["id"] for e in entries if e["meal"] == m] for m in MEALS}
     return {"date": d, "entries": entries, "totals": totals, "targets": targets(conn), "by_meal": by_meal}
-
-
-def recent(conn: sqlite3.Connection, today: date | None = None, limit: int = 12) -> list[dict]:
-    """Foods I logged in the last 3 weeks, most-logged first, each with the grams and
-    macros of the last time (one tap logs it again)."""
-    today = today or date.today()
-    since = (today - timedelta(days=RECENT_DAYS - 1)).isoformat()
-    rows = conn.execute("SELECT * FROM food_entries WHERE date BETWEEN ? AND ? ORDER BY date DESC, id DESC",
-                        (since, today.isoformat())).fetchall()
-    groups: dict = {}
-    for r in rows:
-        # The same food is one chip; entries without a food are grouped by name.
-        key = ("food", r["food_id"]) if r["food_id"] else ("name", r["name"].strip().lower())
-        if key not in groups:      # rows are newest first, so the first one is "last time"
-            groups[key] = {"food_id": r["food_id"], "name": r["name"], "grams": r["grams"],
-                           **{m: r[m] for m in MACROS}, "count": 0, "last_date": r["date"]}
-        groups[key]["count"] += 1
-    # Most-logged first; ties: the most recently eaten first.
-    items = sorted(groups.values(), key=lambda g: (g["count"], g["last_date"]), reverse=True)
-    return items[:max(1, min(limit, 50))]
 
 
 def _daily(conn: sqlite3.Connection, start: date, end: date) -> list[dict]:

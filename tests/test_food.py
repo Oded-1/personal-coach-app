@@ -137,23 +137,6 @@ def test_copy_keeps_macros_and_meal_unless_told(conn):
         food.copy_entries(conn, [12345], "2026-12-14")
 
 
-def test_recent_most_logged_first_with_last_grams(conn):
-    cottage = add_food(conn, "Cottage", kcal=95, protein=11)
-    rice = add_food(conn, "Rice", kcal=130, protein=2.7)
-    log = lambda f, g, d: food.create_entries(conn, [{"food_id": f["id"], "grams": g, "source": "search",
-                                                      "date": d}])
-    log(cottage, 200, "2026-12-10")
-    log(cottage, 250, "2026-12-12")
-    log(rice, 300, "2026-12-13")
-    log(rice, 300, "2026-11-01")            # older than 21 days: doesn't count
-    food.create_entries(conn, [{"name": "shake", "kcal": 300, "protein": 40, "source": "quick", "date": "2026-12-10"},
-                               {"name": "Shake", "kcal": 300, "protein": 40, "source": "quick", "date": "2026-12-11"}])
-    items = food.recent(conn, TODAY)
-    assert [(i["name"], i["count"]) for i in items] == [("Cottage", 2), ("Shake", 2), ("Rice", 1)]
-    assert (items[0]["grams"], items[0]["kcal"], items[0]["last_date"]) == (250, 237.5, "2026-12-12")
-    assert len(food.recent(conn, TODAY, limit=1)) == 1
-
-
 def test_history_and_avg7_skip_today_and_unlogged_days(conn):
     for d, kcal in (("2026-12-13", 500), ("2026-12-12", 2000), ("2026-12-10", 2400), ("2026-12-01", 3000)):
         food.create_entries(conn, [{"name": "x", "kcal": kcal, "protein": 100, "source": "quick", "date": d}])
@@ -389,7 +372,7 @@ def test_day_defaults_to_today(client):
     assert client.get("/api/food/day").json()["date"] == date.today().isoformat()
 
 
-def test_routes_foods_search_recent_history(client):
+def test_routes_foods_search_history(client):
     r = client.post("/api/food/foods", json={"name": "חלבון וניל", "barcode": "7290000066318", "kcal": 380,
                                              "protein": 80, "carbs": 5, "fat": 4, "serving_g": 30, "source": "label"})
     assert r.status_code == 200
@@ -402,7 +385,6 @@ def test_routes_foods_search_recent_history(client):
     assert client.get("/api/food/foods/999").status_code == 404
     assert client.get("/api/food/search", params={"q": "חלבון"}).json()[0]["id"] == fid
     client.post("/api/food/entries", json={"entries": [{"food_id": fid, "grams": 30, "source": "search"}]})
-    assert client.get("/api/food/recent").json()[0]["food_id"] == fid
     h = client.get("/api/food/history?days=7").json()
     assert len(h["days"]) == 7 and h["days"][-1]["kcal"] == 114 and h["targets"]["protein"] == 150
 

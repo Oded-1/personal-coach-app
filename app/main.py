@@ -861,15 +861,6 @@ def food_copy(body: FoodCopy):
         conn.close()
 
 
-@app.get("/api/food/recent")
-def food_recent(limit: int = 12):
-    conn = db.connect()
-    try:
-        return food.recent(conn, limit=limit)
-    finally:
-        conn.close()
-
-
 @app.get("/api/food/search")
 def food_search(q: str = "", limit: int = 20):
     conn = db.connect()

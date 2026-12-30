@@ -1,4 +1,4 @@
-// Food tab: log what you eat, fast. Most meals repeat, so a repeat is one tap (Recent);
+// Food tab: log what you eat, fast. Most meals repeat, so hold a food to copy it to today;
 // new food comes in by voice, photo, barcode, search or a quick kcal/protein number.
 // Every change returns the whole day from the server, and we redraw from that: one
 // source of truth, no second fetch. Spec: docs/food.md.
@@ -19,7 +19,6 @@ const FOOD_ICONS = {
   "f-mic": '<rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/>',
   "f-plus": '<path d="M12 5v14M5 12h14"/>',
   "f-close": '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
-  "f-more": '<circle cx="6" cy="12" r="1.1"/><circle cx="12" cy="12" r="1.1"/><circle cx="18" cy="12" r="1.1"/>',
 };
 if (typeof ICON_PATHS === "object") {
   for (const [k, v] of Object.entries(FOOD_ICONS)) if (!ICON_PATHS[k]) ICON_PATHS[k] = v;
@@ -28,7 +27,7 @@ if (typeof ICON_PATHS === "object") {
 const state = {
   date: isoDate(new Date()),
   day: null,
-  recent: [],
+  picked: null,      // while selecting: a Set of entry ids to copy. null = not selecting
   history: null,     // {days:[{date,kcal,protein,entries}], …} for the 7-day chart
 };
 
@@ -73,6 +72,7 @@ const forGrams = (per100, grams) => ({
 const READ_TIMEOUT_MS = 8000;
 const WRITE_TIMEOUT_MS = 20000;    // the server itself waits up to 15 s for a busy database
 const AI_TIMEOUT_MS = 45000;       // the server gives Gemini 35 s (TOTAL_S in app/food_ai.py)
+const ADD_PATHS = ["/api/food/entries", "/api/food/copy"];   // a lost answer here may still have saved
 const AI_PATHS = /^\/api\/food\/(photo|voice|label|barcode-photo)/;
 
 async function call(path, options = {}) {
@@ -89,7 +89,7 @@ async function call(path, options = {}) {
     return data;
   } catch (err) {
     if (err.kind !== "refused") {
-      if (err.kind === "timeout" && path === "/api/food/entries") {
+      if (err.kind === "timeout" && ADD_PATHS.includes(path)) {
         err.message = "No answer, so it may not have saved. Check the list before adding it again.";
       }
       showTrouble(err, path);
@@ -101,7 +101,7 @@ async function call(path, options = {}) {
 let trouble = null;     // {kind, message, path, at} while something is broken
 
 function showTrouble(err, path) {
-  if (trouble?.path === "/api/food/entries") return;   // "may not have saved" matters most: keep it
+  if (ADD_PATHS.includes(trouble?.path)) return;   // "may not have saved" matters most: keep it
   trouble = { kind: err.kind || "server", message: err.message, path, at: new Date() };
   $("food-trouble").hidden = false;
   $("food-trouble-title").textContent = err.kind === "server" && AI_PATHS.test(path)
@@ -207,7 +207,7 @@ async function restartApp() {
         clearTrouble();
         if (current?.sheet === sheet) closeSheet();
         toast("Restarted. Try again now.");
-        loadDay(); loadRecent(); loadHistory();
+        loadDay(); loadHistory();
         return;
       }
     }
@@ -223,6 +223,8 @@ async function restartApp() {
 function render(day) {
   if (!day || day.date !== state.date) return;   // an answer for a day we already left
   state.day = day;
+  // Something picked may be gone after a reload (deleted, undone): forget it.
+  if (state.picked) state.picked = new Set(day.entries.map((e) => e.id).filter((id) => state.picked.has(id)));
   renderHeader();
   renderTotals(day);
   renderMeals(day);
@@ -270,19 +272,22 @@ function renderMeals(day) {
   }).join("");
   $("meals").innerHTML = html || `<section class="section"><div class="card empty-day">
       <div class="empty-title">Nothing logged ${state.date === todayIso() ? "yet today" : "this day"}</div>
-      <p class="footnote secondary">Tap a recent food, say what you ate, or snap a photo.</p>
+      <p class="footnote secondary">Say what you ate, snap a photo, or hold a food on another day to copy it here.</p>
     </div></section>`;
   $("meals").querySelectorAll("[data-entry]").forEach((b) => {
-    b.onclick = () => {
-      const e = state.day.entries.find((x) => String(x.id) === b.dataset.entry);
-      if (e) openEditEntry(e);
-    };
+    const e = day.entries.find((x) => String(x.id) === b.dataset.entry);
+    onTapOrHold(b,
+      () => (state.picked ? togglePicked(e.id, b) : openEditEntry(e)),
+      () => (state.picked ? togglePicked(e.id, b) : openHoldMenu(e)));
   });
+  renderSelectBar();
 }
 
 function entryRow(e) {
   const sub = e.grams != null ? `${r0(e.grams)} g` : "Quick add";
-  return `<button class="row fe" type="button" data-entry="${e.id}">
+  const picking = state.picked ? ` aria-pressed="${state.picked.has(e.id)}"` : "";
+  return `<button class="row fe" type="button" data-entry="${e.id}"${picking}>
+    ${state.picked ? `<span class="pick" aria-hidden="true"></span>` : ""}${foodIcon(e.name)}
     <div class="fe-main">
       <div class="fe-name" dir="auto">${esc(e.name)}</div>
       <div class="fe-sub">${sub}</div>
@@ -310,15 +315,6 @@ async function loadDay() {
   }
 }
 
-async function loadRecent() {
-  try {
-    state.recent = await call("/api/food/recent?limit=12");
-  } catch {
-    state.recent = [];
-  }
-  renderRecent();
-}
-
 async function loadHistory() {
   try {
     state.history = await call("/api/food/history?days=7");
@@ -331,38 +327,92 @@ async function loadHistory() {
 
 function goTo(iso) {
   if (iso > todayIso()) return;
+  stopSelecting();
   state.date = iso;
   loadDay();
 }
 
-// --- recent chips ---------------------------------------------------------------------------
+// --- long-press a food: copy it to today, alone or with others ------------------------------------
 
-function renderRecent() {
-  const box = $("recent");
-  if (!state.recent.length) {
-    box.innerHTML = `<p class="recent-empty footnote secondary">Foods you log show up here, so the next time is one tap.</p>`;
-    return;
-  }
-  box.innerHTML = state.recent.map((r, i) => {
-    const sub = r.grams != null ? `${r0(r.grams)} g · ${int(r.kcal)} kcal` : `${int(r.kcal)} kcal · ${r0(r.protein)} g`;
-    return `<div class="rchip">
-      <button class="rc-main" type="button" data-recent="${i}">
-        <span class="rc-name" dir="auto">${esc(r.name)}</span>
-        <span class="rc-sub">${sub}</span>
-      </button>
-      <button class="rc-more" type="button" data-recent-more="${i}" aria-label="Change amount">${icon("f-more", 18)}</button>
-    </div>`;
-  }).join("");
-  box.querySelectorAll("[data-recent]").forEach((b) => {
-    const item = state.recent[+b.dataset.recent];
-    onTapOrHold(b, () => logRecent(item, b), () => openRecentGrams(item));
+const copyWord = () => (state.date === todayIso() ? "Log again today" : "Copy to today");
+
+function openHoldMenu(e) {
+  const sheet = openSheet({
+    title: "Copy",
+    body: `<div class="hold-food">${foodIcon(e.name)}<div class="g-food">
+        <div class="g-name" dir="auto">${esc(e.name)}</div>
+        <div class="g-sub">${e.grams != null ? `${r0(e.grams)} g · ` : ""}${int(e.kcal)} kcal · ${r0(e.protein)} g protein</div></div></div>`,
+    foot: `<div class="foot-row"><button class="button large" type="button" id="h-more">Select more</button>
+      <button class="button filled large" type="button" id="h-copy">${copyWord()}</button></div>`,
   });
-  box.querySelectorAll("[data-recent-more]").forEach((b) => {
-    b.onclick = () => openRecentGrams(state.recent[+b.dataset.recentMore]);
-  });
+  sheet.querySelector("#h-copy").onclick = async (ev) => {
+    ev.target.disabled = true;
+    try { await copyToToday([e.id], iso(e.name)); closeSheet(); } catch { ev.target.disabled = false; }
+  };
+  sheet.querySelector("#h-more").onclick = () => { closeSheet(); startSelecting(e.id); };
 }
 
-// Tap vs long-press on one element. A sideways drag (scrolling the chips) cancels both.
+// Copies land in today's log under the same meal. The page stays on the day you're looking at.
+async function copyToToday(ids, what) {
+  try {
+    const r = await call("/api/food/copy", postJson({ entry_ids: ids, to_date: todayIso() }));
+    const made = (r.created || []).map((c) => c.id);
+    render(r.day);                             // only redraws if today is the day on screen
+    loadHistory();
+    undoToast(`Copied ${what} to today`, async () => { await deleteEntries(made); loadHistory(); });
+  } catch (err) {
+    toast(err.message, "bad");
+    if (err.kind === "timeout") { loadDay(); loadHistory(); }
+    throw err;
+  }
+}
+
+function startSelecting(id) {
+  state.picked = new Set([id]);
+  renderMeals(state.day);
+}
+
+function stopSelecting() {
+  if (!state.picked) return;
+  state.picked = null;
+  if (state.day) renderMeals(state.day);
+}
+
+function togglePicked(id, row) {
+  if (!state.picked.delete(id)) state.picked.add(id);
+  row.setAttribute("aria-pressed", String(state.picked.has(id)));
+  renderSelectBar();
+}
+
+// The bar above the tab bar while you're picking foods.
+function renderSelectBar() {
+  let bar = $("select-bar");
+  document.body.classList.toggle("selecting", !!state.picked);
+  if (!state.picked) { bar?.remove(); return; }
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "select-bar";
+    bar.className = "select-bar";
+    bar.innerHTML = `<button class="button large" type="button" id="sb-cancel">Cancel</button>
+      <button class="button filled large" type="button" id="sb-copy"></button>`;
+    document.body.appendChild(bar);
+    bar.querySelector("#sb-cancel").onclick = stopSelecting;
+    bar.querySelector("#sb-copy").onclick = async (ev) => {
+      const ids = [...state.picked];
+      ev.target.disabled = true;
+      try {
+        await copyToToday(ids, `${ids.length} item${ids.length === 1 ? "" : "s"}`);
+        stopSelecting();
+      } catch { renderSelectBar(); }
+    };
+  }
+  const n = state.picked.size;
+  const go = bar.querySelector("#sb-copy");
+  go.disabled = !n;
+  go.textContent = !n ? "Tap foods to pick them" : state.date === todayIso() ? `Log ${n} again today` : `Copy ${n} to today`;
+}
+
+// Tap vs long-press on one element. Moving the finger (scrolling) cancels both.
 function onTapOrHold(el, onTap, onHold) {
   let timer = null, held = false, x0 = 0, y0 = 0;
   const cancel = () => { clearTimeout(timer); timer = null; };
@@ -375,31 +425,6 @@ function onTapOrHold(el, onTap, onHold) {
   el.addEventListener("pointercancel", () => { cancel(); held = true; });   // the browser took over (scroll)
   el.addEventListener("contextmenu", (e) => e.preventDefault());           // no iOS callout on long-press
   el.addEventListener("click", (e) => { if (held) { e.preventDefault(); held = false; return; } onTap(); });
-}
-
-// One tap: log it again with the same grams.
-async function logRecent(item, btn) {
-  btn?.classList.add("pop");
-  setTimeout(() => btn?.classList.remove("pop"), 300);
-  const entry = item.food_id
-    ? { food_id: item.food_id, grams: item.grams, source: "recent" }
-    : { name: item.name, grams: item.grams, kcal: item.kcal, protein: item.protein, carbs: item.carbs, fat: item.fat, source: "recent" };
-  await logEntries([entry], `Logged ${iso(item.name)}${item.grams != null ? ` · ${r0(item.grams)} g` : ""}`);
-}
-
-// Long-press: same food, choose the grams first. Opens at once with numbers worked out
-// from the recent item; the food's unit chips ("1 pita · 90 g") fill in when they arrive.
-function openRecentGrams(item) {
-  if (item.grams == null || !item.grams) {
-    openQuickAdd({ name: item.name, kcal: item.kcal, protein: item.protein });
-    return;
-  }
-  const per100 = {
-    id: item.food_id, name: item.name,
-    kcal: item.kcal / item.grams * 100, protein: item.protein / item.grams * 100,
-    carbs: (item.carbs || 0) / item.grams * 100, fat: (item.fat || 0) / item.grams * 100,
-  };
-  openGrams({ food: per100, grams: item.grams, lastGrams: item.grams, source: "recent" });
 }
 
 // --- logging + undo ----------------------------------------------------------------------------
@@ -416,8 +441,6 @@ async function logEntries(entries, message, meal, date = state.date) {
     render(r.day);
     const ids = (r.created || []).map((c) => c.id);
     undoToast(message || `Logged ${ids.length} item${ids.length === 1 ? "" : "s"}`, () => deleteEntries(ids));
-    // A food logged a new way may now belong in Recent. Refresh quietly in the background.
-    if (!entries.every((e) => e.source === "recent")) loadRecent();
     return r;
   } catch (err) {
     toast(err.message, "bad");
@@ -607,10 +630,10 @@ const badge = (source) => {
 };
 
 // --- grams sheet: how much of one food ---------------------------------------------------------
-// Used by search, barcode, label and recent. `food` is per 100 g.
+// Used by search, barcode and label. `food` is per 100 g.
 
-function openGrams({ food, grams, lastGrams, source, from, onBack }) {
-  let g = grams || lastGrams || food.serving_g || 100;
+function openGrams({ food, source, from, onBack }) {
+  let g = food.serving_g || 100;
   let meal = mealNow();
   const per = (n) => `${r0(n)}`;
   const sub = [food.brand, from === "off" ? "Open Food Facts" : null,
@@ -641,7 +664,6 @@ function openGrams({ food, grams, lastGrams, source, from, onBack }) {
     const chips = [];
     for (const u of f.units || []) chips.push([u.grams, `<span dir="auto">${esc(u.name)}</span> · ${r0(u.grams)} g`]);
     if (f.serving_g) chips.push([f.serving_g, `Serving · ${r0(f.serving_g)} g`]);
-    if (lastGrams && !chips.some(([x]) => r0(x) === r0(lastGrams))) chips.push([lastGrams, `Last · ${r0(lastGrams)} g`]);
     const box = sheet.querySelector("#g-chips");
     box.innerHTML = chips.map(([v, label]) => `<button class="uchip" type="button" data-g="${r0(v)}">${label}</button>`).join("");
     box.querySelectorAll("[data-g]").forEach((c) => { c.onclick = () => { setGrams(Number(c.dataset.g)); }; });
@@ -649,7 +671,7 @@ function openGrams({ food, grams, lastGrams, source, from, onBack }) {
   };
   drawChips(food);
   wireMealPicker(sheet, (m) => { meal = m; });
-  // Unit weights live on the food; fetch them if we only had a summary (e.g. from Recent).
+  // Unit weights live on the food; fetch them if we only had a summary.
   if (food.id && !food.units) {
     call(`/api/food/foods/${food.id}`).then((f) => {
       if (current?.sheet !== sheet) return;
@@ -790,6 +812,7 @@ function openSearch({ onPick = null, onBack = null, initial = "" } = {}) {
       if (mine !== seq) return;
       box.innerHTML = barcodeRow + (foods.length ? `<div class="card">${foods.map((f, i) => `
         <button class="row res" type="button" data-i="${i}">
+          ${foodIcon(f.name)}
           <div class="res-main">
             <div class="res-name" dir="auto">${esc(f.name)}</div>
             <div class="res-sub">${f.brand ? `<span dir="auto">${esc(f.brand)}</span> · ` : ""}${badge(f.source)}</div>
@@ -819,7 +842,7 @@ function openSearch({ onPick = null, onBack = null, initial = "" } = {}) {
 
 // --- quick add -------------------------------------------------------------------------------
 
-function openQuickAdd(prefill = {}) {
+function openQuickAdd() {
   let meal = mealNow();
   const sheet = openSheet({
     title: "Quick add",
@@ -834,9 +857,6 @@ function openQuickAdd(prefill = {}) {
   });
   const name = sheet.querySelector("#q-name"), kcal = sheet.querySelector("#q-kcal"), protein = sheet.querySelector("#q-protein");
   const add = sheet.querySelector("#q-add");
-  if (prefill.name) name.value = prefill.name;
-  if (prefill.kcal != null) kcal.value = r0(prefill.kcal);
-  if (prefill.protein != null) protein.value = r0(prefill.protein);
   const check = () => { add.disabled = !(num(kcal.value) > 0 || num(protein.value) > 0); };
   [kcal, protein].forEach((i) => i.addEventListener("input", check));
   check();
@@ -1419,7 +1439,7 @@ function openCopy(fromDate = addDays(state.date, -1)) {
         <div class="section-header"><span>${MEAL_LABEL[m]}</span><button class="copy-link" type="button" data-all="${m}">Select all</button></div>
         <div class="card">${es.map((e) => `
           <label class="row copy-row">
-            <input type="checkbox" class="check" data-id="${e.id}">
+            <input type="checkbox" class="check" data-id="${e.id}">${foodIcon(e.name)}
             <div class="fe-main"><div class="fe-name" dir="auto">${esc(e.name)}</div>
               <div class="fe-sub">${e.grams != null ? `${r0(e.grams)} g` : "Quick add"}</div></div>
             <div class="fe-nums"><div class="fe-kcal">${int(e.kcal)}<small> kcal</small></div><div class="fe-p">${r0(e.protein)} g protein</div></div>
@@ -1544,14 +1564,12 @@ if (typeof tabbar === "function") tabbar("food");
 drawActions();
 $("food-trouble").onclick = openHealth;
 $("food-check").onclick = openHealth;
-// "+ Food" on Today links here with ?add=1: point at the ways to add (pulse the action row
-// and Recent) instead of opening a sheet, since a recent food is often the one-tap answer.
+// "+ Food" on Today links here with ?add=1: point at the ways to add (pulse the action row).
 if (new URLSearchParams(location.search).has("add")) {
   history.replaceState(null, "", "/food");   // a reload shouldn't pulse again
-  setTimeout(() => ["actions", "recent"].forEach((id) => $(id).classList.add("pulse")), 450);
+  setTimeout(() => $("actions").classList.add("pulse"), 450);
 }
 loadDay();
-loadRecent();
 loadHistory();
 
 // Back to the app after midnight (or hours later): if you were on "today", follow the new today.

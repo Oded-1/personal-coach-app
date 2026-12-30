@@ -76,7 +76,6 @@ Ranking: my foods used most often first, then exact/prefix matches, then the res
 | `PATCH /api/food/entries/{id}` | any of `{grams, meal, name, kcal, protein, carbs, fat, date}`; if the entry has `food_id` and `grams` changes, macros are recomputed from the food | `{entry, day}` |
 | `DELETE /api/food/entries/{id}` | | `{day}` |
 | `POST /api/food/copy` | `{entry_ids:[..], to_date, meal?}` (meal omitted = keep each entry's meal) | `{created:[Entry], day}` |
-| `GET /api/food/recent?limit=12` | | `[RecentItem]`: distinct foods/names from the last 21 days, most-logged first, with the last grams and macros for those grams: `{food_id, name, grams, kcal, protein, carbs, fat, count, last_date}` |
 | `GET /api/food/search?q=&limit=20` | | `[Food]` |
 | `GET /api/food/foods/{id}` | | `Food` |
 | `POST /api/food/foods` | `{name, barcode?, brand?, kcal, protein, carbs, fat, serving_g?, source:"label"\|"custom"}` (per 100 g) | `Food` (409 if barcode exists → returns that food in `food`) |
@@ -102,7 +101,7 @@ Shapes:
 Raw-image endpoints read `await request.body()` (no python-multipart dependency), cap 8 MB.
 
 ## Module ownership (who writes what)
-- `app/food.py`: entries, day/history/recent/copy, targets, coach summary. `app/fooddb.py`: foods table, search, Tzameret import CLI, Open Food Facts lookup. Routes in `app/main.py`. Tests `tests/test_food.py`.
+- `app/food.py`: entries, day/history/copy, targets, coach summary. `app/fooddb.py`: foods table, search, Tzameret import CLI, Open Food Facts lookup. Routes in `app/main.py`. Tests `tests/test_food.py`.
 - `app/food_ai.py`: Gemini calls only. Functions (sync, raise `FoodAIError` with a human message):
   - `analyze_meal(image: bytes, hint: str | None = None) -> list[dict]`: items `{name, name_he, grams, kcal, protein, carbs, fat}` (per 100 g estimates)
   - `read_label(image: bytes) -> dict`: `{kcal, protein, carbs, fat, serving_g, name_guess, confidence}` per 100 g (Israeli labels always show per 100 g; convert if only per serving is visible)
@@ -119,9 +118,8 @@ Top → bottom:
 1. Header "Food", date line with ‹ › to change day (defaults today).
 2. **Totals card:** two bars, kcal `1,940 / 2,800` and protein `118 / 150 g`, carbs/fat as small text.
 3. **Action row** (big round icon buttons, one row): 🎤 Voice · 📷 Photo · ▦ Scan · 🔍 Search · ⧉ Copy · ＋ Quick.
-4. **Recent chips:** horizontal list of recent foods ("Cottage 5% · 250 g"). Tap = log now with those grams (toast with Undo). Long-press/… = change grams first.
-5. **Today's entries** grouped by meal; each row: name, grams, kcal, protein. Tap a row → edit sheet (grams stepper ±10 / ±50, meal, delete).
-6. **Last 7 days:** small bar chart of kcal vs target + protein, with 7-day averages.
+4. **Today's entries** grouped by meal; each row: name, grams, kcal, protein. Tap a row → edit sheet (grams stepper ±10 / ±50, meal, delete). Each row has a small picture on the left, picked from the name (`static/food-icons.js`: first matching word rule wins, no match = a plate). **Hold a row** → "Copy to today" (same meal, grams and numbers, with Undo) or "Select more" → tick others → "Copy N to today".
+5. **Last 7 days:** small bar chart of kcal vs target + protein, with 7-day averages.
 
 Sheets (bottom sheets, one at a time):
 - **Search:** input autofocus, results as you type (debounced 150 ms), tap → grams sheet (units chips from Tzameret like "1 medium (90 g)", serving chip, number field) → Add.
