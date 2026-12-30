@@ -158,11 +158,7 @@ async function saveWeight(event) {
   const button = event.target.querySelector("button");
   button.disabled = true;
   try {
-    const data = await api("/api/bodyweight", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ weight_kg: parseFloat(input.value) }),
-    });
+    const data = await api("/api/bodyweight", postJson({ weight_kg: parseFloat(input.value) }));
     haptic("success");
     toast(`Saved ${data.saved.weight_kg.toFixed(1)} kg`);
     input.value = "";
@@ -178,12 +174,10 @@ async function saveWeight(event) {
 
 // --- 2b. food today ------------------------------------------------------------------------------
 
-const fmt = (n) => Math.round(n).toLocaleString("en-US");   // 1940 → "1,940"
-
 function foodBar(label, done, target, unit = "") {
   const pct = target ? Math.min(100, (done / target) * 100) : 0;
   return `<div>
-    <div class="prow-top"><span>${label}</span><span class="count">${fmt(done)} / ${fmt(target)}${unit}</span></div>
+    <div class="prow-top"><span>${label}</span><span class="count">${int(done)} / ${int(target)}${unit}</span></div>
     <div class="track"><span style="width: ${pct}%"></span></div>
   </div>`;
 }
@@ -202,7 +196,7 @@ async function loadFood() {
     const t = d.totals, target = d.targets || { kcal: 2800, protein: 150 };
     rows.hidden = false;
     rows.innerHTML = foodBar("Calories", t.kcal, target.kcal) + foodBar("Protein", t.protein, target.protein, " g");
-    extra.textContent = `Carbs ${fmt(t.carbs || 0)} g · Fat ${fmt(t.fat || 0)} g`;
+    extra.textContent = `Carbs ${int(t.carbs || 0)} g · Fat ${int(t.fat || 0)} g`;
   } catch {
     if (rows.querySelector(".track")) return;       // keep the numbers we had
     rows.hidden = true;

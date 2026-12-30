@@ -191,15 +191,6 @@ a { color: var(--blue); text-decoration: none; }
   letter-spacing: 0.01em;
   color: var(--secondary);
 }
-.section-header.big {
-  margin: 0 4px 12px;
-  font-family: var(--font-display);
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  text-transform: none;
-  color: var(--label);
-}
 .section-footer { margin: 8px 4px 0; font-size: 13px; color: var(--secondary); }
 
 .card {
@@ -473,8 +464,7 @@ body.sheet-open { overflow: hidden; }
 .toggle:checked::after { transform: translateX(20px); }
 code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.9em; }
 
-/* watch card on the Week page */
-.watch-card .row .value { flex: 1; }
+/* watch row on the Week page */
 .watch-state { font-size: 15px; }
 .watch-state.ok { color: var(--green-text); }
 .watch-state.stale { color: var(--orange-text); }
@@ -545,24 +535,6 @@ button { font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparen
 .weigh input::-webkit-outer-spin-button,
 .weigh input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .weigh .unit { color: var(--secondary); }
-
-/* ---------- bodyweight ------------------------------------------------------------------------- */
-
-.bw-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
-.big-number {
-  font-family: var(--font-display);
-  font-size: 44px;
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  line-height: 1;
-}
-.big-number .unit { margin-left: 4px; font-size: 20px; font-weight: 600; color: var(--secondary); letter-spacing: 0; }
-.chart { display: block; width: 100%; height: 88px; margin-top: 20px; overflow: visible; }
-.chart .area { fill: var(--blue); opacity: 0.08; }
-.chart .line { fill: none; stroke: var(--blue); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
-.chart .avg { stroke: var(--separator); stroke-width: 1; stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; }
-.chart .now { fill: var(--blue); stroke: var(--cell); stroke-width: 3; vector-effect: non-scaling-stroke; }
-.chart-axis { display: flex; justify-content: space-between; margin-top: 8px; font-size: 12px; color: var(--secondary); }
 
 details summary {
   list-style: none;
@@ -706,19 +678,10 @@ button.stalled-row { width: 100%; border: 0; background: none; color: inherit; f
 .track { margin-top: 6px; height: 8px; border-radius: 4px; background: var(--fill); overflow: hidden; }
 .track > span { display: block; height: 100%; border-radius: 4px; background: var(--blue); transition: width 0.6s var(--ease); }
 
-.strip .st { width: 6px; height: 6px; border-radius: 50%; margin-top: 1px; }
-.strip .st.done { background: var(--green); }
-.strip .st.missed { background: var(--red); }
-.strip .st.swapped { background: #ff9f0a; }
-.strip .st.skipped { background: #ff9f0a; }
-.status.skipped { color: var(--orange-text); }
-.strip .st.upcoming, .strip .st.today { border: 1.5px solid var(--tertiary); }
-.strip .st.rest { background: transparent; }
-
 .status { font-size: 13px; font-weight: 600; text-transform: none; }
 .status.done { color: var(--green-text); }
 .status.missed { color: var(--red); }
-.status.swapped { color: var(--orange-text); }
+.status.swapped, .status.skipped { color: var(--orange-text); }
 .status.today { color: var(--blue); }
 
 .banner {
@@ -1117,7 +1080,7 @@ footer { margin-top: 8px; text-align: center; font-size: 12px; color: var(--seco
 .strip [aria-pressed="true"] .dn { background: var(--label); color: var(--bg); font-weight: 600; }
 .strip .today[aria-pressed="true"] .dn { background: var(--blue); color: #fff; }
 .strip [aria-pressed="true"] .ty { color: var(--label); font-weight: 600; }
-.strip .st { width: 6px; height: 6px; border-radius: 50%; }
+.strip .st { width: 6px; height: 6px; margin-top: 1px; border-radius: 50%; }
 .strip .st.done { background: var(--green); }
 .strip .st.missed { background: var(--red); }
 .strip .st.swapped, .strip .st.skipped { background: var(--orange); }

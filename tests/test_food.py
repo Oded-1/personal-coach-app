@@ -5,7 +5,7 @@ httpx.MockTransport, and the Gemini module is replaced by a fake one."""
 import json
 import sys
 import types
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 import httpx
 import pytest

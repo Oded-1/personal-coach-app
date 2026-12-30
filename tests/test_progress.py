@@ -5,7 +5,7 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 
-from app import db, plan, progress, week
+from app import db, progress, week
 from app.main import app
 
 TODAY = date(2026, 11, 29)   # a Sunday

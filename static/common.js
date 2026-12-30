@@ -6,7 +6,6 @@ const $ = (id) => document.getElementById(id);
 
 const ICON_PATHS = {
   today: '<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
-  week: '<rect x="3.5" y="4" width="17" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/>',
   food: '<path d="M5 3v6a3 3 0 0 0 6 0V3M8 3v18"/><path d="M18.5 21V3c-2.2 1-3.7 3.6-3.7 7.6V14h3.7"/>',   // fork + knife
   settings: '<circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/>',
   progress: '<path d="M4 19V5M4 19h16"/><path d="M7.5 15l4-4.5 3 3L20 7"/>',
@@ -18,7 +17,6 @@ const ICON_PATHS = {
   moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
   question: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.4 2.4c-.7.3-1 .8-1 1.5v.6M12 17h.01"/>',
   sync: '<path d="M20 11a8 8 0 0 0-14.7-4.3M4 13a8 8 0 0 0 14.7 4.3"/><path d="M20 4v7h-7M4 20v-7h7"/>',
-  upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>',
   run: '<circle cx="15" cy="4.5" r="1.8"/><path d="M8 21l3-6 3 2v5M6 12l3-4 4 1 2 4 3 1"/>',
   close: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
   left: '<path d="M15 5l-7 7 7 7"/>',
@@ -281,6 +279,11 @@ function timeAgo(iso, prefix = "") {
   return `${prefix}${days} day${days > 1 ? "s" : ""} ago`;
 }
 
+const int = (n) => Math.round(Number(n) || 0).toLocaleString("en-US");   // 1940 → "1,940"
+
+// The options that make fetch() send `body` as JSON: api("/api/x", postJson({ a: 1 }))
+const postJson = (body) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
 // "2026-11-29" for a JS Date in local time
 const isoDate = (d) => d.toLocaleDateString("en-CA");
 
@@ -303,7 +306,6 @@ function richText(text) {
       : `<p>${bold(g.lines.join("<br>"))}</p>`)).join("");
   }).join("");
 }
-const pad2 = (n) => String(n).padStart(2, "0");      // 3 → "03"
 
 // --- a planned day -----------------------------------------------------------------------
 
@@ -627,9 +629,7 @@ function openLogWorkout(onSaved) {
     const mine = ++asked;                     // a slow answer for older text is dropped
     if (!text.value.trim()) { previewBox.innerHTML = ""; return; }
     try {
-      const p = await api("/api/strong/preview", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: text.value }),
-      });
+      const p = await api("/api/strong/preview", postJson({ text: text.value }));
       if (mine !== asked) return;
       const when = new Date(p.workout_start.replace(" ", "T")).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
       previewBox.innerHTML = `<div class="lw-card">
@@ -649,9 +649,7 @@ function openLogWorkout(onSaved) {
     if (f) { text.value = await f.text(); preview(); }
   });
   save.onclick = () => busy(save, async () => {
-    const r = await api("/api/strong/workout", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: text.value }),
-    });
+    const r = await api("/api/strong/workout", postJson({ text: text.value }));
     haptic("success");
     toast(`${r.replaced ? "Updated" : "Saved"} ${r.name}: ${r.sets} sets${r.notes ? `, ${r.notes} note${r.notes > 1 ? "s" : ""}` : ""}`);
     closeSheet(sheet);
@@ -674,8 +672,7 @@ function openSkipSheet(date, title, onSaved) {
     b.onclick = async () => {
       buttons.forEach((x) => { x.disabled = true; });
       try {
-        await api("/api/checkin", { method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status: "skipped", date, reason: b.dataset.reason, note: sheet.querySelector("#skip-note").value || null }) });
+        await api("/api/checkin", postJson({ status: "skipped", date, reason: b.dataset.reason, note: sheet.querySelector("#skip-note").value || null }));
         haptic();
         toast("Noted. Your coach will see why.");
         closeSheet(sheet);

@@ -279,11 +279,7 @@ async function ask(event) {
   if (!q || $("send").disabled) return;
   $("send").disabled = true;
   try {
-    const { id } = await api("/api/coach/ask", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question: q }),
-    });
+    const { id } = await api("/api/coach/ask", postJson({ question: q }));
     $("question").value = "";
     autosize();
     // show the question right away with a "thinking" bubble

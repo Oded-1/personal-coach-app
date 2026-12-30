@@ -19,7 +19,7 @@ import base64
 import json
 import sqlite3
 import sys
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 from app import backup, db, notify_rules, plan
 

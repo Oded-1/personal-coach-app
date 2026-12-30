@@ -36,11 +36,9 @@ const state = {
 
 const todayIso = () => isoDate(new Date());
 const addDays = (iso, n) => { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() + n); return isoDate(d); };
-const int = (n) => Math.round(Number(n) || 0).toLocaleString("en-US");   // 1940 → "1,940"
 const r0 = (n) => Math.round(Number(n) || 0);
 // Numbers typed on a phone: accept "12,5" as well as "12.5". Empty → null.
 const num = (v) => { const n = parseFloat(String(v ?? "").replace(",", ".")); return Number.isFinite(n) ? n : null; };
-const postJson = (body) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 // Meal by the clock, same rule as the server: <11 breakfast, 11–16 lunch, 16–21 dinner, else snack.
 function mealAt(d) {

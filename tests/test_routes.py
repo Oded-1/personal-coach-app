@@ -11,7 +11,6 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app import db
 from app.main import app
 
 SAMPLE = Path(__file__).parent / "fixtures" / "strong_sample.csv"

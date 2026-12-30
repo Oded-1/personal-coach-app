@@ -52,8 +52,6 @@ async function loadProfile() {
   }
 }
 
-const jsonPost = (data) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
-
 // Three saves behind one button. If one fails, say which, so "saved" always means saved.
 async function saveProfile(event) {
   event.preventDefault();
@@ -61,7 +59,7 @@ async function saveProfile(event) {
   await busy(event.target.querySelector('[type="submit"]'), async () => {
     let step = "your profile";
     try {
-      await api("/api/profile", jsonPost({
+      await api("/api/profile", postJson({
         height_cm: num("p-height"), birth_year: num("p-birth"),
         gain_min_kg_week: num("p-gmin"), gain_max_kg_week: num("p-gmax"),
         rest_day: $("p-rest").value, goal: $("p-goal").value,
@@ -69,14 +67,14 @@ async function saveProfile(event) {
       const newMax = parseInt($("maxhr").value, 10);
       if (newMax && newMax !== appMaxHr) {
         step = "your max heart rate";
-        await api("/api/settings/max-hr", jsonPost({ max_hr: newMax }));
+        await api("/api/settings/max-hr", postJson({ max_hr: newMax }));
         appMaxHr = newMax;
       }
       // LTHR is what the zones (and the watch targets) are built on.
       const newLthr = parseInt($("lthr").value, 10);
       if (newLthr && newLthr !== appLthr) {
         step = "your threshold heart rate";
-        await api("/api/settings/lthr", jsonPost({ lthr: newLthr }));
+        await api("/api/settings/lthr", postJson({ lthr: newLthr }));
         appLthr = newLthr;
         drawZones(await api("/api/zones"));
         toast("Saved. Set the same threshold in intervals.icu, then send your week again.");
@@ -92,8 +90,7 @@ async function saveProfile(event) {
 
 async function saveAutoSend() {
   try {
-    await api("/api/profile", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ auto_send_garmin: $("auto-send").checked }) });
+    await api("/api/profile", postJson({ auto_send_garmin: $("auto-send").checked }));
     toast($("auto-send").checked ? "Applied coach plans will go to your watch automatically" : "Auto-send off");
   } catch (err) {
     toast(err.message, "bad");
@@ -318,8 +315,7 @@ async function loadPush() {
   $("push-kinds").innerHTML = Object.entries(s.kinds).map(([k, label]) =>
     `<label class="row"><span>${esc(label)}</span><input type="checkbox" class="toggle" data-kind="${k}"${s.prefs[k] ? " checked" : ""}></label>`).join("");
   $("push-kinds").querySelectorAll("[data-kind]").forEach((box) => {
-    box.onchange = () => api("/api/push/prefs", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ [box.dataset.kind]: box.checked }) }).catch((e) => toast(e.message, "bad"));
+    box.onchange = () => api("/api/push/prefs", postJson({ [box.dataset.kind]: box.checked })).catch((e) => toast(e.message, "bad"));
   });
   $("push-btn").hidden = !supported;
   $("push-btn").textContent = on ? "Turn off on this device" : "Turn on notifications";
@@ -341,8 +337,7 @@ async function pushOn(publicKey) {
     const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlKey(publicKey) });
     const device = /iPhone/.test(navigator.userAgent) ? "iPhone" : /iPad/.test(navigator.userAgent) ? "iPad"
       : /Mac/.test(navigator.userAgent) ? "Mac" : "Browser";
-    await api("/api/push/subscribe", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ subscription: sub.toJSON(), device }) });
+    await api("/api/push/subscribe", postJson({ subscription: sub.toJSON(), device }));
     toast("Notifications on. Try “Send a test notification”.");
   } catch (err) {
     toast(err.message || "Couldn't turn notifications on.", "bad");
@@ -353,8 +348,7 @@ async function pushOn(publicKey) {
 async function pushOff(sub) {
   try {
     if (sub) {
-      await api("/api/push/unsubscribe", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ endpoint: sub.endpoint }) });
+      await api("/api/push/unsubscribe", postJson({ endpoint: sub.endpoint }));
       await sub.unsubscribe();
     }
     toast("Notifications off on this device.");
@@ -448,8 +442,7 @@ $("strong-file").addEventListener("change", uploadStrong);
 $("progress-from").max = new Date().toLocaleDateString("en-CA");      // YYYY-MM-DD, local time
 $("progress-from").addEventListener("change", async (e) => {
   try {
-    const r = await api("/api/progress/start", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ start: e.target.value || null }) });
+    const r = await api("/api/progress/start", postJson({ start: e.target.value || null }));
     toast(r.progress_from ? `Progress counts from ${niceDate(r.progress_from, { day: "numeric", month: "short", year: "numeric" })}` : "Progress counts all history");
     loadStrong();
   } catch (err) {

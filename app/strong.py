@@ -11,7 +11,6 @@ Two ways in:
 import argparse
 import csv
 import json
-import io
 import re
 import sys
 from datetime import datetime
