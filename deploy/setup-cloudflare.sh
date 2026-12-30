@@ -14,7 +14,7 @@ install)
   echo 'deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared noble main' |
     sudo tee /etc/apt/sources.list.d/cloudflared.list >/dev/null
   sudo apt-get update -qq
-  sudo apt-get install -y -qq cloudflared >/dev/null
+  sudo apt-get -o DPkg::Lock::Timeout=300 install -y -qq cloudflared >/dev/null
   # Its own user, with no login and no access to the app's files.
   id cloudflared >/dev/null 2>&1 || sudo useradd --system --no-create-home --shell /usr/sbin/nologin cloudflared
   cloudflared --version
