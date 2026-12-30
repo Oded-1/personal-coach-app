@@ -3,7 +3,7 @@ e.g. 20:59 is too early for the evening reminder, and a "skipped" check-in count
 
 import pytest
 
-from app.notify_rules import due
+from app.notify_rules import due, ends_text
 
 def facts(**changes):
     """A normal Tuesday evening: Pull A planned, nothing logged, nothing broken."""
@@ -77,3 +77,7 @@ def test_every_message_has_kind_title_and_body():
     everything = facts(weekday="Saturday", hour=21, backup_stale=True, claude_login_days_left=2)
     for m in due(everything):
         assert m["kind"] in {"broke", "saturday", "evening"} and m["title"] and m["body"]
+
+
+def test_login_wording_never_counts_below_zero():
+    assert [ends_text(d) for d in (5, 1, 0, -1)] == ["ends in 5 days", "ends in 1 day", "ends today", "has ended"]

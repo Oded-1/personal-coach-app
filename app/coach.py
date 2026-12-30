@@ -29,6 +29,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, ValidationError
 
 from app import bodyweight, checkins, db, food, garmin, intervals, plan, profile, progress, readiness, strong, week, zones
+from app.notify_rules import ends_text
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 PROMPTS_DIR = ROOT_DIR / "prompts"
@@ -306,10 +307,10 @@ def coach_available() -> dict:
             days = (datetime.fromisoformat(expires.replace("Z", "+00:00")) - datetime.now(timezone.utc)).days
             value["login_days_left"] = days
             if days <= 7:
-                value["warning"] = (f"Your Claude login ends in {max(days, 0)} day{'s' if days != 1 else ''}. "
+                value["warning"] = (f"Your Claude login {ends_text(days)}. "
                                     "Run `claude auth login` in Terminal to renew it, or the coach stops working."
                                     if not _uses_token(r.stdout) else
-                                    f"Your Claude token ends in about {max(days, 0)} days. On your Mac run "
+                                    f"Your Claude login {ends_text(days)}. On your Mac run "
                                     "`claude setup-token` and put the new token in the server's .env "
                                     "(docs/server-setup.md, step C4).")
     except (OSError, subprocess.TimeoutExpired):

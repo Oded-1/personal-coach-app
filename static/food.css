@@ -6,7 +6,7 @@
 .ft-big { font-family: var(--font-display); font-size: 34px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.1; }
 .ft-of { font-size: 17px; font-weight: 600; color: var(--secondary); }
 .ft-left { font-size: 15px; color: var(--secondary); white-space: nowrap; }
-.ft-left.positive { color: var(--green); font-weight: 600; }
+.ft-left.positive { color: var(--green-text); font-weight: 600; }
 .ft .track { height: 10px; border-radius: 5px; margin-top: 10px; }
 .ft .track > span { border-radius: 5px; }
 .ft .track.protein > span { background: var(--green); }
@@ -59,13 +59,29 @@
 body.selecting .page { padding-bottom: calc(var(--tabbar) + 130px + env(safe-area-inset-bottom)); }
 
 /* ---------- entries by meal ---------- */
-#meals { transition: opacity 0.2s var(--ease); }
-#meals.dim { opacity: 0.45; }
+#meals, #totals, .results { transition: opacity 0.2s var(--ease); }
+#meals { touch-action: pan-y; }
+.dim { opacity: 0.45; pointer-events: none; }
 .fe, .res, .copy-row { gap: 12px; }
 .fe + .fe::before, .res + .res::before { left: 62px; }   /* line starts under the name, not the picture */
 .fe { -webkit-touch-callout: none; touch-action: manipulation; }
 .fe { width: 100%; border: 0; background: none; color: var(--label); font: inherit; text-align: start; min-height: 56px; }
+.fe { transition: transform 0.2s var(--ease), background-color 0.2s var(--ease); }
 .fe:active { background: var(--fill); }
+/* hold a food: the row sinks in while you press, then springs back as the menu opens */
+.fe.holding { transform: scale(0.955); background: var(--blue-tint); border-radius: 14px; transition: transform 0.38s ease-in, background-color 0.38s ease-in; }
+.fe.popped { animation: fe-pop 0.35s var(--spring); }
+@keyframes fe-pop { from { transform: scale(0.955); } 45% { transform: scale(1.025); } }
+.lifted { animation: lifted 0.45s var(--spring) 0.08s backwards; }
+@keyframes lifted { from { transform: scale(0.55) rotate(-8deg); } }
+/* just logged or copied: slides in with a short glow */
+.fe.new { animation: fe-new 0.9s var(--ease); }
+@keyframes fe-new { from { opacity: 0; transform: translateY(-10px); background: var(--blue-tint); } 35% { opacity: 1; transform: none; background: var(--blue-tint); } }
+.fe[aria-pressed="true"] .pick { animation: pop 0.3s var(--spring); }
+.hold-hint { text-align: center; margin: -20px 0 28px; }
+.empty-day .button { margin-top: 12px; }
+.week-nav .button { width: 44px; height: 44px; }
+.week-nav .button.text { width: auto; }
 .fe-main { flex: 1; min-width: 0; }
 .fe-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fe-sub { margin-top: 1px; font-size: 13px; color: var(--secondary); }
@@ -94,55 +110,6 @@ body.selecting .page { padding-bottom: calc(var(--tabbar) + 130px + env(safe-are
 .wk-legend .k { background: var(--blue); }
 .wk-legend .p { background: var(--green); }
 
-/* ---------- the bottom sheet ---------- */
-body.sheet-open { overflow: hidden; }
-.fs-backdrop {
-  position: fixed; left: 0; right: 0; top: 0; height: 100%;   /* top/height follow the visible area (keyboard) */
-  z-index: 30;
-  display: flex; align-items: flex-end; justify-content: center;
-  background: rgba(0, 0, 0, 0.35);
-  animation: fadein 0.2s var(--ease);
-}
-.fs-backdrop.closing { animation: fs-fadeout 0.22s var(--ease) forwards; }
-.fs-backdrop.closing .fs { transform: translateY(100%); }
-@keyframes fs-fadeout { to { opacity: 0; } }
-.fs {
-  width: 100%; max-width: 600px;
-  max-height: calc(100% - 24px - env(safe-area-inset-top));
-  display: flex; flex-direction: column;
-  border-radius: 16px 16px 0 0;
-  background: var(--cell);
-  animation: fs-up 0.3s var(--ease);
-  transition: transform 0.22s var(--ease);
-  overscroll-behavior: contain;
-}
-.fs.tall { height: calc(100% - 24px - env(safe-area-inset-top)); }   /* search/photo/copy: full height, list scrolls */
-@keyframes fs-up { from { transform: translateY(60px); opacity: 0.4; } }
-.fs-grab { width: 36px; height: 5px; margin: 6px auto 0; border-radius: 3px; background: var(--tertiary); flex: none; }
-.fs-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 12px 8px 20px; flex: none; }
-.fs-head h2 { font-family: var(--font-display); font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
-.fs-x {
-  display: grid; place-items: center; flex: none;
-  width: 44px; height: 44px; margin-right: -6px;
-  border: 0; background: none; color: var(--secondary);
-}
-.fs-x svg { box-sizing: content-box; padding: 6px; border-radius: 50%; background: var(--fill); }
-.fs-body {
-  flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
-  display: grid; gap: 14px; align-content: start;
-  padding: 4px 20px 20px;
-}
-/* Long names get cut with … instead of widening the sheet, and a long list can't squash the rows above it. */
-.fs-body { grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; }
-.fs-body:last-child { padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
-.fs-foot {
-  flex: none; padding: 10px 20px calc(12px + env(safe-area-inset-bottom));
-  border-top: 0.5px solid var(--separator);
-}
-.fs-body .card { box-shadow: none; background: var(--bg); }
-:root[data-theme="dark"] .fs .fs-body .card { background: #2c2c2e; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .fs .fs-body .card { background: #2c2c2e; } }
-.fs .working { padding: 24px 4px; }
 .foot-row { display: flex; gap: 10px; }
 .foot-row .button { flex: 1; }
 .button.danger { color: var(--red); }
@@ -186,14 +153,14 @@ body.sheet-open { overflow: hidden; }
 .day-chips { flex-wrap: nowrap; overflow-x: auto; margin: 0 -20px; padding: 0 20px; scrollbar-width: none; }
 .day-chips::-webkit-scrollbar { display: none; }
 .uchip {
-  flex: none; min-height: 36px; padding: 0 14px;
+  flex: none; min-height: 44px; padding: 0 16px;
   border: 0.5px solid var(--separator); border-radius: 999px;
   background: var(--cell); color: var(--blue); font-size: 14px; font-weight: 500; white-space: nowrap;
 }
 .uchip[aria-pressed="true"] { background: var(--blue); border-color: var(--blue); color: #fff; }
 
 .segmented.four { grid-template-columns: repeat(4, 1fr); }
-.segmented.four button, .oil .segmented button { height: 34px; }
+.segmented.four button, .oil .segmented button { height: 40px; }
 
 /* ---------- search ---------- */
 .search-field {
@@ -230,6 +197,7 @@ body.sheet-open { overflow: hidden; }
 .form-row input { flex: 1; min-width: 0; height: 48px; border: 0; outline: none; background: none; color: var(--label); font: inherit; text-align: right; }
 .form-row input::placeholder { color: var(--tertiary); }
 .form-row input[dir] { text-align: start; }
+.form-row input[dir]:placeholder-shown { text-align: end; }
 .form-row.name-row input { font-weight: 600; }
 .form-label { margin: 0 4px -6px; font-size: 13px; font-weight: 400; text-transform: uppercase; color: var(--secondary); }
 .warn-text { color: #ff9f0a; font-weight: 500; }
@@ -241,11 +209,11 @@ body.sheet-open { overflow: hidden; }
 .pi-top { display: flex; align-items: center; gap: 8px; }
 .pi-name {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px;
-  min-height: 36px; padding: 0; border: 0; background: none; color: var(--label);
+  min-height: 44px; padding: 0; border: 0; background: none; color: var(--label);
   font-weight: 600; text-align: start;
 }
 .pi-name span[dir] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: underline dotted var(--tertiary); text-underline-offset: 3px; }
-.pi-x { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 50%; background: none; color: var(--secondary); }
+.pi-x { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin: -4px -6px -4px 0; border: 0; border-radius: 50%; background: none; color: var(--secondary); }
 .pi-x:active { background: var(--fill); }
 .pi-saw { font-size: 12px; color: var(--secondary); margin-top: -4px; }
 .pi-bottom { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; }
@@ -258,7 +226,7 @@ body.sheet-open { overflow: hidden; }
 .pi-total strong { color: var(--label); }
 .hint-row { display: flex; gap: 8px; align-items: center; }
 .hint-row input {
-  flex: 1; min-width: 0; height: 40px; padding: 0 12px;
+  flex: 1; min-width: 0; height: 44px; padding: 0 12px;
   border: 0; border-radius: 10px; outline: none; background: var(--fill); color: var(--label); font: inherit;
 }
 
@@ -313,10 +281,9 @@ body.sheet-open { overflow: hidden; }
 .undo-toast.show { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
 .undo-toast .ut-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .undo-toast button {
-  flex: none; height: 34px; padding: 0 14px; border: 0; border-radius: 999px;
+  flex: none; height: 44px; padding: 0 18px; border: 0; border-radius: 999px;
   background: var(--blue-tint); color: var(--blue); font-weight: 600;
 }
-.toast { z-index: 41; }   /* errors still show above an open sheet */
 
 /* Hebrew names: dir="auto" makes the text itself read right-to-left, but in this English
    layout the name still sits on the left like every other row (otherwise it drifts right
@@ -339,10 +306,13 @@ body.sheet-open { overflow: hidden; }
 .hc-main { min-width: 0; }
 .hc-sub { font-size: 13px; color: var(--secondary); }
 .hc-mark { flex: none; display: grid; place-items: center; min-width: 22px; color: var(--secondary); }
-.hc.ok .hc-mark { color: var(--green); }
+.hc.ok .hc-mark { color: var(--green-text); }
 .hc.bad .hc-mark, .hc.bad .hc-sub { color: var(--red); }
 .spinner.small { width: 18px; height: 18px; border-width: 2px; }
 .hc-steps { display: grid; gap: 10px; margin: 8px 0 0; padding-left: 22px; }
 .hc-steps a { color: var(--blue); }
 #hc-restart[hidden] { display: none; }
 #hc-advice p + p { margin-top: 8px; }
+
+.hint-row .button { height: 44px; }
+.copy-meal .copy-link, .pi-when .copy-link { min-height: 44px; }

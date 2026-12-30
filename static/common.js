@@ -20,6 +20,7 @@ const ICON_PATHS = {
   sync: '<path d="M20 11a8 8 0 0 0-14.7-4.3M4 13a8 8 0 0 0 14.7 4.3"/><path d="M20 4v7h-7M4 20v-7h7"/>',
   upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>',
   run: '<circle cx="15" cy="4.5" r="1.8"/><path d="M8 21l3-6 3 2v5M6 12l3-4 4 1 2 4 3 1"/>',
+  close: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
   left: '<path d="M15 5l-7 7 7 7"/>',
   right: '<path d="M9 5l7 7-7 7"/>',
 };
@@ -63,6 +64,113 @@ function tabbar(current) {
     `<a href="${href}" ${key === current ? 'aria-current="page"' : ""}>${icon(key, 25)}<span>${label}</span></a>`
   ).join("");
   document.body.appendChild(nav);
+}
+
+// --- touch: vibration and swipes ---------------------------------------------------------------
+
+// A tiny tap you can feel. Android: the normal vibration API. iPhone has no such API for web
+// apps; flipping a hidden iOS switch made the phone tick on iOS 17.4 to 26.4 (reported blocked
+// since 26.5), so this is a bonus: everything it marks also has to be visible.
+let hapticLabel = null;
+function haptic(kind = "tap") {
+  try {
+    if (navigator.vibrate) {
+      if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate(kind === "success" ? [10, 60, 14] : 12);
+      return;
+    }
+    if (!hapticLabel) {
+      hapticLabel = document.createElement("label");
+      hapticLabel.setAttribute("aria-hidden", "true");
+      hapticLabel.style.cssText = "position:fixed;left:-99px;width:1px;height:1px;opacity:0;pointer-events:none";
+      hapticLabel.innerHTML = '<input type="checkbox" switch tabindex="-1">';
+      document.body.appendChild(hapticLabel);
+    }
+    hapticLabel.click();
+    if (kind === "success") setTimeout(() => hapticLabel.click(), 90);
+  } catch { /* never let a vibration break a tap */ }
+}
+
+// Sideways swipe on `el`: onSwipe(1) = to the next one (finger moves left), onSwipe(-1) = back.
+// The content follows the finger a little. Vertical scrolling and iOS's own swipe-back from the
+// screen edge are left alone. canGo(dir) false = it resists instead.
+function onSwipe(el, go, canGo = () => true) {
+  let x0 = null, y0 = 0, dx = 0, mode = null;
+  const settle = () => { el.style.transition = "transform 0.2s var(--ease)"; el.style.transform = ""; };
+  el.addEventListener("touchstart", (e) => {
+    const t = e.touches[0];
+    x0 = e.touches.length === 1 && t.clientX > 28 && t.clientX < innerWidth - 12 ? t.clientX : null;
+    y0 = t.clientY; dx = 0; mode = null;
+  }, { passive: true });
+  el.addEventListener("touchmove", (e) => {
+    if (x0 == null) return;
+    const mx = e.touches[0].clientX - x0, my = e.touches[0].clientY - y0;
+    if (!mode && Math.hypot(mx, my) > 10) mode = Math.abs(mx) > Math.abs(my) * 1.4 ? "swipe" : "scroll";
+    if (mode !== "swipe") return;
+    if (e.cancelable) e.preventDefault();         // it's ours now: don't also scroll the page
+    dx = mx;
+    el.style.transition = "none";
+    el.style.transform = `translateX(${dx * (canGo(dx < 0 ? 1 : -1) ? 0.45 : 0.15)}px)`;
+  }, { passive: false });
+  const end = (cancelled) => {
+    if (x0 == null || mode !== "swipe") { x0 = null; return; }
+    x0 = null;
+    const dir = dx < 0 ? 1 : -1;
+    if (!cancelled && Math.abs(dx) > 60 && canGo(dir)) { el.style.transition = ""; el.style.transform = ""; haptic(); go(dir); }
+    else settle();
+  };
+  el.addEventListener("touchend", () => end(false));
+  el.addEventListener("touchcancel", () => end(true));
+}
+
+// New content slides in from the side you're heading to.
+function slideIn(el, dir) {
+  el.classList.remove("slide-next", "slide-prev");
+  void el.offsetWidth;                            // restarts the animation
+  if (dir) el.classList.add(dir > 0 ? "slide-next" : "slide-prev");
+}
+
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+
+// A number that rolls to its new value instead of jumping: countTo(el, 1940, int).
+function countTo(el, to, format = (n) => String(Math.round(n))) {
+  const from = el._shown ?? to;
+  el._shown = to;
+  cancelAnimationFrame(el._roll);
+  clearTimeout(el._rollEnd);
+  if (from === to || calm.matches || document.hidden) { el.textContent = format(to); return; }
+  const t0 = performance.now();
+  const step = (t) => {
+    const k = Math.min(1, (t - t0) / 450);
+    el.textContent = format(from + (to - from) * (1 - (1 - k) ** 3));    // fast, then easing out
+    if (k < 1) el._roll = requestAnimationFrame(step);
+  };
+  el._roll = requestAnimationFrame(step);
+  // Phones pause animation frames (low power, app switched away): never leave a half-way number.
+  el._rollEnd = setTimeout(() => { cancelAnimationFrame(el._roll); el.textContent = format(to); }, 600);
+}
+
+// Run a save from a button: "Saving…", can't be tapped twice, back to normal afterwards.
+async function busy(btn, fn, label = "Saving…") {
+  if (btn.dataset.busy) return;
+  const was = btn.innerHTML;
+  btn.dataset.busy = "1";
+  btn.disabled = true;
+  btn.textContent = label;
+  try { return await fn(); }
+  finally { delete btn.dataset.busy; btn.innerHTML = was; btn.disabled = false; }
+}
+
+// Coming back to the app after a while (iOS keeps it frozen in the background): refresh.
+// A new day reloads the page, so "Today" really is today.
+function onReturn(refresh, minMinutes = 1) {
+  const day = isoDate(new Date());
+  let last = Date.now();
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible" || Date.now() - last < minMinutes * 60000) return;
+    last = Date.now();
+    if (isoDate(new Date()) !== day && !current) { location.reload(); return; }
+    refresh();
+  });
 }
 
 // --- data + messages ------------------------------------------------------------------
@@ -135,7 +243,8 @@ function toast(text, kind = "") {
   el.className = `toast ${kind}`;
   requestAnimationFrame(() => el.classList.add("show"));
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove("show"), kind === "bad" ? 5000 : 2600);
+  // long messages stay longer: about 60 ms per letter
+  toastTimer = setTimeout(() => el.classList.remove("show"), Math.min(8000, Math.max(kind === "bad" ? 5000 : 2600, text.length * 60)));
 }
 
 // --- formatting -------------------------------------------------------------------------
@@ -152,6 +261,9 @@ function esc(text) {
   div.textContent = text ?? "";
   return div.innerHTML;
 }
+
+// Same, for text inside a quoted HTML attribute.
+const attr = (t) => esc(t).replace(/"/g, "&quot;");
 
 const range = (r) => String(r).replace("-", "–");   // "8-12" → "8–12"
 
@@ -177,10 +289,16 @@ function richText(text) {
   return blocks.map((block) => {
     const lines = block.split("\n");
     const bold = (s) => s.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
-    if (lines.every((l) => /^\s*[-•]\s+/.test(l))) {
-      return `<ul>${lines.map((l) => `<li>${bold(l.replace(/^\s*[-•]\s+/, ""))}</li>`).join("")}</ul>`;
+    // A block can mix text and bullets ("Order:" then "- bench"): group neighbours of the same kind.
+    const groups = [];
+    for (const l of lines) {
+      const bullet = /^\s*[-•]\s+/.test(l);
+      if (groups.at(-1)?.bullet !== bullet) groups.push({ bullet, lines: [] });
+      groups.at(-1).lines.push(bullet ? l.replace(/^\s*[-•]\s+/, "") : l);
     }
-    return `<p>${bold(lines.join("<br>"))}</p>`;
+    return groups.map((g) => (g.bullet
+      ? `<ul>${g.lines.map((l) => `<li>${bold(l)}</li>`).join("")}</ul>`
+      : `<p>${bold(g.lines.join("<br>"))}</p>`)).join("");
   }).join("");
 }
 const pad2 = (n) => String(n).padStart(2, "0");      // 3 → "03"
@@ -245,6 +363,63 @@ function dayHtml(day) {
   return parts.join("");
 }
 
+// "Legs A (moved from Sunday)" → "Legs A": for places with room for one or two words.
+const shortTitle = (title) => title.replace(/\s*[(+:,].*$/, "").replace(/ run$/i, "").trim() || title;
+
+// ["80×8", "80×7", "75×8"] → "80 kg × 8, 7 · 75 kg × 8". Warm-ups and drop sets keep their tag.
+const SET_TAG = { W: "warm-up", D: "drop", F: "to failure" };
+function setsText(sets) {
+  const groups = [];
+  const say = (tag) => tag.replace(/\((\w)\)/, (_, t) => SET_TAG[t] || t);     // " (D)" → " drop"
+  for (const s of sets) {
+    const [, kg, reps, tag] = s.match(/^([\d.]+)×(\d+)(.*)$/) || [null, null, s, ""];
+    const last = groups.at(-1);
+    if (last && last.kg === kg) last.reps.push(reps + say(tag));
+    else groups.push({ kg, reps: [reps + say(tag)] });
+  }
+  return groups.map((g) => (g.kg == null ? "" : g.kg === "0" ? "Bodyweight × " : `${g.kg} kg × `) + g.reps.join(", ")).join(" · ");
+}
+
+// What you actually did in Strong, next to what was planned. `day` = the planned day, or null
+// when it was a different workout (then there's nothing to compare with).
+function loggedHtml(w, day) {
+  const planned = new Map((day?.lifts || []).map((l) => [l.exercise.toLowerCase(), l]));
+  const dose = (l) => `${l.sets} × ${range(l.reps)}${l.weight_kg != null ? ` · ${l.weight_kg} kg` : ""}`;
+  const rows = w.exercises.map((e) => {
+    const plan = planned.get(e.exercise.toLowerCase());
+    planned.delete(e.exercise.toLowerCase());
+    const work = e.sets.filter((s) => !s.includes("(W)")).length;
+    const short = plan && work < plan.sets ? ` <span class="short">${work} of ${plan.sets} sets</span>` : "";
+    const note = w.notes.filter((n) => n.exercise === e.exercise).map((n) => `<div class="lg-note">“${esc(n.note)}”</div>`).join("");
+    return `<li><span class="lg-mark">${icon("check", 14)}</span><div>
+      <div class="ex-name">${esc(e.exercise)}${prBadge(e.pr)}</div>
+      <div class="lg-sets">${esc(setsText(e.sets))}</div>
+      ${plan ? `<div class="lg-plan">Plan ${esc(dose(plan))}${short}</div>` : day ? '<div class="lg-plan">Not in the plan</div>' : ""}${note}
+    </div></li>`;
+  });
+  for (const l of planned.values()) {
+    rows.push(`<li class="not-done"><span class="lg-mark">–</span><div>
+      <div class="ex-name">${esc(l.exercise)}</div><div class="lg-plan">Not done · plan ${esc(dose(l))}</div></div></li>`);
+  }
+  const general = w.notes.filter((n) => !n.exercise).map((n) => `<p class="day-note">“${esc(n.note)}”</p>`).join("");
+  return `<ul class="logged-list">${rows.join("")}</ul>${general}`;
+}
+
+// One green line above it: "✓ Done · 21 sets · 2 PRs".
+function loggedBanner(w) {
+  const prs = w.prs.length ? ` · 🏆 ${w.prs.length} PR${w.prs.length > 1 ? "s" : ""}` : "";
+  return `<div class="state-line done">${icon("check", 16)}<span><strong>Done</strong> · ${w.set_count} sets${prs}</span></div>`;
+}
+
+// A run from Garmin.
+function ranHtml(r, planned) {
+  return `<div class="run"><div class="run-icon done">${icon("run", 20)}</div><div>
+    <div class="run-title">Ran ${r.km.toFixed(1)} km</div>
+    <div class="run-done">${[`${r.minutes} min`, r.pace && `${r.pace} /km`, r.avg_hr && `${r.avg_hr} bpm avg`].filter(Boolean).join(" · ")}</div>
+    ${planned ? `<div class="lg-plan">Plan ${esc(planned.title)} · ${planned.duration_min} min · HR ${esc(planned.heart_rate)}</div>` : ""}
+  </div></div>`;
+}
+
 // Heart-rate zones (% of LTHR, like Garmin), loaded once per page. Pages that draw runs
 // wait for this before drawing, so step labels can say which zone a target is in.
 let hrZones = null;
@@ -301,51 +476,159 @@ async function copyText(text) {
   return ok;
 }
 
-// A bottom sheet showing workout text with a Copy button (text stays selectable).
-function showCopySheet(title, text, hint) {
-  document.getElementById("sheet")?.remove();
-  const el = document.createElement("div");
-  el.id = "sheet";
-  el.className = "sheet-backdrop";
-  el.innerHTML = `<div class="sheet" role="dialog" aria-label="${esc(title)}">
-    <div class="sheet-head"><strong>${esc(title)}</strong><button class="button" type="button" data-close>Done</button></div>
-    <pre class="sheet-text">${esc(text)}</pre>
-    ${hint ? `<p class="footnote secondary">${esc(hint)}</p>` : ""}
-    <button class="button filled large" type="button" data-copy>Copy</button>
+// --- the bottom sheet (one at a time) ---------------------------------------------------------
+// openSheet() replaces whatever sheet is open, so flows can hop sheet → sheet (search →
+// grams) without stacking. onDismiss runs only when *you* close it (✕, backdrop, swipe
+// down, Esc), not when another sheet replaces it.
+
+let current = null;   // {backdrop, sheet, onDismiss}
+
+// guard = there's typed work inside: a stray tap outside or a swipe on the content won't close it.
+function openSheet({ title, body, foot = "", onDismiss = null, wide = false, guard = false }) {
+  const swap = !!current;                      // replacing a sheet: don't slide in again
+  const opener = current ? current.opener : document.activeElement;
+  if (current) removeSheet(true);
+  const backdrop = document.createElement("div");
+  backdrop.className = `fs-backdrop${swap ? " swap" : ""}`;
+  backdrop.innerHTML = `<div class="fs ${wide ? "tall" : ""}" tabindex="-1" role="dialog" aria-modal="true" aria-label="${attr(title)}">
+    <div class="fs-grab" aria-hidden="true"></div>
+    <div class="fs-head"><h2>${esc(title)}</h2>
+      <button class="fs-x" type="button" aria-label="Close">${icon("close", 16)}</button></div>
+    <div class="fs-body">${body}</div>
+    ${foot ? `<div class="fs-foot">${foot}</div>` : ""}
   </div>`;
-  document.body.appendChild(el);
-  el.addEventListener("click", (e) => { if (e.target === el || e.target.closest("[data-close]")) el.remove(); });
-  el.querySelector("[data-copy]").onclick = async () => {
-    toast((await copyText(text)) ? "Copied" : "Couldn't copy. Select the text and copy it by hand.", "");
+  document.body.appendChild(backdrop);
+  document.body.classList.add("sheet-open");
+  const sheet = backdrop.querySelector(".fs");
+  current = { backdrop, sheet, onDismiss, opener };
+  backdrop.addEventListener("click", (e) => { if (e.target === backdrop && !guard) dismissSheet(); });
+  sheet.querySelector(".fs-x").onclick = dismissSheet;
+  swipeToClose(sheet, guard);
+  fitToViewport();
+  sheet.focus({ preventScroll: true });        // screen readers start inside the sheet
+  return sheet;
+}
+
+function dismissSheet() {
+  const cb = current?.onDismiss;
+  closeSheet();
+  cb?.();
+}
+
+// Slide down, then remove. instant = no animation (another sheet is taking its place).
+// Pass the sheet you mean when you waited for something: another one may be open by now.
+function closeSheet(sheet = null) { if (!sheet || current?.sheet === sheet) removeSheet(false); }
+function removeSheet(instant) {
+  if (!current) return;
+  const { backdrop, sheet, opener } = current;
+  current = null;
+  document.body.classList.remove("sheet-open");
+  if (instant) { backdrop.remove(); return; }
+  backdrop.classList.add("closing");
+  sheet.style.transition = sheet.style.transform = "";    // after a swipe: go on from where the finger left it
+  if (opener?.isConnected) opener.focus?.({ preventScroll: true });
+  setTimeout(() => backdrop.remove(), 220);
+}
+
+// Drag the sheet down to close it: from the top, or anywhere once the list is scrolled up
+// (guarded sheets: only from the top). Sideways drags and drags on a field don't count.
+function swipeToClose(sheet, guard) {
+  const body = sheet.querySelector(".fs-body");
+  let y0 = null, x0 = 0, dy = 0, mode = null;
+  sheet.addEventListener("touchstart", (e) => {
+    const fromHead = e.target.closest(".fs-head, .fs-grab");
+    const inBody = !guard && body.scrollTop <= 0 && !e.target.closest("input, textarea, .stepper, .day-chips, .fs-foot");
+    y0 = fromHead || inBody ? e.touches[0].clientY : null;
+    x0 = e.touches[0].clientX;
+    dy = 0; mode = null;
+  }, { passive: true });
+  sheet.addEventListener("touchmove", (e) => {
+    if (y0 == null) return;
+    dy = e.touches[0].clientY - y0;
+    const dx = e.touches[0].clientX - x0;
+    if (!mode && Math.hypot(dx, dy) > 8) mode = dy > Math.abs(dx) ? "drag" : "other";
+    if (mode === "drag" && dy > 0) { sheet.style.transition = "none"; sheet.style.transform = `translateY(${dy}px)`; }
+  }, { passive: true });
+  const end = (cancelled) => {
+    if (y0 == null) return;
+    y0 = null;
+    sheet.style.transition = "";
+    if (!cancelled && mode === "drag" && dy > 90) dismissSheet();
+    else sheet.style.transform = "";
+  };
+  sheet.addEventListener("touchend", () => end(false));
+  sheet.addEventListener("touchcancel", () => end(true));
+}
+
+// iOS keyboard: keep the sheet inside the *visible* part of the screen (above the
+// keyboard) by sizing the backdrop to the visual viewport.
+function fitToViewport() {
+  const vv = window.visualViewport;
+  if (!vv || !current) return;
+  current.backdrop.style.top = `${vv.offsetTop}px`;
+  current.backdrop.style.height = `${vv.height}px`;
+}
+window.visualViewport?.addEventListener("resize", fitToViewport);
+window.visualViewport?.addEventListener("scroll", fitToViewport);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && current) dismissSheet(); });
+
+// A sheet that's just a spinner and a line ("Reading your plate…").
+function openLoading(title, text) {
+  const sheet = openSheet({ title, body: `<div class="working"><div class="spinner"></div>
+    <div><div>${esc(text)}</div><div class="footnote secondary" data-slow hidden>Slower than usual. I'll stop by myself if there's no answer.</div></div></div>` });
+  setTimeout(() => { const el = sheet.querySelector("[data-slow]"); if (el) el.hidden = false; }, 8000);
+  return sheet;
+}
+// You closed the loading sheet (or opened something else) before the answer came: drop the answer.
+const gone = (sheet) => current?.sheet !== sheet;
+
+// Focus right away, while we're still inside the tap: iOS only opens the keyboard for a focus()
+// that happens during a user gesture (a setTimeout loses that). preventScroll stops the page
+// jumping while the sheet slides in. Select now too (later would grab what you just typed).
+const focusSoon = (el, select = false) => {
+  el?.focus({ preventScroll: true });
+  if (select) el?.select?.();
+};
+
+// Workout text with a Copy button (the text stays selectable).
+function showCopySheet(title, text, hint) {
+  const sheet = openSheet({
+    title,
+    body: `<pre class="sheet-text">${esc(text)}</pre>${hint ? `<p class="footnote secondary">${esc(hint)}</p>` : ""}`,
+    foot: `<button class="button filled large" type="button" data-copy>Copy</button>`,
+  });
+  sheet.querySelector("[data-copy]").onclick = async () => {
+    const ok = await copyText(text);
+    if (ok) haptic();
+    toast(ok ? "Copied" : "Couldn't copy. Select the text and copy it by hand.", ok ? "" : "bad");
   };
 }
 
 // "Log a workout": paste the text Strong shares for one workout → preview → save.
 function openLogWorkout(onSaved) {
-  document.getElementById("sheet")?.remove();
-  const el = document.createElement("div");
-  el.id = "sheet";
-  el.className = "sheet-backdrop";
-  el.innerHTML = `<div class="sheet" role="dialog" aria-label="Log a workout">
-    <div class="sheet-head"><strong>Log a workout</strong><button class="button" type="button" data-close>Cancel</button></div>
-    <p class="footnote secondary">In Strong: open the workout → Share → copy as text, then paste it here. Or pick the .txt file.</p>
-    <textarea class="paste" id="lw-text" rows="8" placeholder="Push&#10;Monday, November 30, 2026 at 6:14 PM&#10;&#10;Bench Press (Barbell)&#10;Set 1: 77.5 kg × 6"></textarea>
-    <label class="button" style="justify-self: start">Choose .txt file<input type="file" id="lw-file" accept=".txt,text/plain" hidden></label>
-    <div id="lw-preview"></div>
-    <button class="button filled large" type="button" id="lw-save" disabled>Save workout</button>
-  </div>`;
-  document.body.appendChild(el);
-  const text = el.querySelector("#lw-text");
-  const save = el.querySelector("#lw-save");
-  const previewBox = el.querySelector("#lw-preview");
-  let timer;
+  const sheet = openSheet({
+    title: "Add a workout",
+    wide: true,
+    guard: true,
+    body: `<p class="footnote secondary">In Strong: open the workout → Share → Copy, then paste it here.</p>
+      <textarea class="paste" id="lw-text" rows="7" aria-label="Workout text" placeholder="Push&#10;Monday, November 30, 2026 at 6:14 PM&#10;&#10;Bench Press (Barbell)&#10;Set 1: 77.5 kg × 6"></textarea>
+      <label class="button" style="justify-self: start">Choose a .txt file<input type="file" id="lw-file" accept=".txt,text/plain" hidden></label>
+      <div id="lw-preview"></div>`,
+    foot: `<button class="button filled large" type="button" id="lw-save" disabled>Save workout</button>`,
+  });
+  const text = sheet.querySelector("#lw-text");
+  const save = sheet.querySelector("#lw-save");
+  const previewBox = sheet.querySelector("#lw-preview");
+  let timer, asked = 0;
   const preview = async () => {
     save.disabled = true;
+    const mine = ++asked;                     // a slow answer for older text is dropped
     if (!text.value.trim()) { previewBox.innerHTML = ""; return; }
     try {
       const p = await api("/api/strong/preview", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: text.value }),
       });
+      if (mine !== asked) return;
       const when = new Date(p.workout_start.replace(" ", "T")).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
       previewBox.innerHTML = `<div class="lw-card">
         <strong>${esc(p.name)}</strong> <span class="secondary">· ${when} · ${p.exercises.length} exercises · ${p.set_count} sets</span>
@@ -355,30 +638,52 @@ function openLogWorkout(onSaved) {
       </div>`;
       save.disabled = false;
     } catch (err) {
-      previewBox.innerHTML = `<p class="footnote negative">${esc(err.message)}</p>`;
+      if (mine === asked) previewBox.innerHTML = `<p class="footnote negative">${esc(err.message)}</p>`;
     }
   };
   text.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(preview, 300); });
-  el.querySelector("#lw-file").addEventListener("change", async (e) => {
+  sheet.querySelector("#lw-file").addEventListener("change", async (e) => {
     const f = e.target.files[0];
     if (f) { text.value = await f.text(); preview(); }
   });
-  save.onclick = async () => {
-    save.disabled = true;
-    try {
-      const r = await api("/api/strong/workout", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: text.value }),
-      });
-      toast(`${r.replaced ? "Updated" : "Saved"} ${r.name}: ${r.sets} sets${r.notes ? `, ${r.notes} note${r.notes > 1 ? "s" : ""}` : ""}`);
-      el.remove();
-      onSaved?.(r);
-    } catch (err) {
-      toast(err.message, "bad");
-      save.disabled = false;
-    }
-  };
-  el.addEventListener("click", (e) => { if (e.target === el || e.target.closest("[data-close]")) el.remove(); });
-  setTimeout(() => text.focus(), 50);
+  save.onclick = () => busy(save, async () => {
+    const r = await api("/api/strong/workout", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: text.value }),
+    });
+    haptic("success");
+    toast(`${r.replaced ? "Updated" : "Saved"} ${r.name}: ${r.sets} sets${r.notes ? `, ${r.notes} note${r.notes > 1 ? "s" : ""}` : ""}`);
+    closeSheet(sheet);
+    onSaved?.(r);
+  }).catch((err) => toast(err.message, "bad"));
+  focusSoon(text);
+}
+
+// "I skipped it": the reason goes to the coach (being sick isn't the same as slacking).
+const REASON_LABEL = { tired: "Tired", sick: "Sick", no_time: "No time", sore: "Sore", injury: "Injury", other: "Other" };
+function openSkipSheet(date, title, onSaved) {
+  const sheet = openSheet({
+    title: `Skipped ${title}`,
+    body: `<p class="footnote secondary">Why? Your coach sees it and plans around it.</p>
+      <div class="reason-grid">${Object.entries(REASON_LABEL).map(([k, v]) => `<button class="button large" type="button" data-reason="${k}">${v}</button>`).join("")}</div>
+      <input class="note-input" id="skip-note" placeholder="Anything to add? (optional)" aria-label="Note for your coach" maxlength="200">`,
+  });
+  const buttons = sheet.querySelectorAll("[data-reason]");
+  buttons.forEach((b) => {
+    b.onclick = async () => {
+      buttons.forEach((x) => { x.disabled = true; });
+      try {
+        await api("/api/checkin", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: "skipped", date, reason: b.dataset.reason, note: sheet.querySelector("#skip-note").value || null }) });
+        haptic();
+        toast("Noted. Your coach will see why.");
+        closeSheet(sheet);
+        onSaved?.();
+      } catch (err) {
+        toast(err.message, "bad");
+        buttons.forEach((x) => { x.disabled = false; });
+      }
+    };
+  });
 }
 
 // The top of a workout card: title, focus line and pills.
@@ -387,6 +692,14 @@ function workoutHeadHtml(day, titleTag = "h2") {
     <${titleTag} class="workout-title">${esc(day.title)}</${titleTag}>
     ${day.focus ? `<p class="workout-focus">${esc(day.focus)}</p>` : ""}
     ${metaHtml(day)}
+  </div>`;
+}
+
+function progressRow(label, done, planned) {
+  const pct = planned ? Math.min(100, (done / planned) * 100) : 0;
+  return `<div>
+    <div class="prow-top"><span>${label}</span><span class="count">${done} of ${planned}</span></div>
+    <div class="track"><span class="${planned && done >= planned ? "full" : ""}" style="width: ${pct}%"></span></div>
   </div>`;
 }
 

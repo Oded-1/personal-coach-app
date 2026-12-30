@@ -87,3 +87,21 @@ def test_strong_status_before_any_import(client):
         "sets": 0, "workouts": 0, "last_workout": None, "notes": 0, "imported_at": None,
         "auto_imported": None, "download": None, "updated": None, "progress_from": None,
     }
+
+
+def test_pages_stamp_their_scripts_so_updates_cant_mix(tmp_path, monkeypatch):
+    """An old common.js with a new page would break the app."""
+    import re
+
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    monkeypatch.setenv("COACH_DB", str(tmp_path / "test.db"))
+    client = TestClient(app)
+    for path in ("/", "/plan", "/progress", "/coach", "/settings", "/food"):
+        r = client.get(path)
+        links = re.findall(r'"(/static/[^"]+\.(?:js|css)[^"]*)"', r.text)
+        assert links and all("?v=" in link for link in links), path
+        assert r.headers["cache-control"] == "no-cache"
+    assert "immutable" in client.get(links[0]).headers["cache-control"]
+    assert client.get("/static/common.js").headers["cache-control"] == "no-cache"

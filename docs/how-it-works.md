@@ -646,6 +646,8 @@ One row per day in `checkins`: `done`, `skipped` (with a reason from a fixed lis
 
 **Strong beats a check-in.** If Strong has sets for that day, the sets decide. A check-in fills the gap until you upload (`marked_only` in `week_summary`).
 
+**Since 30 Dec 2026 the app no longer asks "Did you do it?"** Uploading the workout already answers that. Today says *Not uploaded yet* (with Add) or *Done · 21 sets*; the only thing you still tell it by hand is a skip and why.
+
 ### Smarter planned vs done (`week.matches_plan`)
 Before, a workout only counted if it shared an exercise name with the plan. Now each exercise gets a kind (`exercise_kind`: legs / push / pull / core) from words in its name, and a workout matches if it shares an exercise **or** at least half of it is the planned day's kind. Order matters in `_KIND_WORDS`: "Leg Raise" has "leg" in it but is core, and "Reverse Fly" has "fly" but is back work, so the specific words are checked first.
 
@@ -810,6 +812,24 @@ before the photo is shrunk on a canvas (which throws EXIF away).
   on for inputs and `.sheet-text` / `.selectable` (text meant to be copied).
 - No grey tap flash, no focus ring after a tap, the bounce area shows the app's background, and
   tab switches cross-fade with `@view-transition` (the tab bar stays still).
+
+## 18d. The polish round (30 Dec 2026)
+
+**The Week page** shows one day at a time: tap a day in the strip, or swipe. `/api/week-summary` adds a `workout` (your real sets and PRs) to each day you lifted, and `loggedHtml()` puts it next to the plan. That's added in the route and not in `week.week_summary()`, because the coach's prompt uses that function and would grow for nothing.
+
+**Why half the screen went black:** one long name ("Legs A (moved from Sunday)") stretched its column, the strip got wider than the phone, and the empty extra width was the background. A grid column of `1fr` is never narrower than its content; `minmax(0, 1fr)` is. `overflow-x: clip` on the page is the safety net.
+
+**One sheet engine** (`openSheet` in `common.js`) for every slide-up panel. `guard: true` = there's typed work in it, so a stray tap outside doesn't close it.
+
+**Small helpers worth knowing:** `busy(button, fn)` (can't be tapped twice, says "Saving…"), `onReturn(fn)` (refresh when you come back to the app), `onSwipe`, `countTo` (rolling numbers), `haptic()`.
+
+**Holding a food:** the row sinks in while you press (`.holding`), springs back when it fires (`.popped`), and the food's picture pops up in the menu. Vibration is a bonus: iPhone Safari has no vibration API, and `haptic()` uses a trick with a hidden iOS switch that newer versions may ignore.
+
+**A bug worth remembering:** `.reveal` used to set `opacity: 0` and let the animation's end state (`forwards`) keep it visible. An element runs whatever `animation` says *now*, so adding a slide animation dropped the first one and the food list vanished. Now things are visible by default, and only the animation's start is hidden (`backwards`).
+
+**Updates can't mix:** `page()` in `main.py` stamps each script and style link with its file's version (`common.js?v=…`). A new version = a new address, so a cached old script can't meet a new page.
+
+**Motion rules:** short (0.2–0.5 s), only to show where something came from or that a tap worked, and all off with iOS's Reduce Motion.
 
 ## 19. File map and reading order
 

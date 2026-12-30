@@ -5,6 +5,7 @@ Then open:    http://127.0.0.1:8000
 """
 
 import datetime
+import re
 import os
 import threading
 from contextlib import asynccontextmanager
@@ -16,7 +17,7 @@ import uvicorn
 from dotenv import load_dotenv
 from fastapi import FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
@@ -62,6 +63,27 @@ app = FastAPI(title="Personal Coach", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
+def page(name: str) -> HTMLResponse:
+    """A page, with every script and style link stamped with its file's version
+    ("common.js?v=18f3a…"). After an update the address changes, so neither the phone nor
+    Cloudflare can mix yesterday's script with today's page (they'd break each other)."""
+    def stamp(m: re.Match) -> str:
+        f = STATIC_DIR / m.group(1)
+        return f'"/static/{m.group(1)}?v={f.stat().st_mtime_ns:x}"' if f.exists() else m.group(0)
+    html = re.sub(r'"/static/([\w.-]+\.(?:js|css))"', stamp, (STATIC_DIR / name).read_text(encoding="utf-8"))
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})     # always ask for the newest page
+
+
+@app.middleware("http")
+async def static_caching(request: Request, call_next):
+    """A stamped file never changes, so the phone may keep it for good. Others: check first."""
+    response = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = ("private, max-age=31536000, immutable"
+                                             if "v" in request.query_params else "no-cache")
+    return response
+
+
 @app.middleware("http")
 async def no_cross_site_changes(request: Request, call_next):
     """Refuse changes sent by OTHER websites. Now that the app has a public address, a page
@@ -102,39 +124,39 @@ async def unexpected_error(request: Request, exc: Exception):
 
 
 @app.get("/")
-def index() -> FileResponse:
+def index() -> HTMLResponse:
     """The home page: today's workout first, then quick actions and data."""
-    return FileResponse(STATIC_DIR / "index.html")
+    return page("index.html")
 
 
 @app.get("/plan")
-def plan_page() -> FileResponse:
+def plan_page() -> HTMLResponse:
     """The whole week's plan, Sunday to Saturday."""
-    return FileResponse(STATIC_DIR / "plan.html")
+    return page("plan.html")
 
 
 @app.get("/progress")
-def progress_page() -> FileResponse:
+def progress_page() -> HTMLResponse:
     """Lift progress, stalled lifts, bodyweight and recovery trends."""
-    return FileResponse(STATIC_DIR / "progress.html")
+    return page("progress.html")
 
 
 @app.get("/coach")
-def coach_page() -> FileResponse:
+def coach_page() -> HTMLResponse:
     """Weekly review and Ask coach."""
-    return FileResponse(STATIC_DIR / "coach.html")
+    return page("coach.html")
 
 
 @app.get("/settings")
-def settings_page() -> FileResponse:
+def settings_page() -> HTMLResponse:
     """Theme, Strong import and Garmin sync."""
-    return FileResponse(STATIC_DIR / "settings.html")
+    return page("settings.html")
 
 
 @app.get("/food")
-def food_page() -> FileResponse:
+def food_page() -> HTMLResponse:
     """The Food tab: log meals, scan barcodes, photo a plate."""
-    return FileResponse(STATIC_DIR / "food.html")
+    return page("food.html")
 
 
 @app.get("/api/health")
@@ -277,10 +299,19 @@ def get_readiness():
 
 @app.get("/api/week-summary")
 def get_week_summary(day: date | None = None):
-    """Planned vs done for the week containing `day` (default: this week)."""
+    """Planned vs done for the week containing `day` (default: this week).
+    Days with a Strong workout also get `workout`: every set you did, PRs and notes.
+    (Added here and not in week_summary, which the coach's prompt uses: it would only get longer.)"""
     conn = db.connect()
     try:
-        return week.week_summary(conn, day or date.today(), date.today())
+        s = week.week_summary(conn, day or date.today(), date.today())
+        lifted = [d for d in s["days"] if d["lifted"]]
+        if lifted:
+            start = date.fromisoformat(s["week_start"])
+            prs = progress.personal_records(conn, start, start + timedelta(days=6))
+            for d in lifted:
+                d["workout"] = progress.workout_summary(conn, date.fromisoformat(d["date"]), prs)
+        return s
     finally:
         conn.close()
 

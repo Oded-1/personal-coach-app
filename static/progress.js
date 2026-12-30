@@ -25,11 +25,15 @@ function drawRange() {
     b.setAttribute("aria-pressed", String(Number(b.dataset.days) === rangeDays)));
 }
 
+let liftAsked = 0;                 // only the newest pick gets drawn
+
 async function loadLift() {
   const exercise = $("exercise").value;
   if (!exercise) return;
+  const mine = ++liftAsked;
   try { localStorage.setItem("exercise", exercise); } catch {}
   const r = await api(`/api/progress/lift?exercise=${encodeURIComponent(exercise)}&days=${rangeDays}`);
+  if (mine !== liftAsked) return;
   const pts = r.sessions.map((s) => ({ date: s.date, value: s.e1rm, set: s }));
 
   const best = pts.length ? pts.reduce((a, b) => (b.value > a.value ? b : a)) : null;
@@ -51,30 +55,46 @@ async function loadLift() {
     <div><div class="v">${pts.length}</div><div class="k">Sessions</div></div>` : "";
 }
 
+// Long lists show their first 3 rows; the rest folds open.
+function foldList(rows, what) {
+  if (rows.length <= 4) return rows.join("");
+  return rows.slice(0, 3).join("") + `<details class="more"><summary>Show all ${rows.length}${what ? ` ${what}` : ""}</summary>${rows.slice(3).join("")}</details>`;
+}
+
+// Tapping a lift anywhere on the page shows its chart.
+function wireLiftRows(card) {
+  card.querySelectorAll("[data-ex]").forEach((row) => {
+    row.onclick = () => {
+      const has = [...$("exercise").options].some((o) => o.value === row.dataset.ex);
+      if (!has) { toast("Not enough sessions for a chart yet"); return; }
+      $("exercise").value = row.dataset.ex;
+      loadLift().catch((err) => toast(err.message, "bad"));
+      $("lifts").scrollIntoView({ behavior: calm.matches ? "auto" : "smooth", block: "start" });
+    };
+  });
+}
+
 // --- recent PRs -------------------------------------------------------------------------------
 
 async function loadPRs() {
-  const prs = await api("/api/progress/prs?days=30");
+  const all = await api("/api/progress/prs?days=30");
+  // Newest first, and only the newest per exercise: beating it twice is still one lift.
+  const seen = new Set();
+  const prs = all.filter((p) => !seen.has(p.exercise) && seen.add(p.exercise));
   const card = $("prs");
   if (!prs.length) {
     card.innerHTML = '<div class="row"><span class="secondary">No new bests in the last 30 days. Time to beat one.</span></div>';
     return;
   }
-  card.innerHTML = prs.slice(0, 10).map((p) => `
-    <div class="row stalled-row" data-ex="${esc(p.exercise)}" role="button" tabindex="0">
+  card.innerHTML = foldList(prs.map((p) => `
+    <button class="row stalled-row" type="button" data-ex="${attr(p.exercise)}">
       <div>
         <div class="what">${esc(p.exercise)}</div>
-        <div class="sub">${esc(p.set)} → est. 1RM ${p.e1rm} kg (was ${p.previous_e1rm}, ${esc(p.previous_set)})</div>
+        <div class="sub">${esc(p.set)} · 1RM ${p.e1rm}, was ${p.previous_e1rm}</div>
       </div>
       <span class="value positive">${niceDate(p.date, { day: "numeric", month: "short" })}</span>
-    </div>`).join("");
-  card.querySelectorAll(".stalled-row").forEach((row) => {
-    row.onclick = () => {
-      $("exercise").value = row.dataset.ex;
-      loadLift();
-      $("lifts").scrollIntoView({ behavior: "smooth", block: "start" });
-    };
-  });
+    </button>`), "PRs");
+  wireLiftRows(card);
 }
 
 // --- stalled lifts ----------------------------------------------------------------------------
@@ -86,21 +106,15 @@ async function loadStalled() {
     card.innerHTML = '<div class="row"><span class="positive">Every lift you train has hit a new best in the last 3 weeks.</span></div>';
     return;
   }
-  card.innerHTML = list.map((s) => `
-    <div class="row stalled-row" data-ex="${esc(s.exercise)}" role="button" tabindex="0">
+  card.innerHTML = foldList(list.map((s) => `
+    <button class="row stalled-row" type="button" data-ex="${attr(s.exercise)}">
       <div>
         <div class="what">${esc(s.exercise)}</div>
-        <div class="sub">Best ${s.best_e1rm} kg on ${niceDate(s.best_date)} · latest ${s.last_e1rm} kg</div>
+        <div class="sub">Best ${s.best_e1rm} kg on ${niceDate(s.best_date, { day: "numeric", month: "short" })}, now ${s.last_e1rm}</div>
       </div>
       <span class="value negative">${s.days_since_best} days</span>
-    </div>`).join("");
-  card.querySelectorAll(".stalled-row").forEach((row) => {
-    row.onclick = () => {
-      $("exercise").value = row.dataset.ex;
-      loadLift();
-      $("lifts").scrollIntoView({ behavior: "smooth", block: "start" });
-    };
-  });
+    </button>`), "stalled lifts");
+  wireLiftRows(card);
 }
 
 // --- runs ----------------------------------------------------------------------------------------
@@ -111,7 +125,7 @@ async function loadRuns() {
   const runs = await api("/api/runs?days=120");
   const withEff = runs.filter((r) => r.m_per_beat);
   scrubChart($("eff-chart"), withEff.map((r) => ({ date: r.date, value: r.m_per_beat, run: r })), {
-    type: "line", unit: "m/beat", decimals: 2, label: "Running efficiency",
+    type: "line", unit: "m per beat", decimals: 2, label: "Running efficiency",
     summary: withEff.length ? { value: withEff[withEff.length - 1].m_per_beat, label: "Efficiency · latest run" } : null,
     detail: (p) => `${p.run.km} km at ${p.run.pace}/km, ${p.run.avg_hr} bpm`,
     emptyText: "No runs with heart rate yet",
@@ -122,17 +136,17 @@ async function loadRuns() {
     list.innerHTML = '<div class="run-row"><span class="secondary">No runs in the last 120 days.</span></div>';
     return;
   }
-  list.innerHTML = [...runs].reverse().slice(0, 12).map((r) => {
+  list.innerHTML = foldList([...runs].reverse().slice(0, 12).map((r) => {
     const zones = r.zones_pct
       ? `<div class="zonebar">${r.zones_pct.map((z, i) => `<span class="z${i + 1}" style="width:${z}%"></span>`).join("")}</div>` : "";
     const planned = r.planned ? PLANNED_LABEL[r.planned] : "Unplanned";
     const flag = r.too_hard ? ` · <span class="flag">too hard: avg ${r.avg_hr} over the ${r.hr_cap} cap</span>` : "";
     return `<div class="run-row">
       <div class="top"><strong>${niceDate(r.date)}</strong><span>${r.km} km · ${r.pace}/km</span></div>
-      <div class="sub">${planned} · ${r.avg_hr ?? "–"} bpm avg${r.avg_hr_zone ? ` (${r.avg_hr_zone})` : ""}${r.cadence ? ` · ${r.cadence} spm` : ""}${flag}</div>
+      <div class="sub">${planned} · ${r.avg_hr ?? "–"} bpm avg${r.avg_hr_zone ? ` (${r.avg_hr_zone})` : ""}${r.cadence ? ` · ${r.cadence} steps/min` : ""}${flag}</div>
       ${zones}
     </div>`;
-  }).join("");
+  }), "runs");
 }
 
 // --- bodyweight --------------------------------------------------------------------------------
@@ -149,7 +163,7 @@ async function loadBodyweight() {
   });
   if (data.change_7d != null) {
     const c = data.change_7d;
-    const verdict = c >= 0.25 ? "On track." : c > 0 ? "Gaining, but slowly. Eat a bit more." : "Not gaining. Eat more.";
+    const verdict = c > 0.4 ? "Faster than planned: more of it will be fat." : c >= 0.25 ? "On track." : c > 0 ? "Gaining, but slowly. Eat a bit more." : "Not gaining. Eat more.";
     $("bw-footer").textContent = `${c > 0 ? "+" : ""}${c.toFixed(2)} kg vs last week. ${verdict} Goal: +0.25–0.4 kg a week.`;
   }
 
@@ -208,14 +222,33 @@ async function loadRecovery() {
 
 tabbar("progress");
 drawRange();
+$("exercise-chev").innerHTML = icon("right", 14);
+const showLift = () => loadLift().catch((err) => toast(err.message, "bad"));
 document.querySelectorAll("#range button").forEach((b) => {
-  b.addEventListener("click", () => { rangeDays = Number(b.dataset.days); drawRange(); loadLift(); });
+  b.addEventListener("click", () => { rangeDays = Number(b.dataset.days); drawRange(); showLift(); });
 });
-$("exercise").addEventListener("change", loadLift);
+$("exercise").addEventListener("change", showLift);
 
-loadExercises().then(loadLift).catch((err) => toast(err.message, "bad"));
-loadPRs().catch((err) => toast(err.message, "bad"));
-loadStalled().catch((err) => toast(err.message, "bad"));
-loadRuns().catch((err) => toast(err.message, "bad"));
-loadBodyweight().catch((err) => toast(err.message, "bad"));
-loadRecovery().catch((err) => toast(err.message, "bad"));
+// Load one part of the page. If it fails, that card says so and offers another try; what was
+// already on screen stays there.
+async function part(id, load) {
+  try {
+    await load();
+    $(id).dataset.ok = "1";
+  } catch (err) {
+    if ($(id).dataset.ok) { toast(err.message, "bad"); return; }
+    $(id).innerHTML = `<button class="row row-button retry" type="button">Couldn't load. Tap to try again</button>`;
+    $(id).querySelector("button").onclick = () => part(id, load);
+  }
+}
+
+function loadAll() {
+  part("lift-chart", async () => { if (!$("lift-chart").dataset.ok) await loadExercises(); await loadLift(); });
+  part("prs", loadPRs);
+  part("stalled", loadStalled);
+  part("run-list", loadRuns);
+  part("bw-chart", loadBodyweight);
+  part("sleep-chart", loadRecovery);
+}
+loadAll();
+onReturn(loadAll, 10);

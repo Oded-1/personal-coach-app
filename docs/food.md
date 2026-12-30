@@ -118,7 +118,7 @@ Top → bottom:
 1. Header "Food", date line with ‹ › to change day (defaults today).
 2. **Totals card:** two bars, kcal `1,940 / 2,800` and protein `118 / 150 g`, carbs/fat as small text.
 3. **Action row** (big round icon buttons, one row): 🎤 Voice · 📷 Photo · ▦ Scan · 🔍 Search · ⧉ Copy · ＋ Quick.
-4. **Today's entries** grouped by meal; each row: name, grams, kcal, protein. Tap a row → edit sheet (grams stepper ±10 / ±50, meal, delete). Each row has a small picture on the left, picked from the name (`static/food-icons.js`: first matching word rule wins, no match = a plate). **Hold a row** → "Copy to today" (same meal, grams and numbers, with Undo) or "Select more" → tick others → "Copy N to today".
+4. **Today's entries** grouped by meal; each row: name, grams, kcal, protein. Tap a row → edit sheet (grams stepper ±10 / ±50, meal, delete). Each row has a small picture on the left, picked from the name (`static/food-icons.js`: first matching word rule wins, no match = a plate). **Swipe the list sideways** to change day. **Hold a row** (it sinks in, then pops) → "Copy to today" (same meal, grams and numbers, with Undo) or "Select more" → tick others → "Copy N to today".
 5. **Last 7 days:** small bar chart of kcal vs target + protein, with 7-day averages.
 
 Sheets (bottom sheets, one at a time):

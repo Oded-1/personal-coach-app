@@ -17,67 +17,59 @@
 </head>
 <body>
   <main class="page">
-    <header class="header reveal">
-      <!-- iOS-style back link: Week is now opened from Today (its tab became Food) -->
+    <header class="header week-head reveal">
+      <!-- iOS-style back link: Week is opened from Today -->
       <a class="back-link" href="/"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Today</a>
-      <p class="eyebrow" id="source">&nbsp;</p>
-      <h1 class="large-title">Week</h1>
+      <div class="title-row">
+        <div>
+          <h1 class="large-title" id="week-title">Week</h1>
+          <p class="week-range" id="range">&nbsp;</p>
+        </div>
+        <div class="buttons">
+          <button class="button" id="prev" type="button" aria-label="Previous week"></button>
+          <button class="button" id="next" type="button" aria-label="Next week"></button>
+        </div>
+      </div>
     </header>
 
-    <div class="week-nav reveal" style="--i: 1">
-      <span class="range" id="range">&nbsp;</span>
-      <div class="buttons">
-        <button class="button" id="prev" type="button" aria-label="Previous week"></button>
-        <button class="button text" id="this-week" type="button">Today</button>
-        <button class="button" id="next" type="button" aria-label="Next week"></button>
-      </div>
-    </div>
-
-    <!-- Sunday → Saturday, Calendar style: tap a day to jump to it.
-         The small dot under each date: green = done, red = missed, ring = to do. -->
-    <nav class="strip" id="strip" aria-label="Days of the week"></nav>
+    <!-- Sunday → Saturday. Tap a day (or swipe the card below) and only that day shows.
+         The dot under each date: green = done, red = missed, orange = skipped/other, ring = to do. -->
+    <nav class="strip reveal" id="strip" aria-label="Days of the week" style="--i: 1"></nav>
 
     <section class="section" id="proposal-banner" hidden>
       <a class="card banner" href="/coach" style="color: inherit">
         <div>
           <div style="font-weight: 600">Your coach proposed a plan</div>
-          <p class="footnote">Review the changes and apply them on the Coach tab.</p>
+          <p class="footnote">Review the changes and apply them.</p>
         </div>
         <span class="button filled">Review</span>
       </a>
     </section>
 
-    <!-- Send this week's plan to the Garmin watch (via intervals.icu) -->
-    <section class="section reveal watch-card" style="--i: 2" id="watch-section">
-      <h2 class="section-header">On your watch</h2>
-      <div class="card">
-        <div class="row">
-          <span class="watch-state" id="watch-state">&nbsp;</span>
-        </div>
-        <div class="padded" style="padding: 4px 16px 16px">
-          <button class="button filled large" id="send-btn" type="button">Send week to Garmin</button>
-        </div>
+    <!-- The picked day: what you did (Strong + Garmin) next to the plan -->
+    <section class="section reveal" style="--i: 2">
+      <h2 class="section-header" id="day-head"><span>&nbsp;</span></h2>
+      <div id="day" aria-live="polite">
+        <div class="card padded"><span class="skeleton" style="width: 45%; height: 24px"></span><span class="skeleton" style="width: 70%"></span><span class="skeleton"></span></div>
       </div>
-      <p class="section-footer" id="watch-footer">Runs arrive as step-by-step workouts with heart-rate targets; gym days as named workouts with your exercises. Your watch picks them up on its next sync.</p>
     </section>
 
+    <!-- The whole week, small -->
     <section class="section reveal" style="--i: 3">
-      <h2 class="section-header">Planned vs done</h2>
+      <h2 class="section-header">The week</h2>
       <div class="card">
         <div class="progress-rows" id="week-rows"><span class="skeleton"></span></div>
-        <div class="banner" id="upload-banner" hidden style="border-top: 0.5px solid var(--separator)">
-          <p>Some days look missed. Trained? Upload your Strong export.</p>
-          <a class="button" href="/settings">Upload</a>
+        <div class="row line" id="watch-row">
+          <span class="watch-state footnote" id="watch-state">&nbsp;</span>
+          <button class="button small" id="send-btn" type="button" hidden>Send</button>
         </div>
+        <details id="rules-section" hidden>
+          <summary>This week's rules</summary>
+          <ul class="rules" id="rules"></ul>
+        </details>
       </div>
+      <p class="section-footer" id="source">&nbsp;</p>
     </section>
-
-    <section class="section reveal" id="rules-section" style="--i: 3">
-      <h2 class="section-header">This week's rules</h2>
-      <div class="card"><ul class="rules" id="rules"></ul></div>
-    </section>
-
-    <div id="days"></div>
   </main>
 
   <script src="/static/common.js"></script>

@@ -66,7 +66,9 @@ Single user (me). Runs on my Mac, or 24/7 on my own free Google Cloud VM (e2-mic
 - **Strong → app without copy-paste:** an iPhone Shortcut "Send to Coach" in Strong's share sheet posts the workout to `/api/strong/workout` (`docs/phone-shortcuts.md`). Strong freshness counts shared workouts, not just CSV exports.
 - **Progress start date:** Settings → Strong workouts → "Progress counts from" (kv `progress_from`, set to **1 Nov 2026**). Charts, PRs, stalled lifts and the coach's lift view ignore older sets; nothing is deleted.
 - **Heart-rate zones are % of LTHR** (`app/zones.py`, Garmin's edges), see Runs above and the intervals.icu section.
-- Today card: check-in buttons at the top; a subtle "✓ Done · Logged in Strong" line and a green pill for a finished run.
+- Today card: no "Did you do it?" (uploading the workout answers it). It says "Not uploaded yet" + Add, or "Done · 21 sets" with what I did next to the plan; "Not training today?" = skip + reason. Green pill for a finished run.
+- **Week page (30 Dec 2026):** one day at a time (tap or swipe), past days show the sets I actually did, never wider than the screen.
+- **Polish rules:** small, intuitive animations only (don't overdo it), tap targets ≥ 44 px, no developer words in the UI, long lists folded, every failure says so and offers Try again.
 
 **Later:** scheduled automatic weekly review.
 
@@ -97,7 +99,7 @@ Single user (me). Runs on my Mac, or 24/7 on my own free Google Cloud VM (e2-mic
 ### Lifts and bodyweight
 - **Lifts come from the Strong app's CSV export** (Strong → Settings → Export Data). It's the source of truth for sets/reps/weight; Garmin's strength data is unreliable (exercise names are guessed). Columns: `Date, Workout Name, Duration, Exercise Name, Set Order, Weight, Reps, Distance, Seconds, RPE`. Weights are in kg. With notes turned on, the export also has `Notes` and `Workout Notes` columns (imported into `strong_notes`; the coach reads them). Single workouts can also be pasted as Strong's shared text. Gotchas: `Set Order` can be `W`/`D`/`F` (warm-up/drop/failure), not just numbers; weight 0 = bodyweight exercise; `Duration` is unreliable (forgot-to-end workouts show 18h+).
 - **Bodyweight** is entered in the app (weigh-in button).
-- **Check-ins:** each day can be marked done / skipped (with a reason) / swapped. Strong data beats a check-in.
+- **Check-ins:** a day can be marked skipped (with a reason); older ones may be done / swapped. Strong data beats a check-in.
 - **Each week keeps its own plan:** the current week's plan is saved the first time the app sees that week, so applying a new plan never rewrites history. A week with no saved plan carries over the latest earlier one (then `app/seed_plan.json`).
 
 ## Coach integration (no API credits)

@@ -8,58 +8,16 @@ $("date-line").textContent = new Date().toLocaleDateString("en-GB", {
 
 // --- 1. today's workout ---------------------------------------------------------------------
 
-const REASON_LABEL = { tired: "Tired", sick: "Sick", no_time: "No time", sore: "Sore", injury: "Injury", other: "Other" };
-let skipOpen = false;
-
-// What you actually did today, from Strong: each exercise, its sets, PRs and your notes.
-function loggedHtml(w) {
-  const prs = w.prs.length ? ` · 🏆 ${w.prs.length} PR${w.prs.length > 1 ? "s" : ""}` : "";
-  // One green line on top: noticeable, not shouting. The details follow.
-  return `<div class="logged-banner"><span class="done">✓ Done</span> · Logged in Strong · ${w.set_count} sets${prs}</div>
-    <div class="logged">
-    <ul>${w.exercises.map((e) => `<li>${esc(e.exercise)}${prBadge(e.pr)}<div class="sets">${esc(e.sets.join(", "))}</div></li>`).join("")}</ul>
-    ${w.notes.map((n) => `<p class="note-line">📝 ${n.exercise ? `${esc(n.exercise)}: ` : ""}${esc(n.note)}</p>`).join("")}
-  </div>`;
-}
-
-// "Did you do today's workout?" Done / Skipped (why?) / Did something else.
-function checkinHtml(day, log) {
-  if (log.workout) return "";                       // Strong already shows it was done
-  // Run-only day: Garmin marks the run done when the watch syncs, so no "Did you do it?".
-  if (!day.lifts.length && day.runs.length) return "";
-  const c = log.checkin;
-  if (c) {
-    const text = c.status === "done" ? '<span class="ok">✓ Marked done</span> <span class="secondary footnote">Upload Strong to log the sets</span>'
-      : c.status === "skipped" ? `<span class="skip">Skipped${c.reason ? ` · ${REASON_LABEL[c.reason] || c.reason}` : ""}</span>${c.note ? ` <span class="secondary footnote">${esc(c.note)}</span>` : ""}`
-      : '<span class="skip">Did something else</span>';
-    return `<div class="checkin"><div class="state"><div>${text}</div><button class="button" type="button" data-undo>Undo</button></div></div>`;
+// One line under the title: where today's workout stands. Strong tells us when it's done, so
+// there's nothing to tick off by hand; only a skip (with its reason) comes from you.
+function stateHtml(day, log) {
+  if (log.workout) return loggedBanner(log.workout);
+  if (!day.lifts.length) return "";                   // rest or a run: Garmin marks runs by itself
+  if (log.checkin?.status === "skipped") {
+    const why = [REASON_LABEL[log.checkin.reason], log.checkin.note].filter(Boolean).map(esc).join(" · ");
+    return `<div class="state-line skip"><span><strong>Skipped</strong>${why ? ` · ${why}` : ""}</span><button class="button small" type="button" data-undo>Undo</button></div>`;
   }
-  const isRest = !day.lifts.length && !day.runs.length;
-  if (isRest) return "";
-  return `<div class="checkin">
-    <p class="q">Did you do it?</p>
-    <div class="btns">
-      <button class="button filled" type="button" data-check="done">Done ✓</button>
-      <button class="button" type="button" data-check="skipped">Skipped</button>
-      <button class="button" type="button" data-check="swapped">Did something else</button>
-    </div>
-    ${skipOpen ? `<div class="reasons">${Object.entries(REASON_LABEL).map(([k, v]) => `<button class="chip-btn" type="button" data-reason="${k}">${v}</button>`).join("")}</div>
-      <input class="note" id="skip-note" placeholder="Anything to add? (optional)" maxlength="200">` : ""}
-  </div>`;
-}
-
-async function checkIn(status, reason = null) {
-  try {
-    const note = $("skip-note")?.value || null;
-    await api("/api/checkin", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status, reason, note }) });
-    skipOpen = false;
-    toast(status === "done" ? "Marked done. Upload Strong when you can." : status === "skipped" ? "Noted. Your coach will see why." : "Noted.");
-    loadToday();
-    loadWeek();
-  } catch (err) {
-    toast(err.message, "bad");
-  }
+  return `<div class="state-line"><span class="ring"></span><span>Not uploaded yet</span><button class="button small" type="button" data-add>Add</button></div>`;
 }
 
 // Planned runs show as blue "Easy run" pills under the title. Once Garmin has a run for
@@ -82,29 +40,31 @@ async function loadToday() {
     const planned = dayHtml(t.day);
     let body;
     if (log.workout) {
-      // Done: show what you did first; the plan folds away underneath.
-      body = loggedHtml(log.workout) + (planned ? `<details><summary>Show the plan</summary>${planned}</details>` : "");
+      // Done: what you did, next to the plan. A completely different workout: the plan folds away below.
+      const names = new Set(t.day.lifts.map((l) => l.exercise.toLowerCase()));
+      const same = log.workout.exercises.some((e) => names.has(e.exercise.toLowerCase()));
+      body = loggedHtml(log.workout, same ? t.day : null);
+      if (same) body += dayHtml({ ...t.day, lifts: [], notes: "" });      // a run planned for the same day
+      else if (planned) body += `<details><summary>Show the plan</summary>${planned}</details>`;
     } else {
       body = (rest ? '<p class="rest-message">Nothing to lift today. Eat well and sleep early.</p>' : "") + planned;
+      if (t.day.lifts.length && !log.checkin) body += '<button class="row row-button quiet" type="button" data-skip>Not training today?</button>';
     }
-    // Check-in right under the title (not below a long plan), so you see it without scrolling.
-    card.innerHTML = workoutHeadHtml(t.day) + checkinHtml(t.day, log) + body;
+    card.innerHTML = workoutHeadHtml(t.day) + stateHtml(t.day, log) + body;
     markRunsDone(card, log.runs);
-    card.querySelectorAll("[data-check]").forEach((b) => {
-      b.onclick = () => {
-        if (b.dataset.check === "skipped") { skipOpen = !skipOpen; loadToday(); return; }
-        checkIn(b.dataset.check);
-      };
-    });
-    card.querySelectorAll("[data-reason]").forEach((b) => { b.onclick = () => checkIn("skipped", b.dataset.reason); });
-    card.querySelector("[data-undo]")?.addEventListener("click", async () => {
-      await api(`/api/checkin/${isoDate(new Date())}`, { method: "DELETE" }).catch((e) => toast(e.message, "bad"));
-      loadToday();
-      loadWeek();
+    const again = () => { loadToday(); loadWeek(); };
+    card.querySelector("[data-add]")?.addEventListener("click", () => openLogWorkout(again));
+    card.querySelector("[data-skip]")?.addEventListener("click", () => openSkipSheet(t.date, shortTitle(t.day.title), again));
+    card.querySelector("[data-undo]")?.addEventListener("click", async (e) => {
+      e.target.disabled = true;
+      await api(`/api/checkin/${t.date}`, { method: "DELETE" }).catch((err) => toast(err.message, "bad"));
+      again();
     });
   } catch (err) {
-    card.innerHTML = `<div class="workout-head"><h2 class="workout-title">No plan</h2>
-      <p class="workout-focus">${esc(err.message)}</p></div>`;
+    if (card.querySelector(".state-line, .exercises, .logged-list")) return;     // a refresh failed: keep what's there
+    card.innerHTML = `<div class="workout-head"><h2 class="workout-title">Couldn't load today</h2>
+      <p class="workout-focus">${esc(err.message)}</p></div><button class="row row-button" type="button">Try again</button>`;
+    card.querySelector("button").onclick = loadToday;
   }
 }
 
@@ -167,6 +127,7 @@ async function syncNow() {
     $("sync-status").textContent = timeAgo(r.last_synced, "Synced ");
     toast(`Synced ${r.counts.activities} activities and ${r.counts.sleep} nights`);
     loadReadiness();     // new sleep/HRV data may change today's call
+    loadToday();         // a run just synced ticks itself off
     loadWeek();
   } catch (err) {
     toast(err.message, "bad");
@@ -202,6 +163,7 @@ async function saveWeight(event) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ weight_kg: parseFloat(input.value) }),
     });
+    haptic("success");
     toast(`Saved ${data.saved.weight_kg.toFixed(1)} kg`);
     input.value = "";
     input.blur(); // close the phone keyboard
@@ -226,21 +188,25 @@ function foodBar(label, done, target, unit = "") {
   </div>`;
 }
 
-// Kcal + protein so far today. Anything going wrong (no data, endpoint missing, offline)
-// just shows "Nothing logged yet": this card must never break the Today page.
+// Kcal + protein so far today. A failure here must never break the Today page.
 async function loadFood() {
   const rows = $("food-rows");
   const extra = $("food-extra");
   try {
     const d = await api(`/api/food/day?date=${isoDate(new Date())}`);
-    if (!d.entries || !d.entries.length) throw new Error("empty");
+    if (!d.entries || !d.entries.length) {
+      rows.hidden = true;
+      extra.textContent = "Nothing logged yet";
+      return;
+    }
     const t = d.totals, target = d.targets || { kcal: 2800, protein: 150 };
     rows.hidden = false;
     rows.innerHTML = foodBar("Calories", t.kcal, target.kcal) + foodBar("Protein", t.protein, target.protein, " g");
     extra.textContent = `Carbs ${fmt(t.carbs || 0)} g · Fat ${fmt(t.fat || 0)} g`;
   } catch {
+    if (rows.querySelector(".track")) return;       // keep the numbers we had
     rows.hidden = true;
-    extra.textContent = "Nothing logged yet";
+    extra.textContent = "Couldn't load your food";
   }
 }
 
@@ -278,19 +244,11 @@ async function loadReadiness() {
 
 // --- 4. this week ------------------------------------------------------------------------------
 
-function progressRow(label, done, planned) {
-  const pct = planned ? Math.min(100, (done / planned) * 100) : 0;
-  return `<div>
-    <div class="prow-top"><span>${label}</span><span class="count">${done} of ${planned}</span></div>
-    <div class="track"><span style="width: ${pct}%"></span></div>
-  </div>`;
-}
-
 async function loadWeek() {
   try {
     const w = await api("/api/week-summary");
     $("week-rows").innerHTML = progressRow("Lifting sessions", w.lifts.done, w.lifts.planned) +
-                               progressRow("Runs", w.runs.done, w.runs.planned);
+                               (w.runs.planned || w.runs.done ? progressRow("Runs", w.runs.done, w.runs.planned) : "");
     $("week-footer").textContent = w.maybe_not_uploaded
       ? "Some days look missed. If you trained, upload your Strong export in Settings."
       : w.last_strong_workout
@@ -333,11 +291,14 @@ async function autoSync() {
     drawSyncButton(true);
     $("sync-status").textContent = "Syncing…";
     const wait = async () => {
-      const s = await api("/api/sync");
+      let s;
+      try { s = await api("/api/sync"); }
+      catch { drawSyncButton(false); loadSyncStatus(); return; }      // lost the connection mid-sync
       if (s.running) { setTimeout(wait, 2500); return; }
       drawSyncButton(false);
       $("sync-status").textContent = timeAgo(s.last_synced, "Synced ");
       loadReadiness();
+      loadToday();
       loadWeek();
     };
     setTimeout(wait, 2500);
@@ -352,15 +313,17 @@ $("log-workout").addEventListener("click", () => openLogWorkout(() => { loadToda
 // The whole Food card opens the Food tab; the "+ Food" link inside is its own link.
 $("food-card").addEventListener("click", (e) => { if (!e.target.closest("a")) location.href = "/food"; });
 $("food-card").addEventListener("keydown", (e) => { if (e.key === "Enter") location.href = "/food"; });
-loadNudges();
-loadToday();
-loadFood();
-loadSyncStatus();
-autoSync();
-api("/api/bodyweight").then(drawWeighFooter).catch(() => {});
-loadReadiness();
-loadWeek();
-loadCoachBanner();
-api("/api/health")
-  .then(() => { $("health").textContent = "Server online"; })
-  .catch(() => { $("health").textContent = "Server unreachable"; $("health").className = "negative"; });
+function loadAll() {
+  loadNudges();
+  loadToday();
+  loadFood();
+  loadSyncStatus();
+  autoSync();
+  api("/api/bodyweight").then(drawWeighFooter).catch(() => {});
+  loadReadiness();
+  loadWeek();
+  loadCoachBanner();
+  api("/api/health").then(() => { $("health").hidden = true; }).catch(() => { $("health").hidden = false; });
+}
+loadAll();
+onReturn(loadAll);        // back from Strong or the gym: a workout you just sent shows up by itself

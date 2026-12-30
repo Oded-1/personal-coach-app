@@ -28,68 +28,7 @@
       <p class="section-footer">This list disappears once everything's done.</p>
     </section>
 
-    <section class="section reveal" style="--i: 1">
-      <h2 class="section-header">Appearance</h2>
-      <div class="card padded">
-        <div class="segmented" role="group" aria-label="Theme" id="theme">
-          <button type="button" data-theme="system">System</button>
-          <button type="button" data-theme="light">Light</button>
-          <button type="button" data-theme="dark">Dark</button>
-        </div>
-      </div>
-      <p class="section-footer">System follows your iPhone or Mac.</p>
-    </section>
-
     <section class="section reveal" style="--i: 2">
-      <h2 class="section-header">Profile</h2>
-      <form class="card" id="profile-form">
-        <div class="field-grid">
-          <div class="field"><label for="p-height">Height (cm)</label><input id="p-height" type="number" inputmode="numeric" min="120" max="230"></div>
-          <div class="field"><label for="p-birth">Birth year</label><input id="p-birth" type="number" inputmode="numeric" min="1940" max="2020"></div>
-        </div>
-        <div class="field-grid" style="border-top: 0.5px solid var(--separator)">
-          <div class="field"><label for="p-gmin">Gain target min (kg/week)</label><input id="p-gmin" type="number" inputmode="decimal" step="0.05" min="0" max="1.5"></div>
-          <div class="field"><label for="p-gmax">Gain target max (kg/week)</label><input id="p-gmax" type="number" inputmode="decimal" step="0.05" min="0" max="1.5"></div>
-        </div>
-        <div class="field-grid" style="border-top: 0.5px solid var(--separator)">
-          <div class="field"><label for="p-rest">Rest day</label>
-            <select id="p-rest"><option>Saturday</option><option>Friday</option><option>Sunday</option></select></div>
-          <div class="field"><label for="maxhr">Max heart rate (bpm)</label><input id="maxhr" type="number" inputmode="numeric" min="150" max="230"></div>
-        </div>
-        <div class="field-grid" style="border-top: 0.5px solid var(--separator)">
-          <div class="field"><label for="lthr">Threshold heart rate, LTHR (bpm)</label><input id="lthr" type="number" inputmode="numeric" min="130" max="215"></div>
-          <div class="field"><label>Your zones (% of LTHR)</label><div id="zone-list" class="zone-list">–</div></div>
-        </div>
-        <div class="field" style="border-top: 0.5px solid var(--separator)"><label for="p-goal">Goal</label><input id="p-goal" type="text" maxlength="200"></div>
-        <div class="padded" style="padding: 4px 16px 16px"><button class="button filled large" type="submit">Save profile</button></div>
-      </form>
-      <p class="section-footer">Your coach reads these. Heart-rate zones are % of LTHR, like your Garmin (Garmin Connect → Heart Rate Zones). LTHR also sets the watch targets: keep it the same in Garmin and intervals.icu.</p>
-    </section>
-
-    <section class="section reveal" style="--i: 3">
-      <h2 class="section-header">Coach</h2>
-      <div class="card">
-        <div class="row"><span>Claude Code</span><span class="value" id="coach-state">–</span></div>
-        <div class="row"><span>Login ends</span><span class="value" id="coach-expiry">–</span></div>
-      </div>
-      <p class="section-footer" id="coach-footer">The coach runs through Claude Code with your Pro login. To renew the login: run <code>claude auth login</code> in Terminal.</p>
-    </section>
-
-    <section class="section reveal" style="--i: 3">
-      <h2 class="section-header">Watch (intervals.icu → Garmin)</h2>
-      <div class="card">
-        <div class="row"><span>intervals.icu key</span><span class="value" id="iv-key">–</span></div>
-        <div class="row"><span>Garmin connected</span><span class="value" id="iv-garmin">–</span></div>
-        <div class="row"><span>Upload workouts to Garmin</span><span class="value" id="iv-upload">–</span></div>
-        <div class="row"><span>Max HR in intervals.icu</span><span class="value" id="iv-maxhr">–</span></div>
-        <div class="row"><span>LTHR in intervals.icu</span><span class="value" id="iv-lthr">–</span></div>
-        <label class="row"><span>Send to Garmin after applying a coach plan</span><input type="checkbox" class="toggle" id="auto-send"></label>
-        <button class="row row-button" id="iv-test" type="button">Test connection</button>
-      </div>
-      <p class="section-footer">The app sends your plan to intervals.icu, which passes it to Garmin Connect and your watch. Send from the Week tab, or turn on the switch above. Set up: create a key in intervals.icu → Settings → Developer Settings, put it in .env as INTERVALS_API_KEY, restart the app.</p>
-    </section>
-
-    <section class="section reveal" style="--i: 4">
       <h2 class="section-header">Strong workouts</h2>
       <div class="card">
         <div class="stats">
@@ -99,7 +38,7 @@
         </div>
         <!-- A <label> wrapping a hidden file input = an upload "button" row -->
         <label class="row row-button" style="border-top: 0.5px solid var(--separator)">
-          <span>Upload export (.csv) or one workout (.txt)…</span>
+          <span>Upload a Strong export…</span>
           <input id="strong-file" type="file" accept=".csv,.txt,text/csv,text/plain" hidden>
         </label>
         <button class="row row-button" id="import-download" type="button" hidden></button>
@@ -109,7 +48,7 @@
       <p class="section-footer" id="strong-caption">In Strong: Settings → Export Data (turn on notes so your coach can read them). Re-uploading is always safe: the newest export replaces the old one. Progress (charts, PRs, stalled lifts, the coach) ignores sets before the "counts from" date; they stay saved.</p>
     </section>
 
-    <section class="section reveal" style="--i: 4">
+    <section class="section reveal" style="--i: 3">
       <h2 class="section-header">Garmin</h2>
       <div class="card">
         <div class="row">
@@ -118,7 +57,47 @@
         </div>
         <button class="row row-button" id="sync-btn" type="button">Sync Now</button>
       </div>
-      <p class="section-footer">The app syncs by itself when it starts and when you open it (if the last sync is over 2 hours old). Turn the start-up sync off with SYNC_ON_START=false in .env.</p>
+      <p class="section-footer">Syncs by itself when you open the app, if the last sync is over 2 hours old.</p>
+    </section>
+
+    <section class="section reveal" style="--i: 4">
+      <h2 class="section-header">Watch</h2>
+      <div class="card">
+        <div class="row"><span>intervals.icu</span><span class="value" id="iv-key">–</span></div>
+        <div class="row" data-tested hidden><span>Garmin connected</span><span class="value" id="iv-garmin">–</span></div>
+        <div class="row" data-tested hidden><span>Sends workouts to Garmin</span><span class="value" id="iv-upload">–</span></div>
+        <div class="row" data-tested hidden><span>Max heart rate</span><span class="value" id="iv-maxhr">–</span></div>
+        <div class="row" data-tested hidden><span>Threshold heart rate</span><span class="value" id="iv-lthr">–</span></div>
+        <label class="row"><span>Send a new plan to my watch by itself</span><input type="checkbox" class="toggle" id="auto-send"></label>
+        <button class="row row-button" id="iv-test" type="button">Test the connection</button>
+      </div>
+      <p class="section-footer">Your plan goes to intervals.icu, which passes it on to Garmin and your watch. Send it from the Week page, or turn on the switch.</p>
+    </section>
+
+    <section class="section reveal" style="--i: 5">
+      <h2 class="section-header">Profile</h2>
+      <form class="card" id="profile-form">
+        <div class="field-grid">
+          <div class="field"><label for="p-height">Height (cm)</label><input id="p-height" required type="number" inputmode="numeric" min="120" max="230"></div>
+          <div class="field"><label for="p-birth">Birth year</label><input id="p-birth" required type="number" inputmode="numeric" min="1940" max="2020"></div>
+        </div>
+        <div class="field-grid" style="border-top: 0.5px solid var(--separator)">
+          <div class="field"><label for="p-gmin">Gain target min (kg/week)</label><input id="p-gmin" required type="number" inputmode="decimal" step="0.05" min="0" max="1.5"></div>
+          <div class="field"><label for="p-gmax">Gain target max (kg/week)</label><input id="p-gmax" required type="number" inputmode="decimal" step="0.05" min="0" max="1.5"></div>
+        </div>
+        <div class="field-grid" style="border-top: 0.5px solid var(--separator)">
+          <div class="field"><label for="p-rest">Rest day</label>
+            <select id="p-rest"><option>Saturday</option><option>Friday</option><option>Sunday</option></select></div>
+          <div class="field"><label for="maxhr">Max heart rate (bpm)</label><input id="maxhr" required type="number" inputmode="numeric" min="150" max="230"></div>
+        </div>
+        <div class="field-grid" style="border-top: 0.5px solid var(--separator)">
+          <div class="field"><label for="lthr">Threshold heart rate, LTHR (bpm)</label><input id="lthr" required type="number" inputmode="numeric" min="130" max="215"></div>
+          <div class="field"><label>Your zones (% of LTHR)</label><div id="zone-list" class="zone-list">–</div></div>
+        </div>
+        <div class="field" style="border-top: 0.5px solid var(--separator)"><label for="p-goal">Goal</label><input id="p-goal" type="text" maxlength="200"></div>
+        <div class="padded" style="padding: 4px 16px 16px"><button class="button filled large" type="submit">Save profile</button></div>
+      </form>
+      <p class="section-footer">Your coach reads these. Your zones come from the threshold heart rate, like on your Garmin. Keep it the same in Garmin and intervals.icu.</p>
     </section>
 
     <section class="section reveal" style="--i: 5">
@@ -133,11 +112,24 @@
     </section>
 
     <section class="section reveal" style="--i: 5">
-      <h2 class="section-header">On your phone</h2>
-      <div class="card">
-        <div class="row"><span>Address</span><span class="value" id="lan-url">–</span></div>
+      <h2 class="section-header">Appearance</h2>
+      <div class="card padded">
+        <div class="segmented" role="group" aria-label="Theme" id="theme">
+          <button type="button" data-theme="system">System</button>
+          <button type="button" data-theme="light">Light</button>
+          <button type="button" data-theme="dark">Dark</button>
+        </div>
       </div>
-      <p class="section-footer" id="lan-footer"></p>
+      <p class="section-footer">System follows your iPhone or Mac.</p>
+    </section>
+
+    <section class="section reveal" style="--i: 5">
+      <h2 class="section-header">Coach</h2>
+      <div class="card">
+        <div class="row"><span>Claude</span><span class="value" id="coach-state">–</span></div>
+        <div class="row"><span>Login ends</span><span class="value" id="coach-expiry">–</span></div>
+      </div>
+      <p class="section-footer" id="coach-footer">The coach uses your own Claude plan, only when you ask it something.</p>
     </section>
 
     <section class="section reveal" style="--i: 5">
@@ -145,14 +137,22 @@
       <div class="card">
         <div class="row"><span>Last backup</span><span class="value" id="backup-last">–</span></div>
         <div class="row" id="backup-error-row" hidden><span class="value bad" id="backup-error"></span></div>
-        <div class="row"><span>Kept a copy yourself</span><span class="value" id="backup-downloaded">–</span></div>
+        <div class="row"><span>Your own copy</span><span class="value" id="backup-downloaded">–</span></div>
         <button class="row row-button" id="backup-btn" type="button">Back up now</button>
         <a class="row row-button" href="/api/backup" download>Download a backup of all your data</a>
       </div>
       <p class="section-footer" id="backup-footer">Each backup has everything: plans and their history, coach answers, check-ins, weigh-ins, your profile, Garmin and Strong data.</p>
     </section>
 
-    <footer>Your own app on your own machine. Your data only goes to Claude and intervals.icu when you use them (and to your backup bucket on the server).</footer>
+    <section class="section reveal" style="--i: 5" id="phone-section">
+      <h2 class="section-header">On your phone</h2>
+      <div class="card">
+        <div class="row"><span>Address</span><span class="value" id="lan-url">–</span></div>
+      </div>
+      <p class="section-footer" id="lan-footer"></p>
+    </section>
+
+    <footer>Your data stays on your own server. Only what a feature needs is sent out: to Claude, Gemini and intervals.icu.</footer>
   </main>
 
   <script src="/static/common.js"></script>

@@ -43,7 +43,7 @@ async function loadProfile() {
     $("p-goal").value = p.goal;
     $("maxhr").value = w.max_hr;
     $("auto-send").checked = p.auto_send_garmin;
-    $("iv-key").textContent = w.configured ? "Set" : "Missing";
+    $("iv-key").textContent = w.configured ? "Connected" : "Not set up";
     $("iv-key").className = `value ${w.configured ? "" : "negative"}`;
     $("iv-test").disabled = !w.configured;
     $("auto-send").disabled = !w.configured;
@@ -52,38 +52,42 @@ async function loadProfile() {
   }
 }
 
+const jsonPost = (data) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+
+// Three saves behind one button. If one fails, say which, so "saved" always means saved.
 async function saveProfile(event) {
   event.preventDefault();
   const num = (id) => ($(id).value === "" ? null : Number($(id).value));
-  try {
-    await api("/api/profile", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+  await busy(event.target.querySelector('[type="submit"]'), async () => {
+    let step = "your profile";
+    try {
+      await api("/api/profile", jsonPost({
         height_cm: num("p-height"), birth_year: num("p-birth"),
         gain_min_kg_week: num("p-gmin"), gain_max_kg_week: num("p-gmax"),
         rest_day: $("p-rest").value, goal: $("p-goal").value,
-      }),
-    });
-    const newMax = parseInt($("maxhr").value, 10);
-    if (newMax && newMax !== appMaxHr) {
-      await api("/api/settings/max-hr", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ max_hr: newMax }) });
-      appMaxHr = newMax;
+      }));
+      const newMax = parseInt($("maxhr").value, 10);
+      if (newMax && newMax !== appMaxHr) {
+        step = "your max heart rate";
+        await api("/api/settings/max-hr", jsonPost({ max_hr: newMax }));
+        appMaxHr = newMax;
+      }
+      // LTHR is what the zones (and the watch targets) are built on.
+      const newLthr = parseInt($("lthr").value, 10);
+      if (newLthr && newLthr !== appLthr) {
+        step = "your threshold heart rate";
+        await api("/api/settings/lthr", jsonPost({ lthr: newLthr }));
+        appLthr = newLthr;
+        drawZones(await api("/api/zones"));
+        toast("Saved. Set the same threshold in intervals.icu, then send your week again.");
+      } else {
+        toast("Saved");
+      }
+      haptic("success");
+    } catch (err) {
+      toast(`Couldn't save ${step}: ${err.message}`, "bad");
     }
-    // LTHR is what the zones (and the watch targets) are built on.
-    const newLthr = parseInt($("lthr").value, 10);
-    if (newLthr && newLthr !== appLthr) {
-      await api("/api/settings/lthr", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ lthr: newLthr }) });
-      appLthr = newLthr;
-      drawZones(await api("/api/zones"));
-      toast("Profile saved. LTHR changed: set the same LTHR in intervals.icu, then re-send your week.");
-    } else {
-      toast("Profile saved");
-    }
-  } catch (err) {
-    toast(err.message, "bad");
-  }
+  });
 }
 
 async function saveAutoSend() {
@@ -102,11 +106,12 @@ async function saveAutoSend() {
 async function loadCoach() {
   try {
     const s = await api("/api/coach/status");
-    $("coach-state").textContent = s.ready ? "Ready ✓" : "Not set up";
-    $("coach-state").className = `value ${s.ready ? "positive" : "negative"}`;
+    const ended = s.login_days_left < 0;             // undefined < 0 is false
+    $("coach-state").textContent = !s.ready ? "Not set up" : ended ? "Login ended" : "Ready ✓";
+    $("coach-state").className = `value ${s.ready && !ended ? "positive" : "negative"}`;
     if (s.login_expires_at) {
       const when = new Date(s.login_expires_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-      $("coach-expiry").textContent = `${when} (${s.login_days_left} days)`;
+      $("coach-expiry").textContent = ended ? `Ended ${when}` : `${when} (${s.login_days_left} day${s.login_days_left === 1 ? "" : "s"})`;
       $("coach-expiry").className = `value ${s.login_days_left <= 7 ? "negative" : ""}`;
     } else {
       $("coach-expiry").textContent = s.ready ? "Unknown" : "–";
@@ -128,6 +133,7 @@ async function testConnection() {
   btn.textContent = "Testing…";
   try {
     const r = await api("/api/watch/test", { method: "POST" });
+    document.querySelectorAll("[data-tested]").forEach((r) => { r.hidden = false; });
     const yes = (ok) => (ok ? "Yes ✓" : "No");
     $("iv-garmin").textContent = yes(r.garmin_connected);
     $("iv-upload").textContent = yes(r.garmin_upload_workouts);
@@ -145,7 +151,7 @@ async function testConnection() {
     toast(err.message, "bad");
   } finally {
     btn.disabled = false;
-    btn.textContent = "Test connection";
+    btn.textContent = "Test the connection";
   }
 }
 
@@ -204,7 +210,7 @@ async function uploadStrong(event) {
     // The raw file is the request body; the server tells a full export from one workout.
     const s = await api("/api/strong/import", { method: "POST", body: file });
     toast(describeImport(s.result));
-    drawStrong(s);
+    await loadStrong();
     loadSetup();
   } catch (err) {
     toast(err.message, "bad");
@@ -219,8 +225,7 @@ async function importDownload() {
   try {
     const s = await api("/api/strong/import-download", { method: "POST" });
     toast(describeImport(s.result));
-    drawStrong({ ...s, download: { ...s.download, newer_than_import: false } });
-    loadStrong();
+    await loadStrong();
     loadSetup();
   } catch (err) {
     toast(err.message, "bad");
@@ -266,6 +271,8 @@ async function syncNow() {
 // --- phone ---------------------------------------------------------------------------------
 
 async function loadNetwork() {
+  // Already opened from the home screen: nothing to explain.
+  if (navigator.standalone || matchMedia("(display-mode: standalone)").matches) { $("phone-section").hidden = true; return; }
   try {
     const n = await api("/api/network");
     if (n.public_url) {
@@ -279,7 +286,7 @@ async function loadNetwork() {
       $("lan-footer").textContent = "On the same Wi-Fi, open this address in Safari, then Share → Add to Home Screen to use it like an app.";
     } else {
       $("lan-url").textContent = "Off";
-      $("lan-footer").textContent = "To use the app on your phone, set ALLOW_LAN=true in .env and restart. Then this shows the address to open.";
+      $("lan-footer").textContent = "Phone access is off. See “On your phone” in the README to turn it on.";
     }
   } catch { /* optional */ }
 }
@@ -380,15 +387,15 @@ async function loadBackup() {
     const b = await api("/api/backup/status");
     const last = b.last;
     $("backup-last").textContent = last
-      ? `${whenText(last.at)} ${last.ok ? "✓" : "✗"}${last.ok && last.uploaded ? " (bucket)" : ""}`
+      ? `${whenText(last.at)} ${last.ok ? "✓" : "✗"}`
       : "Never";
     $("backup-last").classList.toggle("bad", !!(last && !last.ok) || b.stale);
     $("backup-error-row").hidden = !(last && last.error);
     $("backup-error").textContent = last?.error || "";
     $("backup-downloaded").textContent = whenText(b.downloaded_at);
     $("backup-footer").textContent = b.automatic
-      ? `Automatic every day at 04:00 to the gs://${b.bucket} bucket (kept 30 days), and before every update. Each backup has everything: plans and their history, coach answers, check-ins, weigh-ins, your profile, Garmin and Strong data. Download a copy now and then too: it's your copy outside Google.`
-      : "Each backup has everything: plans and their history, coach answers, check-ins, weigh-ins, your profile, Garmin and Strong data. On your Mac, backups only happen when you press the button. On the server they run every day.";
+      ? "Everything is backed up every night at 04:00 and before every update, and kept for 30 days. Download your own copy now and then too."
+      : "Each backup has everything. On your Mac, backups only happen when you press the button; on the server they run every night.";
   } catch { /* optional */ }
 }
 
@@ -397,7 +404,7 @@ async function backupNow(e) {
   e.target.textContent = "Backing up…";
   try {
     const r = await api("/api/backup/run", { method: "POST" });
-    toast(r.ok ? `Backed up${r.uploaded ? " to the bucket" : ""}` : r.error, r.ok ? undefined : "bad");
+    toast(r.ok ? "Backed up" : r.error, r.ok ? undefined : "bad");
   } catch (err) {
     toast(err.message, "bad");
   }
@@ -416,11 +423,11 @@ async function loadSetup() {
       api("/api/sync"), api("/api/strong"), api("/api/bodyweight?days=30"), api("/api/coach/status"), api("/api/watch/status"),
     ]);
     const items = [
-      [!!sync.last_synced, "Garmin synced", "Put GARMIN_API_KEY in .env, restart, then Sync Now"],
+      [!!sync.last_synced, "Garmin synced", "Connect Garmin (see the README), then sync"],
       [st.sets > 0, "Strong workouts imported", "Upload your Strong export below"],
       [bw.entries.length > 0, "First weigh-in", "Weigh in on the Today tab"],
-      [coach.ready, "Coach ready", "Install Claude Code and run claude auth login"],
-      [watch.configured, "Watch connected", "Add INTERVALS_API_KEY to .env (see Watch)"],
+      [coach.ready, "Coach ready", "Set up the coach (see the README)"],
+      [watch.configured, "Watch connected", "Connect your watch (see the README)"],
     ];
     const missing = items.filter(([ok]) => !ok).length;
     $("setup-section").hidden = missing === 0;
@@ -450,7 +457,7 @@ $("progress-from").addEventListener("change", async (e) => {
   }
 });
 $("import-download").addEventListener("click", importDownload);
-$("log-workout").addEventListener("click", () => openLogWorkout(() => loadStrong()));
+$("log-workout").addEventListener("click", () => openLogWorkout(() => { loadStrong(); loadSetup(); }));
 $("sync-btn").addEventListener("click", syncNow);
 $("iv-test").addEventListener("click", testConnection);
 loadProfile();
@@ -461,3 +468,4 @@ loadNetwork();
 loadBackup();
 loadPush();
 loadSetup();
+onReturn(() => { loadCoach(); loadStrong(); loadSync(); loadBackup(); loadPush(); });

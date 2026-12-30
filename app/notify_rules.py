@@ -15,6 +15,15 @@ BROKE_FROM = 10        # bad news waits for daytime, not 03:00
 LOGIN_WARN_DAYS = 7    # same week of warning as the app's Coach tab
 
 
+def ends_text(days: int) -> str:
+    """"has ended", "ends today", "ends in 1 day", "ends in 5 days"."""
+    if days < 0:
+        return "has ended"
+    if days == 0:
+        return "ends today"
+    return f"ends in {days} day{'s' if days != 1 else ''}"
+
+
 def due(facts: dict) -> list[dict]:
     msgs = []
     hour = facts["hour"]
@@ -46,7 +55,7 @@ def due(facts: dict) -> list[dict]:
             problems.append(f"No backup has worked for 2+ days{reason}.")
         days = facts["claude_login_days_left"]
         if days is not None and days <= LOGIN_WARN_DAYS:
-            problems.append(f"The coach's Claude login ends in {days} day{'s' if days != 1 else ''}: "
+            problems.append(f"The coach's Claude login {ends_text(days)}: "
                             "run claude setup-token and update the server's .env.")
         if problems:
             msgs.append({"kind": "broke", "title": "Something needs fixing",

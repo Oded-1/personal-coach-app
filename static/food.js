@@ -18,7 +18,6 @@ const FOOD_ICONS = {
   "f-copy": '<rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>',
   "f-mic": '<rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/>',
   "f-plus": '<path d="M12 5v14M5 12h14"/>',
-  "f-close": '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
 };
 if (typeof ICON_PATHS === "object") {
   for (const [k, v] of Object.entries(FOOD_ICONS)) if (!ICON_PATHS[k]) ICON_PATHS[k] = v;
@@ -28,6 +27,8 @@ const state = {
   date: isoDate(new Date()),
   day: null,
   picked: null,      // while selecting: a Set of entry ids to copy. null = not selecting
+  seen: null,        // {date, ids}: what was on screen, so a new food can slide in
+  dir: 0,            // which way we moved between days (1 later, -1 earlier), for the slide
   history: null,     // {days:[{date,kcal,protein,entries}], …} for the 7-day chart
 };
 
@@ -37,8 +38,6 @@ const todayIso = () => isoDate(new Date());
 const addDays = (iso, n) => { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() + n); return isoDate(d); };
 const int = (n) => Math.round(Number(n) || 0).toLocaleString("en-US");   // 1940 → "1,940"
 const r0 = (n) => Math.round(Number(n) || 0);
-// esc() doesn't escape quotes, so text going into an attribute gets this instead.
-const attr = (t) => esc(t).replace(/"/g, "&quot;");
 // Numbers typed on a phone: accept "12,5" as well as "12.5". Empty → null.
 const num = (v) => { const n = parseFloat(String(v ?? "").replace(",", ".")); return Number.isFinite(n) ? n : null; };
 const postJson = (body) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -222,6 +221,7 @@ async function restartApp() {
 // --- drawing the day -------------------------------------------------------------------------
 
 function render(day) {
+  if (day) delete copyCache[day.date];           // the Copy sheet must not show the old list
   if (!day || day.date !== state.date) return;   // an answer for a day we already left
   state.day = day;
   // Something picked may be gone after a reload (deleted, undone): forget it.
@@ -245,13 +245,13 @@ function renderTotals(day) {
   const targets = { ...DEFAULT_TARGETS, ...(day.targets || {}) };
   const t = day.totals || {};
   const pct = (v, of) => `${Math.min(100, (v / of) * 100 || 0)}%`;
-  $("t-kcal").textContent = int(t.kcal);
+  countTo($("t-kcal"), t.kcal || 0, int);
   $("t-kcal-of").textContent = ` / ${int(targets.kcal)} kcal`;
   const left = targets.kcal - (t.kcal || 0);
   $("t-left").textContent = left > 0 ? `${int(left)} to go` : `${int(-left)} over ✓`;
   $("t-left").classList.toggle("positive", left <= 0);
   $("t-kcal-bar").style.width = pct(t.kcal, targets.kcal);
-  $("t-protein").textContent = r0(t.protein);
+  countTo($("t-protein"), t.protein || 0, r0);
   $("t-protein-of").textContent = ` / ${r0(targets.protein)} g`;
   $("t-protein-bar").style.width = pct(t.protein, targets.protein);
   $("t-foot").textContent = `Carbs ${r0(t.carbs)} g · Fat ${r0(t.fat)} g`;
@@ -262,16 +262,20 @@ function renderTotals(day) {
 function renderMeals(day) {
   const byMeal = Object.fromEntries(MEALS.map((m) => [m, []]));
   for (const e of day.entries || []) (byMeal[e.meal] || byMeal.snack).push(e);
+  // Foods that weren't here a moment ago (just logged, copied, undone) slide in softly.
+  const before = state.seen?.date === day.date ? state.seen.ids : null;
+  const isNew = (e) => before && !before.has(e.id);
+  state.seen = { date: day.date, ids: new Set((day.entries || []).map((e) => e.id)) };
   const html = MEALS.filter((m) => byMeal[m].length).map((m) => {
     const list = byMeal[m];
     const kcal = list.reduce((s, e) => s + e.kcal, 0);
     const protein = list.reduce((s, e) => s + e.protein, 0);
     return `<section class="section">
       <h2 class="section-header"><span>${MEAL_LABEL[m]}</span><span>${int(kcal)} kcal · ${r0(protein)} g</span></h2>
-      <div class="card">${list.map(entryRow).join("")}</div>
+      <div class="card">${list.map((e) => entryRow(e, isNew(e))).join("")}</div>
     </section>`;
   }).join("");
-  $("meals").innerHTML = html || `<section class="section"><div class="card empty-day">
+  $("meals").innerHTML = (html && `${html}<p class="section-footer hold-hint">Tap a food to edit it. Hold it to copy it.</p>`) || `<section class="section"><div class="card empty-day">
       <div class="empty-title">Nothing logged ${state.date === todayIso() ? "yet today" : "this day"}</div>
       <p class="footnote secondary">Say what you ate, snap a photo, or hold a food on another day to copy it here.</p>
     </div></section>`;
@@ -284,10 +288,10 @@ function renderMeals(day) {
   renderSelectBar();
 }
 
-function entryRow(e) {
+function entryRow(e, fresh = false) {
   const sub = e.grams != null ? `${r0(e.grams)} g` : "Quick add";
   const picking = state.picked ? ` aria-pressed="${state.picked.has(e.id)}"` : "";
-  return `<button class="row fe" type="button" data-entry="${e.id}"${picking}>
+  return `<button class="row fe${fresh ? " new" : ""}" type="button" data-entry="${e.id}"${picking}>
     ${state.picked ? `<span class="pick" aria-hidden="true"></span>` : ""}${foodIcon(e.name)}
     <div class="fe-main">
       <div class="fe-name" dir="auto">${esc(e.name)}</div>
@@ -305,14 +309,28 @@ function entryRow(e) {
 async function loadDay() {
   const asked = state.date;
   renderHeader();
-  $("meals").classList.add("dim");               // keep the old day on screen until the new one arrives
+  const dim = (on) => ["meals", "totals"].forEach((id) => $(id).classList.toggle("dim", on));
+  dim(true);                                     // keep the old day on screen until the new one arrives
   try {
     const day = await call(`/api/food/day?date=${asked}`);
-    if (asked === state.date) render(day);
+    if (asked === state.date) {
+      render(day);
+      slideIn($("meals"), state.dir);
+      state.dir = 0;
+    }
   } catch (err) {
-    toast(err.message, "bad");
+    if (asked !== state.date) return;
+    if (state.day?.date === asked) { toast(err.message, "bad"); return; }
+    // Never leave another day's food standing under this date.
+    state.day = null;
+    for (const id of ["t-kcal", "t-protein"]) { $(id)._shown = undefined; $(id).textContent = "–"; }
+    $("t-left").textContent = $("t-foot").textContent = "\u00a0";
+    $("t-kcal-bar").style.width = $("t-protein-bar").style.width = "0%";
+    $("meals").innerHTML = `<section class="section"><div class="card empty-day"><div class="empty-title">Couldn't load this day</div>
+      <p class="footnote secondary">${esc(err.message)}</p><button class="button" type="button" id="day-retry">Try again</button></div></section>`;
+    $("day-retry").onclick = loadDay;
   } finally {
-    if (asked === state.date) $("meals").classList.remove("dim");
+    if (asked === state.date) dim(false);
   }
 }
 
@@ -320,15 +338,16 @@ async function loadHistory() {
   try {
     state.history = await call("/api/food/history?days=7");
   } catch {
-    state.history = null;
+    state.historyFailed = true;                  // keep the chart we had, if any
   }
   if (state.day) patchHistory(state.day);
   renderChart();
 }
 
 function goTo(iso) {
-  if (iso > todayIso()) return;
+  if (iso > todayIso() || iso === state.date) return;
   stopSelecting();
+  state.dir = iso > state.date ? 1 : -1;
   state.date = iso;
   loadDay();
 }
@@ -346,10 +365,11 @@ function openHoldMenu(e) {
     foot: `<div class="foot-row"><button class="button large" type="button" id="h-more">Select more</button>
       <button class="button filled large" type="button" id="h-copy">${copyWord()}</button></div>`,
   });
-  sheet.querySelector("#h-copy").onclick = async (ev) => {
-    ev.target.disabled = true;
-    try { await copyToToday([e.id], iso(e.name)); closeSheet(); } catch { ev.target.disabled = false; }
-  };
+  sheet.querySelector(".food-pic").classList.add("lifted");       // the picture pops up as you hold
+  sheet.querySelector("#h-copy").onclick = (ev) => busy(ev.currentTarget, async () => {
+    await copyToToday([e.id], iso(e.name));
+    closeSheet(sheet);
+  }, "Copying…").catch(() => {});                                 // copyToToday already said what went wrong
   sheet.querySelector("#h-more").onclick = () => { closeSheet(); startSelecting(e.id); };
 }
 
@@ -360,6 +380,7 @@ async function copyToToday(ids, what) {
     const made = (r.created || []).map((c) => c.id);
     render(r.day);                             // only redraws if today is the day on screen
     loadHistory();
+    haptic("success");
     undoToast(`Copied ${what} to today`, async () => { await deleteEntries(made); loadHistory(); });
   } catch (err) {
     toast(err.message, "bad");
@@ -380,6 +401,7 @@ function stopSelecting() {
 }
 
 function togglePicked(id, row) {
+  haptic();
   if (!state.picked.delete(id)) state.picked.add(id);
   row.setAttribute("aria-pressed", String(state.picked.has(id)));
   renderSelectBar();
@@ -415,13 +437,25 @@ function renderSelectBar() {
 
 // Tap vs long-press on one element. Moving the finger (scrolling) cancels both.
 function onTapOrHold(el, onTap, onHold) {
-  let timer = null, held = false, x0 = 0, y0 = 0;
-  const cancel = () => { clearTimeout(timer); timer = null; };
+  let timer = null, soon = null, held = false, x0 = 0, y0 = 0;
+  // While you hold, the row sinks in slowly (.holding), so you feel something is coming. It
+  // starts after a moment, so a scroll or a quick tap doesn't flicker.
+  const cancel = () => { clearTimeout(timer); clearTimeout(soon); timer = null; el.classList.remove("holding"); };
   el.addEventListener("pointerdown", (e) => {
     held = false; x0 = e.clientX; y0 = e.clientY;
-    timer = setTimeout(() => { held = true; timer = null; navigator.vibrate?.(10); onHold(); }, 450);
+    cancel();
+    if (e.button) return;                          // right mouse button
+    soon = setTimeout(() => el.classList.add("holding"), 90);
+    timer = setTimeout(() => {
+      held = true;
+      cancel();
+      el.classList.add("popped");                  // springs back
+      setTimeout(() => el.classList.remove("popped"), 350);
+      haptic();
+      onHold();
+    }, 450);
   });
-  el.addEventListener("pointermove", (e) => { if (Math.hypot(e.clientX - x0, e.clientY - y0) > 10) cancel(); });
+  el.addEventListener("pointermove", (e) => { if (timer && Math.hypot(e.clientX - x0, e.clientY - y0) > 10) { cancel(); held = true; } });
   el.addEventListener("pointerup", cancel);
   el.addEventListener("pointercancel", () => { cancel(); held = true; });   // the browser took over (scroll)
   el.addEventListener("contextmenu", (e) => e.preventDefault());           // no iOS callout on long-press
@@ -441,6 +475,7 @@ async function logEntries(entries, message, meal, date = state.date) {
     if (date !== state.date) { state.date = date; loadHistory(); }
     render(r.day);
     const ids = (r.created || []).map((c) => c.id);
+    haptic("success");
     undoToast(message || `Logged ${ids.length} item${ids.length === 1 ? "" : "s"}`, () => deleteEntries(ids));
     return r;
   } catch (err) {
@@ -481,106 +516,6 @@ function undoToast(text, onUndo) {
   clearTimeout(undoTimer);
   undoTimer = setTimeout(hide, 5000);
 }
-
-// --- the bottom sheet (one at a time) ---------------------------------------------------------
-// openSheet() replaces whatever sheet is open, so flows can hop sheet → sheet (search →
-// grams) without stacking. onDismiss runs only when *you* close it (✕, backdrop, swipe
-// down, Esc), not when another sheet replaces it.
-
-let current = null;   // {backdrop, sheet, onDismiss}
-
-function openSheet({ title, body, foot = "", onDismiss = null, wide = false }) {
-  if (current) removeSheet(true);
-  const backdrop = document.createElement("div");
-  backdrop.className = "fs-backdrop";
-  backdrop.innerHTML = `<div class="fs ${wide ? "tall" : ""}" role="dialog" aria-modal="true" aria-label="${attr(title)}">
-    <div class="fs-grab" aria-hidden="true"></div>
-    <div class="fs-head"><h2>${esc(title)}</h2>
-      <button class="fs-x" type="button" aria-label="Close">${icon("f-close", 16)}</button></div>
-    <div class="fs-body">${body}</div>
-    ${foot ? `<div class="fs-foot">${foot}</div>` : ""}
-  </div>`;
-  document.body.appendChild(backdrop);
-  document.body.classList.add("sheet-open");
-  const sheet = backdrop.querySelector(".fs");
-  current = { backdrop, sheet, onDismiss };
-  backdrop.addEventListener("click", (e) => { if (e.target === backdrop) dismissSheet(); });
-  sheet.querySelector(".fs-x").onclick = dismissSheet;
-  swipeToClose(sheet);
-  fitToViewport();
-  return sheet;
-}
-
-function dismissSheet() {
-  const cb = current?.onDismiss;
-  closeSheet();
-  cb?.();
-}
-
-// Slide down, then remove. instant = no animation (another sheet is taking its place).
-function closeSheet() { removeSheet(false); }
-function removeSheet(instant) {
-  if (!current) return;
-  const { backdrop } = current;
-  current = null;
-  document.body.classList.remove("sheet-open");
-  if (instant) { backdrop.remove(); return; }
-  backdrop.classList.add("closing");
-  setTimeout(() => backdrop.remove(), 220);
-}
-
-// Drag the sheet down to close it (from the top, or anywhere once the list is scrolled up).
-function swipeToClose(sheet) {
-  const body = sheet.querySelector(".fs-body");
-  let y0 = null, dy = 0;
-  sheet.addEventListener("touchstart", (e) => {
-    const fromHead = e.target.closest(".fs-head, .fs-grab");
-    y0 = fromHead || body.scrollTop <= 0 ? e.touches[0].clientY : null;
-    dy = 0;
-  }, { passive: true });
-  sheet.addEventListener("touchmove", (e) => {
-    if (y0 == null) return;
-    dy = e.touches[0].clientY - y0;
-    if (dy > 0) { sheet.style.transition = "none"; sheet.style.transform = `translateY(${dy}px)`; }
-  }, { passive: true });
-  sheet.addEventListener("touchend", () => {
-    if (y0 == null) return;
-    sheet.style.transition = "";
-    if (dy > 90) dismissSheet();
-    else sheet.style.transform = "";
-    y0 = null;
-  });
-}
-
-// iOS keyboard: keep the sheet inside the *visible* part of the screen (above the
-// keyboard) by sizing the backdrop to the visual viewport.
-function fitToViewport() {
-  const vv = window.visualViewport;
-  if (!vv || !current) return;
-  current.backdrop.style.top = `${vv.offsetTop}px`;
-  current.backdrop.style.height = `${vv.height}px`;
-}
-window.visualViewport?.addEventListener("resize", fitToViewport);
-window.visualViewport?.addEventListener("scroll", fitToViewport);
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && current) dismissSheet(); });
-
-// A sheet that's just a spinner and a line ("Reading your plate…").
-function openLoading(title, text) {
-  const sheet = openSheet({ title, body: `<div class="working"><div class="spinner"></div>
-    <div><div>${esc(text)}</div><div class="footnote secondary" data-slow hidden>Slower than usual. I'll stop by myself if there's no answer.</div></div></div>` });
-  setTimeout(() => { const el = sheet.querySelector("[data-slow]"); if (el) el.hidden = false; }, 8000);
-  return sheet;
-}
-// You closed the loading sheet (or opened something else) before the answer came: drop the answer.
-const gone = (sheet) => current?.sheet !== sheet;
-
-// Focus right away, while we're still inside the tap: iOS only opens the keyboard for a focus()
-// that happens during a user gesture (a setTimeout loses that). preventScroll stops the page
-// jumping while the sheet slides in. Select now too (later would grab what you just typed).
-const focusSoon = (el, select = false) => {
-  el?.focus({ preventScroll: true });
-  if (select) el?.select?.();
-};
 
 // Wrap a food name so a Hebrew (right-to-left) name doesn't scramble the English text around it:
 // U+2068/U+2069 = "first strong isolate" … "pop directional isolate".
@@ -680,16 +615,13 @@ function openGrams({ food, source, from, onBack }) {
       drawChips(food);
     }).catch(() => {});
   }
-  sheet.querySelector("#g-add").onclick = async (e) => {
-    e.target.disabled = true;
+  sheet.querySelector("#g-add").onclick = (e) => busy(e.currentTarget, async () => {
     const entry = food.id
       ? { food_id: food.id, grams: g, source }
       : { name: food.name, grams: g, ...forGrams(food, g), source };
-    try {
-      await logEntries([entry], `Logged ${iso(food.name)} · ${r0(g)} g`, meal);
-      closeSheet();
-    } catch { e.target.disabled = false; }
-  };
+    await logEntries([entry], `Logged ${iso(food.name)} · ${r0(g)} g`, meal);
+    closeSheet(sheet);
+  }).catch(() => {});                             // logEntries already said what went wrong
 }
 
 // --- edit an entry -------------------------------------------------------------------------
@@ -707,7 +639,7 @@ function openEditEntry(entry) {
     title: "Edit",
     body: `
       <div class="g-food"><div class="g-name" dir="auto">${esc(entry.name)}</div>
-        <div class="g-sub">${esc(niceDate(entry.date))} · ${esc(entry.source)}</div></div>
+        <div class="g-sub">${esc(niceDate(entry.date))}</div></div>
       ${hasGrams ? `${stepperHtml(g)}<div class="g-preview" id="g-preview"></div>` : `
         <div class="form-card">
           <label class="form-row"><span>kcal</span><input id="q-kcal" type="text" inputmode="decimal" autocomplete="off"></label>
@@ -733,7 +665,7 @@ function openEditEntry(entry) {
   }
   wireMealPicker(sheet, (m) => { meal = m; });
 
-  sheet.querySelector("#e-save").onclick = async (e) => {
+  sheet.querySelector("#e-save").onclick = (e) => busy(e.currentTarget, async () => {
     const patch = { meal };
     if (hasGrams) {
       patch.grams = g;
@@ -743,23 +675,20 @@ function openEditEntry(entry) {
       patch.kcal = num(sheet.querySelector("#q-kcal").value) ?? 0;
       patch.protein = num(sheet.querySelector("#q-protein").value) ?? 0;
     }
-    e.target.disabled = true;
-    try {
-      const r = await call(`/api/food/entries/${entry.id}`, {
-        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch),
-      });
-      render(r.day);
-      closeSheet();
-      toast("Saved");
-    } catch (err) { toast(err.message, "bad"); e.target.disabled = false; }
-  };
+    const r = await call(`/api/food/entries/${entry.id}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch),
+    });
+    render(r.day);
+    closeSheet(sheet);
+    haptic("success");
+    toast("Saved");
+  }).catch((err) => toast(err.message, "bad"));
 
-  sheet.querySelector("#e-del").onclick = async (e) => {
-    e.target.disabled = true;
-    try {
+  sheet.querySelector("#e-del").onclick = (e) => busy(e.currentTarget, async () => {
       const r = await call(`/api/food/entries/${entry.id}`, { method: "DELETE" });
       render(r.day);
-      closeSheet();
+      closeSheet(sheet);
+      haptic();
       // Undo = log it again as it was.
       undoToast(`Deleted ${iso(entry.name)}`, () => {
         const again = entry.food_id && hasGrams
@@ -767,8 +696,7 @@ function openEditEntry(entry) {
           : { name: entry.name, grams: entry.grams, kcal: entry.kcal, protein: entry.protein, carbs: entry.carbs, fat: entry.fat };
         restoreEntry({ ...again, date: entry.date, meal: entry.meal, source: entry.source });
       });
-    } catch (err) { toast(err.message, "bad"); e.target.disabled = false; }
-  };
+  }, "Deleting…").catch((err) => toast(err.message, "bad"));
 }
 
 async function restoreEntry(entry) {
@@ -805,9 +733,15 @@ function openSearch({ onPick = null, onBack = null, initial = "" } = {}) {
   const run = async () => {
     const text = q.value.trim();
     const mine = ++seq;                     // only the newest answer gets drawn
-    if (!text) { box.innerHTML = hint; return; }
+    if (!text) { box.innerHTML = hint; box.classList.remove("dim"); return; }
     const barcodeRow = /^\d{8,14}$/.test(text) && !onPick
       ? `<button class="row res" type="button" data-code="${text}"><div class="res-main"><div class="res-name">Look up barcode ${text}</div></div>${icon("f-barcode", 18)}</button>` : "";
+    // A slow answer: say so, instead of looking dead with the previous word's results.
+    const slow = setTimeout(() => {
+      if (mine !== seq) return;
+      if (box.querySelector(".res")) box.classList.add("dim");
+      else box.innerHTML = `<p class="results-hint footnote secondary">Searching…</p>`;
+    }, 250);
     try {
       const foods = await call(`/api/food/search?q=${encodeURIComponent(text)}&limit=20`);
       if (mine !== seq) return;
@@ -830,6 +764,9 @@ function openSearch({ onPick = null, onBack = null, initial = "" } = {}) {
       });
     } catch (err) {
       if (mine === seq) box.innerHTML = barcodeRow + `<p class="results-hint footnote negative">${esc(err.message)}</p>`;
+    } finally {
+      clearTimeout(slow);
+      if (mine === seq) box.classList.remove("dim");
     }
     box.querySelector("[data-code]")?.addEventListener("click", () => lookupBarcode(text));
   };
@@ -862,16 +799,12 @@ function openQuickAdd() {
   [kcal, protein].forEach((i) => i.addEventListener("input", check));
   check();
   wireMealPicker(sheet, (m) => { meal = m; });
-  add.onclick = async () => {
-    add.disabled = true;
-    add.textContent = "Saving…";
+  add.onclick = () => busy(add, async () => {
     const n = name.value.trim() || "Quick add";
-    try {
-      await logEntries([{ name: n, kcal: num(kcal.value) ?? 0, protein: num(protein.value) ?? 0, source: "quick" }],
-        `Logged ${n} · ${int(num(kcal.value))} kcal`, meal);
-      closeSheet();
-    } catch { add.textContent = "Add"; check(); }
-  };
+    await logEntries([{ name: n, kcal: num(kcal.value) ?? 0, protein: num(protein.value) ?? 0, source: "quick" }],
+      `Logged ${iso(n)} · ${int(num(kcal.value))} kcal`, meal);
+    closeSheet(sheet);
+  }).catch(() => {});
   focusSoon(kcal, true);
 }
 
@@ -993,6 +926,7 @@ function itemMacros(it) { return forGrams(it, it.grams); }
 
 function openReview() {
   const p = review;
+  const scrolled = document.querySelector(".fs .pitems")?.closest(".fs-body").scrollTop || 0;   // redrawing: stay where you were
   const voice = p.kind === "voice";
   const all = () => [...p.items, ...(p.oil ? [{ ...OLIVE_OIL, grams: p.oil, source: "db", oil: true }] : [])];
   const when = p.taken ? `<div class="pi-when">
@@ -1002,6 +936,7 @@ function openReview() {
   const sheet = openSheet({
     title: voice ? "What you ate" : "Your plate",
     wide: true,
+    guard: true,
     onDismiss: () => { review = null; },
     body: `
       ${voice && p.transcript ? `<div class="heard" dir="auto">“${esc(p.transcript)}”</div>` : ""}
@@ -1014,7 +949,7 @@ function openReview() {
           <div class="pi-top">
             <button class="pi-name" type="button" data-swap="${i}" aria-label="Swap this food">
               <span dir="auto">${esc(it.matched_name || it.name)}</span>${badge(it.source)}</button>
-            <button class="pi-x" type="button" data-remove="${i}" aria-label="Remove">${icon("f-close", 14)}</button>
+            <button class="pi-x" type="button" data-remove="${i}" aria-label="Remove">${icon("close", 14)}</button>
           </div>
           ${it.source === "db" && it.matched_name && it.name && it.matched_name !== it.name
             ? `<div class="pi-saw">${voice ? "Heard" : "Saw"}: <span dir="auto">${esc(it.name)}</span></div>` : ""}
@@ -1094,21 +1029,19 @@ function openReview() {
   };
   sheet.querySelector("#pi-retry").onclick = retry;
   hint.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); hint.blur(); retry(); } });
-  sheet.querySelector("#pi-log").onclick = async (e) => {
+  sheet.querySelector("#pi-log").onclick = (e) => busy(e.currentTarget, async () => {
     const items = all().filter((it) => it.grams > 0);
     const source = voice ? "voice" : "photo";
     const entries = items.map((it) => it.food_id
       ? { food_id: it.food_id, grams: it.grams, source }
       : { name: it.matched_name || it.name, grams: it.grams, ...itemMacros(it), source });
-    e.target.disabled = true;
-    try {
-      await logEntries(entries, `Logged ${entries.length} item${entries.length === 1 ? "" : "s"}${voice ? "" : " from your photo"}`,
-        p.meal, p.date);
-      review = null;
-      closeSheet();
-    } catch { e.target.disabled = false; }
-  };
+    await logEntries(entries, `Logged ${entries.length} item${entries.length === 1 ? "" : "s"}${voice ? "" : " from your photo"}`,
+      p.meal, p.date);
+    if (review === p) review = null;
+    closeSheet(sheet);
+  }).catch(() => {});
   update();
+  sheet.querySelector(".fs-body").scrollTop = scrolled;
 }
 
 // --- voice: say what you ate ---------------------------------------------------------------------
@@ -1118,6 +1051,7 @@ function openReview() {
 // Typing works too, and so does the keyboard's own dictation mic in the text box.
 
 const MAX_RECORD_S = 60;
+let micStart = 0; // counts attempts to start the mic; stopRecording() cancels one still waiting
 let rec = null;   // {stream, recorder, chunks, started, timer, send} while recording
 
 function openVoice({ autoStart = true, text = "", error = "" } = {}) {
@@ -1155,6 +1089,7 @@ function setMicState(sheet, recording, status) {
 
 async function startRecording(sheet) {
   if (rec) return;
+  const mine = ++micStart;
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
     setMicState(sheet, false, "Recording doesn't work here. Type it, or use the keyboard's mic.");
     return;
@@ -1168,7 +1103,7 @@ async function startRecording(sheet) {
       : "Couldn't start the mic. Type it instead.");
     return;
   }
-  if (current?.sheet !== sheet) { stream.getTracks().forEach((t) => t.stop()); return; }   // closed meanwhile
+  if (mine !== micStart || current?.sheet !== sheet) { stream.getTracks().forEach((t) => t.stop()); return; }   // closed meanwhile
   const type = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm"].find((t) => MediaRecorder.isTypeSupported?.(t));
   const recorder = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
   const r = { stream, recorder, chunks: [], started: Date.now(), send: false, timer: null };
@@ -1196,6 +1131,7 @@ async function startRecording(sheet) {
 }
 
 function stopRecording(send) {
+  micStart++;                                    // the permission question may still be open
   if (!rec) return;
   rec.send = send;
   if (rec.recorder.state !== "inactive") rec.recorder.stop();
@@ -1268,11 +1204,13 @@ function openBarcodeFallback() {
   code.addEventListener("keydown", (e) => { if (e.key === "Enter" && !go.disabled) go.click(); });
   go.onclick = () => lookupBarcode(code.value);
   sheet.querySelector("#b-photo").onclick = () => pickImage(async (file) => {
-    openLoading("Barcode", "Reading the barcode…");
+    const loading = openLoading("Barcode", "Reading the barcode…");
     try {
       const r = await postImage("/api/food/barcode-photo", await resizeImage(file));
+      if (gone(loading)) return;
       lookupBarcode(r.code);
     } catch (err) {
+      if (gone(loading)) return;
       openBarcodeFallback();
       toast(err.message, "bad");
     }
@@ -1329,15 +1267,17 @@ function openNotFound(code) {
     title: "New product",
     body: `
       <p class="secondary">Barcode <strong>${esc(code)}</strong> isn't in any database yet. Add it once; next scan it's instant.</p>
-      <button class="button filled large" type="button" id="nf-photo">${icon("f-camera", 18)} Take a photo of the nutrition label</button>
+      <button class="button filled large" type="button" id="nf-photo">${icon("f-camera", 18)} Photo of the nutrition label</button>
       <button class="button large" type="button" id="nf-type">Type the values instead</button>`,
   });
   sheet.querySelector("#nf-photo").onclick = () => pickImage(async (file) => {
-    openLoading("New product", "Reading the label…");
+    const loading = openLoading("New product", "Reading the label…");
     try {
       const label = await postImage("/api/food/label", await resizeImage(file));
+      if (gone(loading)) return;
       openNewFood({ barcode: code, label });
     } catch (err) {
+      if (gone(loading)) return;
       toast(err.message, "bad");
       openNewFood({ barcode: code });
     }
@@ -1354,6 +1294,7 @@ function openNewFood({ barcode = null, label = null, prefill = {} } = {}) {
   const sheet = openSheet({
     title: "New food",
     wide: true,
+    guard: true,
     body: `
       ${label ? `<p class="footnote ${lowConfidence ? "warn-text" : "secondary"}">${lowConfidence
         ? "The label was hard to read. Check every number."
@@ -1379,18 +1320,15 @@ function openNewFood({ barcode = null, label = null, prefill = {} } = {}) {
   const check = () => { save.disabled = !name.value.trim() || val("n-kcal") == null; };
   sheet.querySelectorAll("input").forEach((i) => i.addEventListener("input", check));
   check();
-  save.onclick = async () => {
-    save.disabled = true;
+  save.onclick = () => busy(save, async () => {
     const body = {
       name: name.value.trim(), brand: sheet.querySelector("#n-brand").value.trim() || null, barcode,
       kcal: val("n-kcal") ?? 0, protein: val("n-protein") ?? 0, carbs: val("n-carbs") ?? 0, fat: val("n-fat") ?? 0,
       serving_g: val("n-serving"), source: label ? "label" : "custom",
     };
-    try {
-      const food = await createFood(body);
-      openGrams({ food, source: label ? "label" : "search" });
-    } catch (err) { toast(err.message, "bad"); check(); }
-  };
+    const food = await createFood(body);
+    if (!gone(sheet)) openGrams({ food, source: label ? "label" : "search" });
+  }).catch((err) => toast(err.message, "bad"));
   focusSoon(name, true);   // the name is the one thing the label can't tell us: confirm it
 }
 
@@ -1429,6 +1367,7 @@ function openCopy(fromDate = addDays(state.date, -1)) {
     go.textContent = picked.size ? `Copy ${picked.size} to ${toName}` : "Pick what to copy";
   };
   updateBtn();
+  sheet.querySelector('.day-chips [aria-pressed="true"]')?.scrollIntoView({ inline: "center", block: "nearest" });
   sheet.querySelectorAll("[data-from]").forEach((b) => { b.onclick = () => openCopy(b.dataset.from); });
 
   const draw = (day) => {
@@ -1465,16 +1404,14 @@ function openCopy(fromDate = addDays(state.date, -1)) {
     if (current?.sheet === sheet) draw(day);
   }).catch((err) => { sheet.querySelector("#c-list").innerHTML = `<p class="results-hint footnote negative">${esc(err.message)}</p>`; });
 
-  go.onclick = async () => {
-    go.disabled = true;
-    try {
+  go.onclick = () => busy(go, async () => {
       const r = await call("/api/food/copy", postJson({ entry_ids: [...picked], to_date: to }));
       render(r.day);
-      closeSheet();
+      closeSheet(sheet);
+      haptic("success");
       const ids = (r.created || []).map((c) => c.id);
       undoToast(`Copied ${ids.length} item${ids.length === 1 ? "" : "s"}`, () => deleteEntries(ids));
-    } catch (err) { toast(err.message, "bad"); updateBtn(); }
-  };
+  }, "Copying…").catch((err) => toast(err.message, "bad"));
 }
 
 // --- last 7 days chart --------------------------------------------------------------------------
@@ -1493,7 +1430,10 @@ function patchHistory(day) {
 
 function renderChart() {
   const box = $("week-chart");
-  if (!state.history) { box.innerHTML = `<p class="results-hint footnote secondary" style="padding: 16px 20px">No history yet.</p>`; return; }
+  if (!state.history) {                          // still loading: leave the grey placeholder
+    if (state.historyFailed) box.innerHTML = `<p class="footnote secondary" style="padding: 16px 20px">Couldn't load the last 7 days.</p>`;
+    return;
+  }
   const targets = { ...DEFAULT_TARGETS, ...(state.history.targets || state.day?.targets || {}) };
   const byDate = Object.fromEntries((state.history.days || []).map((d) => [d.date, d]));
   const t = todayIso();
@@ -1541,7 +1481,7 @@ function drawActions() {
   $("actions").innerHTML = actions.map(([key, ic, label]) =>
     `<button class="action" type="button" data-action="${key}"><span class="action-icon">${icon(ic, 24)}</span><span>${label}</span></button>`).join("");
   const handlers = {
-    voice: () => openVoice(),
+    voice: () => { review = null; openVoice(); },
     photo: () => $("photo-input").click(),   // iOS asks: Photo Library / Take Photo / Choose File
     scan: startScan,
     search: () => openSearch(),
@@ -1561,6 +1501,8 @@ $("next-day").innerHTML = icon("right", 18);
 $("prev-day").onclick = () => goTo(addDays(state.date, -1));
 $("next-day").onclick = () => goTo(addDays(state.date, 1));
 $("to-today").onclick = () => goTo(todayIso());
+// Swipe the meals sideways to change day (not while picking foods: you'd lose the selection).
+onSwipe($("meals"), (dir) => goTo(addDays(state.date, dir)), (dir) => !state.picked && (dir < 0 || state.date < todayIso()));
 if (typeof tabbar === "function") tabbar("food");
 drawActions();
 $("food-trouble").onclick = openHealth;
@@ -1579,6 +1521,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
   if (state.date === lastToday && todayIso() !== lastToday) state.date = todayIso();
   lastToday = todayIso();
+  for (const k of Object.keys(copyCache)) delete copyCache[k];
   loadDay();
   loadHistory();
 });

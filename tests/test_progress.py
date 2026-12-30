@@ -150,6 +150,21 @@ def test_new_routes_answer(client):
         assert client.get(path).status_code == 200, path
 
 
+def test_week_route_says_what_you_actually_lifted(client):
+    from app import db
+    c = db.connect()
+    add_set(c, "2026-11-01", "Leg Press", 60, 10)
+    add_set(c, "2026-11-29", "Leg Press", 70, 10)
+    c.commit()
+    c.close()
+    days = client.get("/api/week-summary?day=2026-11-29").json()["days"]
+    sunday = days[0]["workout"]
+    assert sunday["set_count"] == 1 and sunday["exercises"][0]["exercise"] == "Leg Press"
+    assert "70" in sunday["exercises"][0]["sets"][0]
+    assert sunday["prs"]                                  # beat the 60 kg session
+    assert not days[1].get("workout")                     # nothing on Monday
+
+
 def test_readiness_route_with_no_data_is_unknown_or_rest_day(client):
     assert client.get("/api/readiness").json()["call"] in ("unknown", "rest_day")
 

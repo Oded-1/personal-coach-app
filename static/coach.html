@@ -46,7 +46,7 @@
     <section class="section reveal" style="--i: 2" id="ask-section">
       <h2 class="section-header">Ask your coach</h2>
       <div class="card">
-        <div class="thread" id="thread"></div>
+        <div class="thread" id="thread"><span class="skeleton" style="width: 60%"></span><span class="skeleton" style="width: 85%"></span></div>
         <div class="chips" id="chips"></div>
         <form class="composer" id="ask-form">
           <textarea id="question" rows="1" placeholder="Back's tight, swap today?" aria-label="Your question"></textarea>
@@ -61,7 +61,7 @@
       <h2 class="section-header">Weekly review</h2>
       <div id="review-latest"></div>
       <div class="cta">
-        <button class="button filled large" id="review-btn" type="button"></button>
+        <button class="button filled large" id="review-btn" type="button" disabled>Check in on my week so far</button>
       </div>
       <p class="section-footer" id="review-footer"></p>
     </section>
@@ -69,7 +69,7 @@
     <!-- How fresh the coach's data is -->
     <section class="section reveal fresh" style="--i: 4">
       <h2 class="section-header">What your coach can see</h2>
-      <div class="card" id="fresh"></div>
+      <div class="card" id="fresh"><div class="padded"><span class="skeleton"></span><span class="skeleton" style="width: 60%"></span></div></div>
       <p class="section-footer">The app syncs Garmin by itself before every coach call if it's been over 30 minutes. Strong and weigh-ins only update when you do them.</p>
     </section>
 

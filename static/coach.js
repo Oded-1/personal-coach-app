@@ -3,6 +3,7 @@
 
 let status = null;          // last /api/coach/status
 let polling = null;         // id of the coach run we're waiting for
+let drawnRuns = "";         // what's on screen: only redraw answers when something changed
 
 const QUICK = [
   "Quick check: how should today's session go?",
@@ -72,14 +73,19 @@ function drawStatus(s, runs) {
   }
 }
 
+let syncing = false;
+
 async function syncNow() {
-  toast("Syncing Garmin…");
+  if (syncing) return;
+  syncing = true;
+  document.querySelectorAll("#fresh-sync, #step-sync").forEach((a) => { a.textContent = "Syncing…"; });
   try {
     const r = await api("/api/sync", { method: "POST" });
     toast(`Synced ${r.counts.activities} activities and ${r.counts.sleep} nights`);
   } catch (err) {
     toast(err.message, "bad");
   }
+  syncing = false;
   load();
 }
 
@@ -92,8 +98,10 @@ function changesHtml(changes) {
 
 function proposalHtml(run, label) {
   if (!run.plan) return "";
-  if (run.plan_status === "applied") return `<div class="applied-note">✓ Plan applied. See it on the <a href="/plan">Week</a> tab.</div>`;
+  if (run.plan_status === "applied") return `<div class="applied-note">✓ Plan applied. <a href="/plan">See your week</a></div>`;
   if (run.plan_status === "dismissed") return `<div class="applied-note" style="color: var(--secondary)">Plan dismissed.</div>`;
+  const lastDay = run.plan.days[run.plan.days.length - 1]?.date;
+  if (lastDay && lastDay < isoDate(new Date())) return `<div class="applied-note" style="color: var(--secondary)">Not applied. This week has passed.</div>`;
   const warnings = (run.response.warnings || []).map((w) => `<div class="warn-line">⚠ ${esc(w)}</div>`).join("");
   const days = run.plan.days.map((d) => `
     <div class="pday"><h4>${esc(d.weekday)} · ${esc(d.title)} <span>${niceDate(d.date, { day: "numeric", month: "short" })}</span></h4>
@@ -109,13 +117,17 @@ function proposalHtml(run, label) {
   </div>`;
 }
 
-function reviewHtml(run) {
+function reviewHtml(run, latest = false) {
   if (run.status === "error") {
     return `<div class="card padded"><p class="negative">${esc(run.error)}</p>
       <p class="footnote secondary" style="margin-top: 6px">${niceDate(run.created_at.slice(0, 10))}</p></div>`;
   }
   const r = run.response;
   const sec = (title, html, cls = "") => (html ? `<div class="rsec ${cls}"><h3>${title}</h3>${html}</div>` : "");
+  // A long review reads badly on a phone: the parts you act on are open, the rest unfolds.
+  const fold = (title, html, { open = false, count = 0, cls = "" } = {}) => (html
+    ? `<details class="rfold ${cls}"${open ? " open" : ""}><summary><span>${title}</span>${count ? `<span class="n">${count}</span>` : ""}${icon("right", 14)}</summary><div class="rbody">${html}</div></details>` : "");
+  const pending = run.plan && run.plan_status !== "applied" && run.plan_status !== "dismissed";
   const list = (items) => (items && items.length ? `<ul>${items.map((x) => `<li>${richText(x).replace(/^<p>|<\/p>$/g, "")}</li>`).join("")}</ul>` : "");
   const isPlanWeek = run.plan_week ? `next week's plan (from ${niceDate(run.plan_week, { day: "numeric", month: "short" })})` : "";
   return `<div class="card">
@@ -128,21 +140,21 @@ function reviewHtml(run) {
       </div>
     </div>
     ${sec("Focus", r.focus.length ? `<ol>${r.focus.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : "", "focus")}
-    ${sec("Where you slacked", list(r.slacking), "slack")}
-    ${sec("What you did vs the plan", richText(r.did_vs_plan))}
-    ${sec("Is it working?", richText(r.working.why))}
-    ${sec("Food", richText(r.food))}
-    ${sec("Recovery", richText(r.recovery))}
-    ${sec("Data problems", list(r.data_issues))}
-    ${sec("Changes", changesHtml(r.plan_changes))}
+    ${fold("Changes to the plan", changesHtml(r.plan_changes), { open: latest && pending, count: r.plan_changes?.length })}
     ${proposalHtml(run, `Your coach wrote ${isPlanWeek}`)}
+    ${fold("Where you slacked", list(r.slacking), { open: latest, count: r.slacking?.length, cls: "slack" })}
+    ${fold("What you did vs the plan", richText(r.did_vs_plan))}
+    ${fold("Is it working?", richText(r.working.why))}
+    ${fold("Food", richText(r.food))}
+    ${fold("Recovery", richText(r.recovery))}
+    ${fold("Data problems", list(r.data_issues), { count: r.data_issues?.length })}
   </div>`;
 }
 
 function bubbleHtml(run) {
   const when = new Date(run.created_at).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" });
   let answer;
-  if (run.status === "running") answer = `<div class="bubble coach"><span class="secondary">Thinking…</span></div>`;
+  if (run.status === "running") answer = `<div class="bubble coach"><span class="typing" role="status" aria-label="Your coach is thinking"><i></i><i></i><i></i></span></div>`;
   else if (run.status === "error") answer = `<div class="bubble coach error">${esc(run.error)}</div>`;
   else {
     const changes = run.response.plan_changes.length
@@ -157,7 +169,7 @@ function bubbleHtml(run) {
 // top of the coach's latest answer, so a long answer is read from its first line.
 function showNewest(startOfAnswer = false) {
   const t = $("thread");
-  const last = t.lastElementChild;
+  const last = [...t.querySelectorAll(".bubble.coach")].pop();
   t.scrollTop = startOfAnswer && last ? Math.max(0, last.offsetTop - 12) : t.scrollHeight;
 }
 
@@ -168,55 +180,66 @@ async function load() {
     const [s, runs] = await Promise.all([api("/api/coach/status"), api("/api/coach/runs?limit=40")]);
     status = s;
     drawStatus(s, runs);
+    // Only a review gets the big "working" card; a question shows typing dots in the chat.
+    const running = runs.find((r) => r.id === s.running);
+    $("working-section").hidden = !s.running || running?.kind === "ask";
+    if (s.running && !polling) wait(s.running, running?.kind);
+    const now = JSON.stringify(runs);
+    if (now === drawnRuns) return;                       // nothing new: keep what you folded open
+    drawnRuns = now;
 
     const asks = runs.filter((r) => r.kind === "ask").slice(0, 8).reverse();     // oldest → newest
     $("thread").innerHTML = asks.length ? asks.map(bubbleHtml).join("")
       : `<p class="empty">Ask anything: a swap, food, a lift that's stuck, how you're doing.</p>`;
-    showNewest();
+    showNewest(asks.length > 0 && asks[asks.length - 1].status !== "running");
 
     const reviews = runs.filter((r) => r.kind === "review" && r.status !== "running");
-    $("review-latest").innerHTML = reviews.length ? reviewHtml(reviews[0]) : "";
+    $("review-latest").innerHTML = reviews.length ? reviewHtml(reviews[0], true)
+      : `<div class="card padded secondary">No review yet. Your first one takes 1–2 minutes.</div>`;
     $("older-section").hidden = reviews.length < 2;
     $("older").innerHTML = reviews.slice(1, 10).map((r) => `
       <details class="older-review"><summary>${niceDate(r.created_at.slice(0, 10))} · ${esc(r.response ? r.response.headline : r.error)}</summary>
       <div style="padding: 0 0 12px">${reviewHtml(r)}</div></details>`).join("");
 
     wireButtons();
-    if (s.running && !polling) wait(s.running);
-    $("working-section").hidden = !s.running;
   } catch (err) {
-    toast(err.message, "bad");
+    if (drawnRuns) { toast(err.message, "bad"); return; }
+    $("thread").innerHTML = `<p class="empty">Couldn't load your coach. <a href="/coach">Try again</a></p>`;
+    $("fresh").innerHTML = `<div class="row"><span class="secondary">${esc(err.message)}</span></div>`;
   }
 }
 
 function wireButtons() {
   document.querySelectorAll("[data-apply]").forEach((b) => {
-    b.onclick = async () => {
-      b.disabled = true;
+    b.onclick = () => busy(b, async () => {
       try {
         const r = await api(`/api/coach/runs/${b.dataset.apply}/apply`, { method: "POST" });
         if (r.garmin && r.garmin.error) toast(`Plan applied, but sending to Garmin failed: ${r.garmin.error}`, "bad");
         else if (r.garmin) toast(`Plan applied and sent to your watch (${r.garmin.sent} workouts).`);
-        else toast("Plan applied. Send it to your watch from the Week tab.");
+        else toast("Plan applied. Send it to your watch from the Week page.");
+        haptic("success");
       } catch (err) {
         toast(err.message, "bad");
       }
-      load();
-    };
+      await load();
+    }, "Applying…");
   });
   document.querySelectorAll("[data-dismiss]").forEach((b) => {
-    b.onclick = async () => {
-      await api(`/api/coach/runs/${b.dataset.dismiss}/dismiss`, { method: "POST" }).catch(() => {});
-      load();
+    b.onclick = () => {
+      if (!confirm("Dismiss this plan? Your current plan stays as it is.")) return;
+      busy(b, async () => {
+        await api(`/api/coach/runs/${b.dataset.dismiss}/dismiss`, { method: "POST" });
+        await load();
+      }, "Dismissing…").catch((err) => toast(err.message, "bad"));
     };
   });
 }
 
 // --- starting a coach call and waiting for it -------------------------------------------------------------
 
-function wait(runId) {
+function wait(runId, kind) {
   polling = runId;
-  $("working-section").hidden = false;
+  $("working-section").hidden = kind === "ask";
   $("review-btn").disabled = true;
   const tick = async () => {
     try {
@@ -225,7 +248,10 @@ function wait(runId) {
       polling = null;
       $("working-section").hidden = true;
       if (run.status === "error") toast(run.error, "bad");
-      else toast(run.kind === "review" ? "Your review is ready" : "Your coach answered");
+      else {
+        haptic("success");
+        toast(run.kind === "review" ? "Your review is ready" : "Your coach answered");
+      }
       await load();
       if (run.kind === "review") $("review-latest").scrollIntoView({ behavior: "smooth", block: "start" });
       else { showNewest(true); $("ask-form").scrollIntoView({ behavior: "smooth", block: "end" }); }
@@ -240,7 +266,7 @@ async function runReview() {
   $("working-title").textContent = "Your coach is going through your whole week…";
   try {
     const { id } = await api("/api/coach/review", { method: "POST" });
-    wait(id);
+    wait(id, "review");
     $("working-section").scrollIntoView({ behavior: "smooth", block: "center" });
   } catch (err) {
     toast(err.message, "bad");
@@ -250,9 +276,8 @@ async function runReview() {
 async function ask(event) {
   event.preventDefault();
   const q = $("question").value.trim();
-  if (!q) return;
+  if (!q || $("send").disabled) return;
   $("send").disabled = true;
-  $("working-title").textContent = "Your coach is thinking…";
   try {
     const { id } = await api("/api/coach/ask", {
       method: "POST",
@@ -265,7 +290,7 @@ async function ask(event) {
     $("thread").querySelector(".empty")?.remove();
     $("thread").insertAdjacentHTML("beforeend", bubbleHtml({ question: q, status: "running", created_at: new Date().toISOString() }));
     showNewest();
-    wait(id);
+    wait(id, "ask");
   } catch (err) {
     toast(err.message, "bad");
     $("send").disabled = false;
@@ -312,8 +337,10 @@ $("review-btn").addEventListener("click", runReview);
 $("ask-form").addEventListener("submit", ask);
 $("question").addEventListener("input", autosize);
 $("question").addEventListener("keydown", (e) => {
-  // Enter sends, Shift+Enter makes a new line (on a phone, use the Send button)
-  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("ask-form").requestSubmit(); }
+  // With a real keyboard Enter sends and Shift+Enter makes a new line. On a phone Return is a
+  // new line, like in Messages: use the Send button.
+  if (matchMedia("(pointer: fine)").matches && e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("ask-form").requestSubmit(); }
 });
 drawChips();
 load().then(prefillFromLink);
+onReturn(load);

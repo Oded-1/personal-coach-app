@@ -93,14 +93,17 @@ def personal_records(conn: sqlite3.Connection, since: date, until: date | None =
     return sorted(out, key=lambda r: r["date"], reverse=True)
 
 
-def workout_summary(conn: sqlite3.Connection, day: date) -> dict | None:
-    """What you did on `day` in Strong: each exercise's sets and best set, PRs, notes."""
+def workout_summary(conn: sqlite3.Connection, day: date, prs: list[dict] | None = None) -> dict | None:
+    """What you did on `day` in Strong: each exercise's sets and best set, PRs, notes.
+    Pass `prs` when you already have them (finding PRs walks through every exercise)."""
     rows = conn.execute(
         "SELECT workout_start, workout_name, exercise, set_order, weight_kg, reps FROM strong_sets "
         "WHERE date = ? ORDER BY workout_start, id", (day.isoformat(),)).fetchall()
     if not rows:
         return None
-    prs = {p["exercise"]: p for p in personal_records(conn, day, day)}
+    if prs is None:
+        prs = personal_records(conn, day, day)
+    prs = {p["exercise"]: p for p in prs if p["date"] == day.isoformat()}
     exs: dict[str, dict] = {}
     for r in rows:
         e = exs.setdefault(r["exercise"], {"exercise": r["exercise"], "sets": []})

@@ -67,10 +67,13 @@ function scrubChart(el, points, opts = {}) {
     const y = (v) => top + (1 - (v - lo) / (hi - lo)) * ph;
 
     const n = points.length;
+    // Lines are spaced by date, so two weeks off shows as a gap and not as the next day.
+    const day = (p) => new Date(p.date + "T12:00:00").getTime();
+    const span = day(points[n - 1]) - day(points[0]);
     const slot = pw / n;                                 // bars: one slot per point
     const x = o.type === "bar"
       ? (i) => slot * i + slot / 2
-      : (i) => (n === 1 ? pw / 2 : (i / (n - 1)) * pw);
+      : (i) => (n === 1 || !span ? pw / 2 : ((day(points[i]) - day(points[0])) / span) * pw);
 
     // three horizontal grid lines with labels on the right
     const ticks = [lo + (hi - lo) * 0.15, lo + (hi - lo) * 0.5, lo + (hi - lo) * 0.85];
@@ -92,7 +95,7 @@ function scrubChart(el, points, opts = {}) {
     } else {
       const d = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.value).toFixed(1)}`).join(" ");
       svg += `<path class="area" d="${d} L${x(n - 1)},${top + ph} L${x(0)},${top + ph} Z"/>`;
-      svg += `<path class="line" d="${d}"/>`;
+      svg += `<path class="line" pathLength="1" d="${d}"/>`;
       if (n <= 40) svg += points.map((p, i) => `<circle class="dot" cx="${x(i)}" cy="${y(p.value)}" r="2.5"/>`).join("");
       svg += `<circle class="last" cx="${x(n - 1)}" cy="${y(points[n - 1].value)}" r="4.5"/>`;
     }
@@ -118,7 +121,9 @@ function scrubChart(el, points, opts = {}) {
     const rect = plot.getBoundingClientRect();
     const px = Math.min(Math.max(clientX - rect.left, 0), geometry.pw);
     if (o.type === "bar") return Math.min(geometry.n - 1, Math.floor(px / geometry.slot));
-    return geometry.n === 1 ? 0 : Math.round((px / geometry.pw) * (geometry.n - 1));
+    let best = 0;                                          // the point nearest to the finger
+    for (let i = 1; i < geometry.n; i++) if (Math.abs(geometry.x(i) - px) < Math.abs(geometry.x(best) - px)) best = i;
+    return best;
   }
 
   function scrubTo(i) {
@@ -148,27 +153,45 @@ function scrubChart(el, points, opts = {}) {
     showSummary();
   }
 
-  let dragging = false;
+  // On a phone, scrubbing starts once the finger moves sideways or rests for a moment, so
+  // scrolling the page past a chart doesn't make the numbers jump.
+  let dragging = false, x0 = 0, rest = null;
+  const start = (e) => {
+    clearTimeout(rest);
+    dragging = true;
+    haptic();
+    scrubTo(indexAt(e.clientX));
+  };
   plot.addEventListener("pointerdown", (e) => {
     if (!geometry) return;
-    dragging = true;
+    x0 = e.clientX;
     // Capture = keep getting moves even if the finger slides off the chart.
     // Wrapped in try: it can throw (e.g. for synthetic events) and must never stop the scrub.
     try { plot.setPointerCapture(e.pointerId); } catch { /* fine without capture */ }
-    scrubTo(indexAt(e.clientX));
+    if (e.pointerType !== "touch") { dragging = true; scrubTo(indexAt(e.clientX)); }
+    else rest = setTimeout(() => start(e), 160);
   });
   plot.addEventListener("pointermove", (e) => {
     // touch: only while the finger is down; mouse: hovering is enough
-    if (!geometry || (e.pointerType === "touch" && !dragging)) return;
+    if (!geometry) return;
+    if (e.pointerType === "touch" && !dragging) {
+      if (rest && Math.abs(e.clientX - x0) > 6) start(e);
+      return;
+    }
     scrubTo(indexAt(e.clientX));
   });
-  const end = () => { dragging = false; release(); };
+  const end = () => { clearTimeout(rest); rest = null; dragging = false; release(); };
   plot.addEventListener("pointerup", end);
   plot.addEventListener("pointercancel", end);
   plot.addEventListener("pointerleave", (e) => { if (e.pointerType !== "touch") end(); });
 
   // Redraw when the card changes width (phone rotation, window resize).
   new ResizeObserver(() => { draw(); if (active >= 0) { const i = active; active = -1; scrubTo(i); } }).observe(plot);
+  if (!el.dataset.drawn) {                       // the line draws itself in, the first time only
+    el.dataset.drawn = "1";
+    el.classList.add("fresh");
+    setTimeout(() => el.classList.remove("fresh"), 1000);
+  }
   draw();
   showSummary();
 }

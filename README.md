@@ -54,7 +54,7 @@ uv run python -m app.main
 ```
 
 Open http://127.0.0.1:8000. Five tabs at the bottom:
-- **Today:** today's workout (or what you logged, with PRs and notes) and a quick check-in (Done / Skipped + why / Did something else), weigh-in + Sync, the readiness call (train / go lighter / rest) from last night's sleep, HRV, Body Battery and resting HR, and this week's progress.
+- **Today:** today's workout (or what you logged, with PRs and notes) whether it's uploaded yet, "Not training today?" (skip + why), weigh-in + Sync, the readiness call (train / go lighter / rest) from last night's sleep, HRV, Body Battery and resting HR, and this week's progress.
 - **Week:** the plan for Sunday → Saturday next to what you actually did (from Strong and Garmin).
 - **Progress:** recent PRs, lift charts (best set per session as est. 1RM), stalled lifts, bodyweight, sleep, HRV and resting HR. Drag across any chart to see the exact value and date.
 - **Coach:** ask your AI coach anything, run the weekly review (Saturday = review day + next week's plan), and approve or dismiss its plan changes.
@@ -104,7 +104,7 @@ Settings → **Notifications** → **Turn on** (open the app from its home-scree
 
 ## Check-ins
 
-On Today (and on each past day in Week) mark the planned workout **Done**, **Skipped** (tired / sick / no time / sore / injury / other + a note) or **Did something else**. Strong data always wins over a check-in, but a check-in counts before you've uploaded Strong. The coach sees every check-in and its reason. A workout counts as the planned one if it shares an exercise or mostly trains the same thing (e.g. seated leg press on leg day).
+The app knows you trained when the workout arrives from Strong, so there's nothing to tick off. If you skip, tap **Not training today?** on Today (or **I skipped it** on a past day in Week) and pick why: tired / sick / no time / sore / injury / other + a note. The coach sees the reason. Strong data always wins over a skip. A workout counts as the planned one if it shares an exercise or mostly trains the same thing (e.g. seated leg press on leg day).
 
 ## Training plan
 
