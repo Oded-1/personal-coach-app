@@ -712,6 +712,19 @@ The server's clock would be in UTC (2–3 hours behind Israel). The app uses `da
 - **Restoring is safe:** `check()` runs SQLite's `PRAGMA integrity_check` and makes sure it's this app's database. `restore()` first keeps your current DB next to it, so even a restore can be undone.
 - **Tests** use a fake Google (`httpx.MockTransport`), like the fake Garmin: uploads, a 403 error, download and restore.
 
+### coach.oded.app: a normal web address, without opening the server
+Tailscale works only while its app is on and connected on the phone. A web address works in any browser, but then strangers can knock too, so there are two locks:
+1. **Cloudflare Access** stands in front. No login → you get the login page, and the request never reaches the server. Only my email is allowed (emailed code or passkey), for a month at a time.
+2. **`cloudflared` on the server checks again.** Access signs every request it lets through (a JWT: a small signed note saying who logged in, and for which app). `cloudflared` verifies that signature, so if the login page were deleted by mistake, everyone is refused.
+
+**Why a tunnel?** The server has no open ports. `cloudflared` calls *out* to Cloudflare and keeps the line open, and visits come back down that line.
+
+**When the login runs out**, a background `fetch` would be redirected to a login page it can't show. So `api()` sends `X-Requested-With: XMLHttpRequest`: Access then answers a plain 401, and the app shows "Your login ran out. Log in again".
+
+**Cross-site changes are refused.** The login is a cookie, and browsers can attach cookies to requests started by *other* websites. The app rejects any change whose `Sec-Fetch-Site` header says `cross-site`.
+
+**Shortcuts** can't log in by email, so they carry a *service token* (`docs/phone-shortcuts.md`).
+
 ### The Claude token
 `claude setup-token` makes a token that lasts a year, which `claude -p` reads from `CLAUDE_CODE_OAUTH_TOKEN`. `claude auth status` doesn't say when a token ends, so the app remembers the day it first saw it. It stores a fingerprint (the first 12 characters of the token's SHA-256 hash), never the token: a new token gives a new fingerprint and resets the date.
 

@@ -2,7 +2,7 @@
 
 A local-only web app that acts as my training coach. It pulls my Garmin data (official Personal API), lets me log lifts and bodyweight, shows it all on a dashboard, and uses the Claude Code CLI (`claude -p`) to review my week and write next week's plan.
 
-Single user. Runs on my Mac, or 24/7 on a free Google Cloud VM that only my own devices can reach (through Tailscale): see [docs/server-setup.md](docs/server-setup.md).
+Single user. Runs on my Mac, or 24/7 on a free Google Cloud VM that only I can reach (behind a Cloudflare login): see [docs/server-setup.md](docs/server-setup.md).
 
 ## Status
 
@@ -129,6 +129,10 @@ Open a new Terminal window, then run `claude` once and log in with your Pro acco
 - Before every coach call the app syncs Garmin if the last sync is over 30 minutes old. The coach is told how fresh every data source is, and will call you out for stale data.
 - Its rules and voice live in [prompts/](prompts/): `coaching_rules.md` (who you are, the rules, the tone), `weekly_review.md`, `ask_coach.md`. Edit them to change how the coach behaves.
 - Optional `.env` settings: `COACH_MODEL` (e.g. `opus`), `COACH_REVIEW_TIMEOUT` / `COACH_ASK_TIMEOUT` in seconds.
+
+## Own web address (optional)
+
+`PUBLIC_URL=https://coach.oded.app` in the server's `.env` tells the app its address (Settings shows it, notifications use it). The setup itself (Cloudflare Tunnel + login): `docs/server-setup.md`, part E.
 
 ## Watch (intervals.icu → Garmin)
 

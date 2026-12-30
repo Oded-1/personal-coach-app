@@ -5,7 +5,7 @@ A personal, local-only web app that acts as my training coach. It pulls my Garmi
 
 This is also a learning project: I'm practicing building software with AI agents. Explain non-obvious decisions briefly in code comments or commit messages, keep code readable, and prefer simple solutions over clever ones.
 
-Single user (me). Runs on my Mac, or 24/7 on my own free Google Cloud VM (e2-micro, IPv6 only, reachable only through Tailscale; see `docs/server-setup.md`). Never on the public internet.
+Single user (me). Runs on my Mac, or 24/7 on my own free Google Cloud VM (e2-micro, IPv6 only, see `docs/server-setup.md`), at **https://coach.oded.app** (Dec 2026): Cloudflare Tunnel + a Cloudflare Access login (my email only, code or passkey). Never reachable without that login.
 
 ---
 
@@ -115,7 +115,7 @@ Single user (me). Runs on my Mac, or 24/7 on my own free Google Cloud VM (e2-mic
 ## Security / secrets
 - Garmin API key goes in `.env` (loaded with python-dotenv). The short-lived access token is cached in the gitignored SQLite DB (`kv` table) so the app can renew it without rewriting `.env`. **`.env` must be in `.gitignore`.** No `.env.example` (removed on purpose): the README lists every `.env` variable instead.
 - Never print, log or commit secrets. The SQLite DB file is also gitignored (it holds my personal health data).
-- The app binds to localhost by default. LAN access (for using the app from my phone) is an opt-in setting. On the server the app stays on localhost and `tailscale serve` gives my devices https to it; Google's firewall + Tailscale keep it private.
+- The app binds to localhost by default. LAN access (for using the app from my phone) is an opt-in setting. On the server the app stays on localhost and `tailscale serve` gives my devices https to it; Google's firewall + Tailscale keep it private. `https://coach.oded.app` goes through `cloudflared` (service `coach-tunnel`), which also checks the Access login itself (`access.required`), so a deleted login page locks everyone out rather than letting everyone in. Never remove that check or open a port. Domain: Cloudflare, $14.20/year; Zero Trust stays on the Free plan. `PUBLIC_URL` in the server's `.env`.
 - **No surprise charges on Google Cloud:** only free-tier resources (e2-micro in us-east1, standard disk ≤30 GB, no external IPv4, no snapshots, Standard storage in us-east1). Check any new cloud resource against the free tier before suggesting it.
   - **Checked Dec 2026: the real bill is $0.** Billing → Reports shows small usage (VM Manager, Network Intelligence Center) fully cancelled by savings; the overview's *Total cost* is what counts.
   - **Ops Agent removed** (the VM creation default): it couldn't upload (no permission), retried nonstop (~4 GB/day, 84 MB RAM) and came with VM Manager charges. VM metadata `enable-osconfig=FALSE`. Don't reinstall it.
@@ -167,7 +167,7 @@ coach-app/
 
 ## Notes for Claude (environment)
 - `uv` and `claude` live in `~/.local/bin`, which isn't on the Bash tool's PATH: call them by full path. macOS has no `timeout`.
-- The server is `ssh coach-vm` (Tailscale SSH; the first connection in a while may print a login.tailscale.com check link that I must approve). App on the server: `cd coach-app`, `uv run --no-dev python -m app.…`, logs `journalctl -u coach`. Useful: `python -m app.notify facts` (what the notification rules see), `curl http://127.0.0.1:8000/api/...`.
+- The server is `ssh coach-vm` (Tailscale SSH; the first connection in a while may print a login.tailscale.com check link that I must approve; SSH hangs when the Mac is on an iPhone hotspot, use Wi-Fi). App on the server: `cd coach-app`, `uv run --no-dev python -m app.…`, logs `journalctl -u coach`. Useful: `python -m app.notify facts` (what the notification rules see), `curl http://127.0.0.1:8000/api/...`.
 - The server has no `gcloud` permissions beyond its bucket; billing questions are answered in the Cloud console (Billing → Reports, group by SKU; Budgets & caps).
 - Test UI changes on a copy of the DB: `COACH_DB=<scratch copy> SYNC_ON_START=false uv run uvicorn app.main:app --port 8011`, stop it with `lsof -ti tcp:8011 | xargs kill` (never pkill). Pages fade in, so wait before screenshots. The embedded test browser can't register service workers ("unknown error fetching the script"): that's the browser, not the app.
 - My Mac's `data/coach.db` is a stale local copy; the real data is on the server.
