@@ -64,6 +64,8 @@ function tabbar(current) {
     `<a href="${href}" ${key === current ? 'aria-current="page"' : ""}>${icon(key, 25)}<span>${label}</span></a>`
   ).join("");
   document.body.appendChild(nav);
+  // A tick when you pick a page. The link still opens right after it, as normal.
+  nav.addEventListener("click", (e) => { if (e.target.closest("a")) haptic(); });
 }
 
 // --- touch: vibration and swipes ---------------------------------------------------------------
