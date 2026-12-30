@@ -247,7 +247,24 @@ def test_auto_sync_does_nothing_without_a_garmin_key(client):
 
 
 def test_network_route(client):
-    assert set(client.get("/api/network").json()) == {"lan_enabled", "ip", "url", "tailscale_url"}
+    assert set(client.get("/api/network").json()) == {"lan_enabled", "ip", "url", "tailscale_url", "public_url"}
+
+
+def test_the_public_address_comes_from_env(client, monkeypatch):
+    from app import notify
+    monkeypatch.setenv("PUBLIC_URL", "https://coach.example.app/")
+    assert client.get("/api/network").json()["public_url"] == "https://coach.example.app"
+    assert notify._contact() == "https://coach.example.app"
+    monkeypatch.delenv("PUBLIC_URL")
+    assert client.get("/api/network").json()["public_url"] is None
+
+
+def test_other_websites_cannot_change_anything(client):
+    weigh = lambda site: client.post("/api/bodyweight", json={"weight_kg": 74.5},
+                                     headers={"Sec-Fetch-Site": site} if site else {}).status_code
+    assert weigh("cross-site") == 403
+    assert client.get("/api/bodyweight").json()["entries"] == []       # nothing was saved
+    assert weigh("same-origin") == 200 and weigh(None) == 200          # the app, and an iPhone shortcut
 
 
 @pytest.mark.parametrize("https, lan, expected", [

@@ -88,7 +88,7 @@ async function call(path, options = {}) {
     if (trouble && (AI_PATHS.test(path) || trouble.path === path || !AI_PATHS.test(trouble.path))) clearTrouble();
     return data;
   } catch (err) {
-    if (err.kind !== "refused") {
+    if (err.kind !== "refused" && err.kind !== "login") {   // login has its own bar on top
       if (err.kind === "timeout" && ADD_PATHS.includes(path)) {
         err.message = "No answer, so it may not have saved. Check the list before adding it again.";
       }
@@ -178,7 +178,8 @@ async function openHealth() {
 function healthAdvice(r) {
   if (!r.server) {
     return `<h3 class="form-label">How to fix it</h3><ol class="hc-steps">
-      <li>Open the <strong>Tailscale</strong> app and check it says Connected. If it does, switch it off and on.</li>
+      <li>${VIA_TAILSCALE ? "Open the <strong>Tailscale</strong> app and check it says Connected. If it does, switch it off and on."
+        : "Check that another website opens. If not, it's your internet: switch between Wi-Fi and mobile data."}</li>
       <li>Come back and tap <strong>Check again</strong>.</li>
       <li>Still nothing? Restart the server: open <a href="${SERVER_CONSOLE}" target="_blank" rel="noopener">Google Cloud</a>,
         tap <strong>coach-vm</strong>, then <strong>Reset</strong>. Give it 2 minutes. Your data stays.</li></ol>`;

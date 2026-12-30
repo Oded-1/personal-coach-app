@@ -6,7 +6,7 @@ How a notification reaches the iPhone:
   2. To notify, we encrypt the message with those keys and POST it to that URL, signed
      with our own key pair ("VAPID", made once and kept in the kv table). Apple delivers it.
   3. On the phone, `static/sw.js` (the service worker) shows it, even with the app closed.
-Apple, not Tailscale, carries it, so it arrives even when Tailscale is off on the phone.
+Apple carries it, so it arrives even when the phone can't reach our server.
 
 Which notifications are due is decided by `notify_rules.due()` (yours: tasks/10) from the
 `facts()` below. A systemd timer runs `python -m app.notify run` every 15 minutes; each kind
@@ -99,7 +99,9 @@ def status(conn: sqlite3.Connection) -> dict:
 def _contact() -> str:
     """Apple wants a contact in every signature (`sub`): a mailto: or https: address. We use
     the app's own address, so no personal email goes to Apple."""
-    from app.main import _tailscale_name
+    from app.main import _tailscale_name, public_url
+    if public_url():
+        return public_url()
     name = _tailscale_name()
     return f"https://{name}" if name else "mailto:coach-app@example.com"
 

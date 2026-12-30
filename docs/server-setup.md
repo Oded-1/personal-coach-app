@@ -238,6 +238,45 @@ weigh-ins in two places that never merge. For coding on the Mac, that's fine: it
 
 ---
 
+## Part E: The app's own address (https://coach.oded.app)
+
+**Why:** with Tailscale, the phone needs the Tailscale app on and connected. With this, any browser
+works, after a login.
+
+**How a tap travels:** phone → Cloudflare (asks for the login) → tunnel → the app on the server.
+- **Tunnel:** a small program on the server (`cloudflared`) dials *out* to Cloudflare and keeps the
+  line open. So the server still has no open ports and no public address.
+- **Access:** Cloudflare's login page. It emails a code to addresses on the list, nobody else.
+- **Locked twice:** `cloudflared` also checks the login's signature itself (`access: required` in
+  `deploy/cloudflared.yml`). If the login page is ever deleted by mistake, the app refuses everyone
+  instead of being open to everyone.
+- **Cost:** the domain, $14.20/year. Tunnel and Access are on Cloudflare's free plan.
+
+### E1. Install (VM)
+`bash deploy/setup-cloudflare.sh install`. Connects nothing yet.
+
+### E2. The login (Cloudflare dashboard, one.dash.cloudflare.com)
+1. First visit: pick a **team name** and the **Free** plan.
+2. **Integrations → Identity providers → Add → One-time PIN**.
+3. **Access controls → Applications → Create new application → Self-hosted and private → Add public
+   hostname**: subdomain `coach`, domain `oded.app`, path empty. Policy: **Allow**, include
+   **Emails** = yours. Session duration: **1 month**.
+4. Copy the app's **AUD tag** (a long code; not a secret).
+
+### E3. Connect (VM)
+1. `cloudflared tunnel login`, open the link it prints, pick `oded.app`.
+2. `bash deploy/setup-cloudflare.sh connect coach.oded.app TEAM AUD`
+3. Delete the key from step 1, which could change the domain's settings and isn't needed any more:
+   `rm ~/.cloudflared/cert.pem`
+4. In the server's `.env`: `PUBLIC_URL=https://coach.oded.app`, then `sudo systemctl restart coach`.
+
+### Looking after it
+- Logs: `journalctl -u coach-tunnel -f`. Restart: `sudo systemctl restart coach-tunnel`.
+- Update now and then: `sudo apt update && sudo apt install cloudflared`, then restart it.
+- Off switch: `sudo systemctl disable --now coach-tunnel`. Nothing can reach the app from outside.
+
+---
+
 ## Part D: Check the bill (day 2 and day 7)
 
 Billing → **Reports**, group by **SKU**, last 7 days. Every line (E2 instance, storage,

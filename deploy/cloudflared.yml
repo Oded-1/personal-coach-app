@@ -1,0 +1,19 @@
+# Cloudflare Tunnel: how https://coach.oded.app reaches the app without opening any port.
+# cloudflared runs on the server and dials OUT to Cloudflare; requests come back down that line.
+# setup-cloudflare.sh fills in the __BLANKS__ and puts this in /etc/cloudflared/config.yml.
+tunnel: __TUNNEL__
+credentials-file: /etc/cloudflared/tunnel.json
+edge-ip-version: "6"        # the server has no IPv4 internet
+no-autoupdate: true         # updates come through apt instead
+ingress:
+  - hostname: __HOST__
+    service: http://127.0.0.1:8000
+    originRequest:
+      access:
+        # The lock on our side: every request must carry proof of a Cloudflare Access login for
+        # THIS app. If the login page is ever misconfigured or deleted, nobody gets in.
+        required: true
+        teamName: __TEAM__
+        audTag:
+          - __AUD__
+  - service: http_status:404  # any other name: nothing here

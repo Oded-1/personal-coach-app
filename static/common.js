@@ -67,14 +67,22 @@ function tabbar(current) {
 
 // --- data + messages ------------------------------------------------------------------
 
+const VIA_TAILSCALE = location.hostname.endsWith(".ts.net");
+const OFFLINE_HINT = VIA_TAILSCALE ? "Check that Tailscale is on" : "Check your internet";
+
 // fetch() wrapper: parses JSON and turns error responses into exceptions
 // carrying the server's own message ({"error": "..."}).
 // Extra options: timeoutMs (give up after this long; without it a stalled connection can
 // spin forever) and quiet (no red bar on top: the page shows its own message).
-// err.kind says what went wrong: "timeout", "offline", "server" (5xx) or "refused" (4xx).
+// err.kind says what went wrong: "timeout", "offline", "login" (Cloudflare's login ran out),
+// "server" (5xx) or "refused" (4xx).
+
 async function api(path, { timeoutMs, quiet, ...options } = {}) {
   const fail = (message, kind) => Object.assign(new Error(message), { kind });
   if (timeoutMs) options.signal = AbortSignal.timeout(timeoutMs);
+  // Cloudflare Access (the login in front of coach.oded.app) answers a request carrying this
+  // header with a plain 401 when the login has run out, instead of a redirect fetch can't follow.
+  options.headers = { ...options.headers, "X-Requested-With": "XMLHttpRequest" };
   let res, data;
   try {
     res = await fetch(path, options);
@@ -83,9 +91,13 @@ async function api(path, { timeoutMs, quiet, ...options } = {}) {
   } catch {
     if (options.signal?.aborted) throw fail(`No answer after ${Math.round(timeoutMs / 1000)} seconds.`, "timeout");
     // fetch() itself failing means the server isn't reachable at all (stopped, or
-    // Tailscale is off). Show it once, at the top, instead of random errors.
+    // the connection is down). Show it once, at the top, instead of random errors.
     if (!quiet) setOffline(true);
-    throw fail("Can't reach the app. Is Tailscale on?", "offline");
+    throw fail(`Can't reach the app. ${OFFLINE_HINT}.`, "offline");
+  }
+  if (res.status === 401 && !data.error) {   // our own 401s (a bad Garmin key) carry an error text
+    setOffline(true, `Your login ran out. <a href="">Log in again</a>.`);
+    throw fail("Your login ran out. Reload the page to log in again.", "login");
   }
   setOffline(false);
   if (!res.ok) {
@@ -95,15 +107,15 @@ async function api(path, { timeoutMs, quiet, ...options } = {}) {
   return data;
 }
 
-function setOffline(offline) {
+function setOffline(offline, html = `Can't reach the app. ${OFFLINE_HINT}, then <a href="">reload</a>.`) {
   let el = document.getElementById("offline");
   if (!offline) { el?.remove(); return; }
-  if (el) return;
+  if (el) { el.innerHTML = html; return; }
   el = document.createElement("div");
   el.id = "offline";
   el.className = "offline";
   el.setAttribute("role", "alert");
-  el.innerHTML = `Can't reach the app. Check that Tailscale is on, then <a href="">reload</a>.`;
+  el.innerHTML = html;
   document.body.prepend(el);
 }
 

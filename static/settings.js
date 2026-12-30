@@ -268,7 +268,10 @@ async function syncNow() {
 async function loadNetwork() {
   try {
     const n = await api("/api/network");
-    if (n.tailscale_url) {
+    if (n.public_url) {
+      $("lan-url").textContent = n.public_url;
+      $("lan-footer").textContent = "Works anywhere. You log in with a code sent to your email, about once a month. Open it in Safari, then Share → Add to Home Screen to use it like an app.";
+    } else if (n.tailscale_url) {
       $("lan-url").textContent = n.tailscale_url;
       $("lan-footer").textContent = "Works anywhere while Tailscale is on on your phone. Open it in Safari, then Share → Add to Home Screen to use it like an app.";
     } else if (n.lan_enabled && n.url) {
@@ -320,7 +323,7 @@ async function loadPush() {
     ? "On iPhone: open the app from its home-screen icon (https address), then turn notifications on here."
     : Notification.permission === "denied"
       ? "Notifications are blocked: iPhone Settings → Notifications → Coach → Allow."
-      : "Sent by the server, even when the app is closed or Tailscale is off." + others;
+      : "Sent by the server, even when the app is closed." + others;
 }
 
 async function pushOn(publicKey) {

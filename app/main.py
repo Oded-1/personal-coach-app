@@ -62,6 +62,17 @@ app = FastAPI(title="Personal Coach", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
+@app.middleware("http")
+async def no_cross_site_changes(request: Request, call_next):
+    """Refuse changes sent by OTHER websites. Now that the app has a public address, a page
+    somewhere else could make your logged-in browser send a request here ("CSRF"). Browsers
+    label every request with where it came from; the iPhone shortcuts send no label, and they
+    log in with their own token instead."""
+    if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("sec-fetch-site") == "cross-site":
+        return JSONResponse({"error": "That request came from another website, so it was refused."}, status_code=403)
+    return await call_next(request)
+
+
 @app.exception_handler(RequestValidationError)
 async def bad_request(request: Request, exc: RequestValidationError):
     """A request with the wrong shape (e.g. {"weight": 75} instead of {"weight_kg": 75}).
@@ -1276,7 +1287,13 @@ def network():
     elif ts_name and lan:
         ts_url = f"http://{ts_name}:{port}"      # only reachable when we listen beyond localhost
     return {"lan_enabled": lan, "ip": ip, "url": f"http://{ip}:{port}" if ip else None,
-            "tailscale_url": ts_url}
+            "tailscale_url": ts_url, "public_url": public_url()}
+
+
+def public_url() -> str | None:
+    """The app's own web address (PUBLIC_URL in .env, e.g. https://coach.oded.app), when it's
+    behind Cloudflare's login (docs/server-setup.md, part E). None on the Mac."""
+    return (os.getenv("PUBLIC_URL") or "").strip().rstrip("/") or None
 
 
 def _tailscale_name() -> str | None:

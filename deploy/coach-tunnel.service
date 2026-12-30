@@ -1,0 +1,18 @@
+# systemd service: the Cloudflare Tunnel (https://coach.oded.app). See deploy/cloudflared.yml.
+[Unit]
+Description=Cloudflare Tunnel for the coach app
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=cloudflared
+ExecStart=/usr/bin/cloudflared --config /etc/cloudflared/config.yml tunnel run
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
