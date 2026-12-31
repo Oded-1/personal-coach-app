@@ -240,7 +240,7 @@ function drawSummary(r) {
   const kg = r.volume_kg ? `<div><div class="v">${int(r.volume_kg)}</div><div class="k">kg lifted</div></div>` : "";
   const sheet = openSheet({
     title: "Workout saved",
-    body: `<div class="stats tk-stats${kg ? "" : " two"}"><div><div class="v">${r.exercises}</div><div class="k">exercise${r.exercises === 1 ? "" : "s"}</div></div>
+    body: `<div class="hero">${coachSvg(r.prs.length ? "strength" : "happy", 130)}</div><div class="stats tk-stats${kg ? "" : " two"}"><div><div class="v">${r.exercises}</div><div class="k">exercise${r.exercises === 1 ? "" : "s"}</div></div>
       <div><div class="v">${r.sets}</div><div class="k">set${r.sets === 1 ? "" : "s"}</div></div>${kg}</div>
       ${r.prs.length ? `<p>🏆 New best: ${r.prs.map((p) => esc(typeof p === "string" ? p : p.exercise)).join(", ")}</p>` : ""}
       <p class="footnote secondary">Your coach sees this and uses it for your next plan.</p>`,

@@ -194,7 +194,7 @@ function reviewHtml(run, latest = false) {
 function bubbleHtml(run) {
   const when = new Date(run.created_at).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" });
   let answer;
-  if (run.status === "running") answer = `<div class="bubble coach"><span class="typing" role="status" aria-label="Your coach is thinking"><i></i><i></i><i></i></span></div>`;
+  if (run.status === "running") answer = `${ACCOUNTS ? `<div class="thinking">${coachSvg("think", 92)}</div>` : ""}<div class="bubble coach"><span class="typing" role="status" aria-label="Your coach is thinking"><i></i><i></i><i></i></span></div>`;
   else if (run.status === "error") answer = `<div class="bubble coach error">${esc(run.error)}</div>`;
   else {
     // plan_week is a Sunday: later than the day you asked = the plan is for next week
@@ -290,6 +290,11 @@ function wireButtons() {
 function wait(runId, kind) {
   polling = runId;
   $("working-section").hidden = kind !== "review";
+  if (ACCOUNTS && kind === "review") {
+    coachWorking($("working-section").firstElementChild, "Looking at your week…", ["Counting your workouts…", "Comparing with last week…", "Looking at how you slept…", "Checking your weights…", "Writing it down…"],
+      "Usually under a minute. You can leave this page; the answer will be waiting here.");
+    $("working-section").firstElementChild.classList.remove("working");
+  }
   $("review-btn").disabled = true;
   const tick = async () => {
     try {
@@ -313,7 +318,7 @@ function wait(runId, kind) {
 }
 
 async function runReview() {
-  $("working-title").textContent = "Your coach is going through your whole week…";
+  if (!ACCOUNTS) $("working-title").textContent = "Your coach is going through your whole week…";
   try {
     const { id } = await api("/api/coach/review", { method: "POST" });
     wait(id, "review");
