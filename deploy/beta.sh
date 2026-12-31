@@ -32,12 +32,10 @@ update)
     remote run app.backup run --reason before-update
   fi
   step "Sending the code"
-  out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
-  git archive HEAD | tar -x -C "$out"
-  # --delete keeps the server's copy exact. Data and .env live outside this folder.
-  rsync -a --delete --exclude .venv --exclude __pycache__ --rsync-path='sudo -u coachbeta rsync' "$out/" "$SERVER:/srv/coach-beta/app/"
+  # Only what's committed. It lands in a new folder first, then the folders swap: never half an update.
+  git archive --format=tar.gz HEAD | ssh "$SERVER" 'bash /tmp/coach-beta-deploy/server.sh receive'
   step "Starting it"
-  remote start
+  remote start || { echo "To go back to the version before: ssh $SERVER 'bash /tmp/coach-beta-deploy/server.sh back'"; exit 1; }
   ;;
 foods) send_scripts; remote foods ;;
 connect) send_scripts; remote connect "$HOST" "$TEAM" "${2:?AUD tag}" "${3:?your email}" "${4:?your first name}"; echo "Open https://$HOST" ;;

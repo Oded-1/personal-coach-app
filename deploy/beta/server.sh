@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The beta's side of the server. deploy/beta.sh (on the Mac) copies this over and runs it:
 #   server.sh install BUCKET        user, folders, services (safe to run again)
+#   server.sh receive | back        put new code in place | the version before
 #   server.sh start                 packages, restart, health check
 #   server.sh connect HOST TEAM AUD EMAIL NAME    login settings + the address
 #   server.sh key NAME              store a secret, read from stdin
@@ -33,6 +34,23 @@ install)
   for unit in "$here"/coach-beta*.service "$here"/coach-beta*.timer; do sudo install -m 644 "$unit" /etc/systemd/system/; done
   sudo systemctl daemon-reload
   sudo systemctl enable --quiet coach-beta coach-beta-backup.timer coach-beta-notify.timer
+  ;;
+receive)       # the new code, as an archive on stdin; the version before stays in app.old
+  asbeta rm -rf $B/app.new
+  asbeta mkdir -m 750 $B/app.new
+  asbeta tar -xz -C $B/app.new
+  sudo test -f $B/app.new/app/main.py || { echo "The code didn't arrive in one piece. Nothing changed."; exit 1; }
+  if sudo test -d $B/app/.venv; then asbeta mv $B/app/.venv $B/app.new/.venv; fi       # packages move along
+  asbeta rm -rf $B/app.old
+  asbeta mv $B/app $B/app.old
+  asbeta mv $B/app.new $B/app
+  ;;
+back)
+  asbeta mv $B/app $B/app.bad
+  asbeta mv $B/app.old $B/app
+  asbeta mv $B/app.bad $B/app.old
+  if sudo test -d $B/app.old/.venv; then asbeta mv $B/app.old/.venv $B/app/.venv; fi
+  exec bash "$0" start
   ;;
 start)
   (cd / && asbeta uv sync --quiet --no-dev --directory $B/app)
