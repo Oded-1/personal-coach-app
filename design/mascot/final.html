@@ -31,17 +31,17 @@ void face(inout V s,vec3 p,vec3 c,vec3 r,float x,float y,float e,vec3 blush,int 
 uniform vec3 FRONT,BACK,GRIP,FACE;
 uniform vec4 PA,PB;   // PA: corner roundness, edge roundness, how far the ends bulge, half thickness. PB: handle, shine, seam, wrinkles
 float hex2(vec2 q,float r,float k){q=abs(q);vec3 c=vec3(-.8660254,.5,.57735);r-=k;q-=2.*min(dot(c.xy,q),0.)*c.xy;q-=vec2(clamp(q.x,-c.z*r,c.z*r),r);return length(q)*sign(q.y)-k;}
+const vec4 CR[10]=vec4[10](vec4(16,.44,.062,.075),vec4(43,.76,.040,.045),vec4(70,.60,.052,.060),vec4(101,.78,.036,.045),vec4(137,.47,.058,.075),
+ vec4(186,.62,.050,.060),vec4(226,.77,.038,.045),vec4(259,.50,.056,.070),vec4(296,.75,.040,.045),vec4(326,.60,.052,.060));
 float bulge(float l){return 1.+PA.z*max(0.,1.-l*l/.72);}
 float head(vec3 p){float l=length(p.yz),f=bulge(l),e=hex2(p.zy,.85,PA.x),x=p.x/f;
  vec2 d=vec2(e,abs(x)-PA.w)+PA.y;float v=min(max(d.x,d.y),0.)+length(max(d,0.))-PA.y;
  float an=atan(p.y,p.z);float side=sign(p.x)*.7;
- // Puffy folds: the skin is pinched along a crease and swells between two of them. Big folds reach far out,
- // and split in two close to the seam. The spacing, length and depth are uneven, like on a real balloon.
- float th=an+.15*sin(an*2.+side*2.)+.10*sin(an*3.-side*3.+1.)+.03*sin(an*5.+side)+.035*sin(l*9.+an*2.);
- float A=sqrt(pow(sin(th*7.),2.)+.02),B=sqrt(pow(sin(th*14.),2.)+.05);
- float far=.50+.10*sin(an*2.+side*4.)+.09*sin(an*5.+side);
- float tA=smoothstep(far,.9,l),tB=smoothstep(.74,.92,l),D=clamp(.62+.30*sin(an*3.+side*3.)+.22*sin(an*7.-side*2.+.6),.18,1.);
- v+=PB.w*((1.-A)*tA*D+(1.-B)*tB*.38);
+ // Ten creases, placed by hand. x = where (degrees, 0 = right, 90 = top), y = how far in it reaches
+ // (small = far), z = depth, w = width. Each is a pinch that is deepest at the seam and fades out.
+ for(int i=0;i<10;i++){vec4 c=CR[i];float a=radians(c.x+(p.x>0.?17.:0.))+.10*sin(l*7.+c.x)*(1.-l);
+  float d=an-a;d-=6.28318*floor(d/6.28318+.5);float u=max(0.,(l-c.y)/(.9-c.y)),q=abs(d)*l;
+  float wd=c.w*(.5+.38*min(u,1.));v+=.86*c.z*smoothstep(0.,1.,u)*exp(-(sqrt(q*q+.0004)-.02)/wd);}
  if(PB.z>0.){vec2 m=vec2(max(e-.035,0.),max(abs(p.x)-.004,0.));v=sm(v,length(m)-.014,.03);}
  return .85*v/mix(1.,f,.6);}
 V map(vec3 p){V s=V(9.,vec3(1),.4,0.);p=ry(p,.93);float C=.98+PA.w*(1.+PA.z)*.12;
@@ -55,7 +55,7 @@ V map(vec3 p){V s=V(9.,vec3(1),.4,0.);p=ry(p,.93);float C=.98+PA.w*(1.+PA.z)*.12
  return s;}
 const float GY=-.86;
 vec3 nrm(vec3 p){vec2 e=vec2(.0015,-.0015);return normalize(e.xyy*map(p+e.xyy).d+e.yyx*map(p+e.yyx).d+e.yxy*map(p+e.yxy).d+e.xxx*map(p+e.xxx).d);}
-float march(vec3 o,vec3 d,float mx){float t=.01;for(int i=0;i<90;i++){vec3 p=o+d*t;float h=map(p).d;if(h<.0012)return t;t+=h*.85;if(t>mx||(p.y>1.9&&d.y>0.))break;}return -1.;}
+float march(vec3 o,vec3 d,float mx){float t=.01;for(int i=0;i<130;i++){vec3 p=o+d*t;float h=map(p).d;if(h<.0012)return t;t+=h*.62;if(t>mx||(p.y>1.9&&d.y>0.))break;}return -1.;}
 vec3 sph(){float z=rnd()*2.-1.,a=rnd()*6.2832;return vec3(sqrt(1.-z*z)*vec2(cos(a),sin(a)),z);}
 float bx(vec3 d,vec3 n,vec3 u,vec2 s){float k=dot(d,n);if(k<=0.)return 0.;vec3 v=cross(n,u);vec2 q=abs(vec2(dot(d,u),dot(d,v))/k)/s;return smoothstep(1.,.8,q.x)*smoothstep(1.,.8,q.y);}
 // The studio: a big soft lamp top left, a strip on the right, a bright ceiling.
