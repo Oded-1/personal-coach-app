@@ -14,16 +14,28 @@
   <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/mascot.css">
+  <link rel="stylesheet" href="/static/today.css">
+  <link rel="stylesheet" href="/static/progress.css">
 </head>
 <body>
   <main class="page">
     <header class="header reveal">
-      <p class="eyebrow">Drag across a chart to see each day</p>
+      <p class="eyebrow solo">Drag across a chart to see each day</p>
       <h1 class="large-title">Progress</h1>
     </header>
 
+    <!-- With accounts: everything below comes from one answer (/api/progress/overview), and only the
+         parts that have something to say are shown. progress.js fills them in. -->
+    <div class="for-accounts" id="story">
+      <section class="section reveal" id="start"><div class="card padded"><span class="skeleton"></span><span class="skeleton" style="width: 60%"></span></div></section>
+      <section class="section reveal" id="training" hidden></section>
+      <section class="section reveal" id="exercises" hidden></section>
+      <section class="section reveal food-only" id="food-week" hidden></section>
+    </div>
+
     <!-- Lifts: pick an exercise, see the best set of every session -->
-    <section class="section reveal" style="--i: 1" id="lifts">
+    <section class="section reveal solo" style="--i: 1" id="lifts">
       <h2 class="section-header">Lifts</h2>
       <div class="card">
         <label class="picker">
@@ -43,36 +55,46 @@
       <p class="section-footer">Each point is your best set that session, as an estimated 1-rep max. That way a heavy 5 and a lighter 8 can be compared.</p>
     </section>
 
-    <section class="section reveal" style="--i: 2">
+    <section class="section reveal solo" style="--i: 2">
       <h2 class="section-header">Recent PRs 🏆</h2>
       <div class="card" id="prs"><div class="padded"><span class="skeleton"></span><span class="skeleton" style="width: 60%"></span></div></div>
       <p class="section-footer">New best estimated 1RM, last 30 days. A lift done after others is weaker than one done first, so those get their own best. Tap one to see its chart.</p>
     </section>
 
-    <section class="section reveal" style="--i: 2">
+    <section class="section reveal solo" style="--i: 2">
       <h2 class="section-header">Stalled lifts</h2>
       <div class="card" id="stalled"><div class="padded"><span class="skeleton"></span><span class="skeleton" style="width: 60%"></span></div></div>
       <p class="section-footer">3+ weeks without a better set or more reps at your top weight, compared with the same place in the workout. Tap one to see its chart. Your coach will prescribe a fix in the weekly review.</p>
     </section>
 
-    <section class="section reveal watch-only" style="--i: 3">
+    <section class="section reveal watch-only later" style="--i: 3" id="runs">
       <h2 class="section-header">Runs</h2>
       <div class="card"><div id="eff-chart"></div></div>
       <div class="card" style="margin-top: 12px">
         <div id="run-list"></div>
         <div class="zone-legend">
-          <span><i class="z1"></i>Z1</span><span><i class="z2"></i>Z2</span><span><i class="z3"></i>Z3</span>
-          <span><i class="z4"></i>Z4</span><span><i class="z5"></i>Z5</span>
+          <span class="solo"><i class="z1"></i>Z1</span><span class="solo"><i class="z2"></i>Z2</span><span class="solo"><i class="z3"></i>Z3</span>
+          <span class="solo"><i class="z4"></i>Z4</span><span class="solo"><i class="z5"></i>Z5</span>
+          <span class="for-accounts"><i class="z1"></i>Very easy</span><span class="for-accounts"><i class="z2"></i>Easy</span><span class="for-accounts"><i class="z3"></i>Medium</span>
+          <span class="for-accounts"><i class="z4"></i>Hard</span><span class="for-accounts"><i class="z5"></i>Very hard</span>
         </div>
       </div>
-      <p class="section-footer">Efficiency is how many metres you cover per heartbeat. Rising at a similar effort = getting fitter. Easy runs should be mostly grey and green (zones 1–2).</p>
+      <details class="what for-accounts"><summary>What is this?</summary>
+        <p>The number on top is how far you get with one heartbeat. When it goes up over the weeks, the same run costs your heart less: you're getting fitter.</p>
+        <p>The coloured bar under a run shows how hard your heart worked. An easy run is mostly grey and green.</p></details>
+      <p class="section-footer solo">Efficiency is how many metres you cover per heartbeat. Rising at a similar effort = getting fitter. Easy runs should be mostly grey and green (zones 1–2).</p>
     </section>
 
-    <section class="section reveal" style="--i: 3">
+    <section class="section reveal later" style="--i: 3" id="weight">
       <h2 class="section-header">Bodyweight</h2>
       <div class="card">
         <div id="bw-chart"></div>
-        <details>
+        <div class="for-accounts"><form id="weigh-form" class="weigh" novalidate>
+          <input id="weigh-kg" type="number" inputmode="decimal" step="0.1" placeholder="Weigh in" aria-label="Bodyweight in kg">
+          <span class="unit">kg</span>
+          <button class="button filled" type="submit">Save</button>
+        </form></div>
+        <details id="bw-history">
           <summary>Show history</summary>
           <div id="bw-list"></div>
         </details>
@@ -80,22 +102,28 @@
       <p class="section-footer" id="bw-footer"><span class="solo">Goal: the 7-day average rising 0.25–0.4 kg a week.</span></p>
     </section>
 
-    <section class="section reveal watch-only" style="--i: 4">
-      <h2 class="section-header">Recovery · last 30 nights</h2>
+    <section class="section reveal watch-only later" style="--i: 4" id="recovery">
+      <h2 class="section-header"><span class="solo">Recovery · last 30 nights</span><span class="for-accounts">Sleep and heart · last 30 nights</span></h2>
       <div class="card"><div id="sleep-chart"></div></div>
-      <div class="card" style="margin-top: 12px">
+      <div class="card" style="margin-top: 12px" id="heart">
         <div id="hrv-chart"></div>
         <details class="more">
           <summary>Resting heart rate</summary>
           <div id="rhr-chart"></div>
         </details>
       </div>
-      <p class="section-footer">The green band is your normal HRV range. Below it for a few nights means you aren't recovering.</p>
+      <details class="what for-accounts"><summary>What is this?</summary>
+        <p>Heart rhythm (your watch calls it HRV) is how much the time between heartbeats varies while you sleep. The green band is your own normal.</p>
+        <p>A few nights below it often means you're tired, stressed or getting sick, so take it easier. One low night means nothing.</p>
+        <p>Resting heart rate is your pulse at rest. It tends to go down as you get fitter.</p></details>
+      <p class="section-footer solo">The green band is your normal HRV range. Below it for a few nights means you aren't recovering.</p>
     </section>
   </main>
 
   <script src="/static/common.js"></script>
   <script src="/static/charts.js"></script>
+  <script src="/static/mascot.js"></script>
+  <script src="/static/track.js"></script>
   <script src="/static/progress.js"></script>
 </body>
 </html>

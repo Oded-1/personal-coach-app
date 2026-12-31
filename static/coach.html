@@ -15,6 +15,7 @@
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <link rel="stylesheet" href="/static/style.css">
   <link rel="stylesheet" href="/static/mascot.css">
+  <link rel="stylesheet" href="/static/coach.css">
 </head>
 <body>
   <main class="page">
@@ -50,17 +51,20 @@
       <div class="card">
         <div class="thread" id="thread"><span class="skeleton" style="width: 60%"></span><span class="skeleton" style="width: 85%"></span></div>
         <div class="chips" id="chips"></div>
+        <p class="ask-problem" id="ask-problem" role="alert" hidden></p>
         <form class="composer" id="ask-form">
           <textarea id="question" rows="1" placeholder="Back's tight, swap today?" aria-label="Your question"></textarea>
           <button class="send" type="submit" id="send" aria-label="Send" disabled></button>
         </form>
       </div>
-      <p class="section-footer">Your coach sees all your synced data, your plan and its own earlier answers. It can change your plan (you approve every change) and remembers how you like to train, in its <a href="/settings#notebook">notebook</a>.</p>
+      <p class="section-footer for-accounts">Your coach knows your plan, your workouts and your answers. Your plan only changes when you say so. See <a href="/settings#notebook">what it remembers</a>.</p>
+      <p class="section-footer solo">Your coach sees all your synced data, your plan and its own earlier answers. It can change your plan (you approve every change) and remembers how you like to train, in its <a href="/settings#notebook">notebook</a>.</p>
     </section>
 
     <!-- Weekly review -->
-    <section class="section reveal" style="--i: 3">
+    <section class="section reveal" style="--i: 3" id="review-section">
       <h2 class="section-header">Weekly review</h2>
+      <div class="card padded review-intro" id="review-intro" hidden></div>
       <div id="review-latest"></div>
       <div class="cta">
         <button class="button filled large" id="review-btn" type="button" disabled>Check in on my week so far</button>

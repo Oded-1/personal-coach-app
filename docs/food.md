@@ -117,7 +117,7 @@ Raw-image endpoints read `await request.body()` (no python-multipart dependency)
 Top → bottom:
 1. Header "Food", date line with ‹ › to change day (defaults today).
 2. **Totals card:** two bars, kcal `1,940 / 2,800` and protein `118 / 150 g`, carbs/fat as small text.
-3. **Action row** (big round icon buttons, one row): 🎤 Voice · 📷 Photo · ▦ Scan · 🔍 Search · ⧉ Copy · ＋ Quick.
+3. **Action row** (big round icon buttons, one row): 🎤 Voice · 📷 Photo · ▦ Barcode · 🔍 Search · ⧉ Copy · ＋ Calories. Nothing logged yet = a card that explains them, with "Copy from yesterday" when there's something to copy. With accounts, Search opens with the foods this person eats most.
 4. **Today's entries** grouped by meal; each row: name, grams, kcal, protein. Tap a row → edit sheet (grams stepper ±10 / ±50, meal, delete). Each row has a small picture on the left, picked from the name (`static/food-icons.js`: first matching word rule wins, no match = a plate). **Swipe the list sideways** to change day. **Hold a row** (it sinks in, then pops) → "Copy to today" (same meal, grams and numbers, with Undo) or "Select more" → tick others → "Copy N to today".
 5. **Last 7 days:** small bar chart of kcal vs target + protein, with 7-day averages.
 
@@ -127,6 +127,7 @@ Sheets (bottom sheets, one at a time):
 - **Photo:** file input **without** `capture`, so iOS offers Photo Library as well as the camera (photos are often added hours later). The EXIF capture time (read in the browser before resizing, which drops EXIF) sets the meal, and the day when it's within the last week: "Taken Yesterday 13:42 · logs to Yesterday" with a "Log to Today" button. Then resize → "Reading your plate…" → item list, each with grams stepper, source badge (DB/AI), tap name to swap via search, remove ×; optional "Oil? none / a little / a lot" (+0 / +5 / +15 g olive oil) → "Log N items".
 - **Scan:** live camera → code → `/api/food/barcode/{code}` → found: grams sheet → Add. Not found: "New product" flow → take label photo → fields prefilled (editable) + name input (required) → Save & log.
 - **Copy:** day chips (Yesterday, then the 6 days before), entries of that day with checkboxes grouped by meal, "Select all" per meal, "Copy N to <day>".
+- **Messages you can tap:** when a food landed on another day than the one you see, the message says so ("Copied Oats to today · Go to today ›"). Tapping it opens that day and lights the food up; Undo is next to it (`toast(text, kind, {label, run})` in `static/common.js`).
 - **Quick add:** name (optional), kcal, protein.
 
 Style: follow the existing app (iOS-like cards, `style.css` variables, dark mode, `reveal` fade-ins, `icon()` helper, `api()` helper, toasts). Mobile first (iPhone, home-screen PWA), thumb-reachable buttons, no layout jumps.

@@ -41,7 +41,8 @@ def due(facts: dict) -> list[dict]:
         })
 
     # Saturday: review day.
-    if facts["weekday"] == "Saturday" and hour >= SATURDAY_FROM and facts.get("has_plan", True):
+    here = facts.get("days_here")           # joined on Thursday: there's no week to look back on yet
+    if facts["weekday"] == "Saturday" and hour >= SATURDAY_FROM and facts.get("has_plan", True) and (here is None or here >= 4):
         msgs.append({
             "kind": "saturday",
             "title": "Time for your weekly review" if people else "Review day",

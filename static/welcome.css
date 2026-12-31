@@ -1,0 +1,33 @@
+/* The intro and the setup (welcome.html). The shared pieces are in style.css. */
+
+/* Next stays at the bottom of the screen, so the way on is always in sight, also on long screens. */
+.flow { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; padding-bottom: 0; }
+#flow { flex: 1; display: flex; flex-direction: column; }
+.flow-title { overflow-wrap: anywhere; }
+.flow-foot.pinned { position: sticky; bottom: 0; z-index: 5; margin: auto -20px 0; padding: 24px 20px max(16px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--bg) 20px); }
+.flow-foot.pinned .tk-quiet { margin-bottom: -8px; }
+#plan { padding-bottom: max(32px, env(safe-area-inset-bottom)); }
+#plan .flow-note + .button { margin-top: 20px; }
+.flow-note.negative { color: var(--red); }
+
+/* a question that still needs an answer */
+.missing { scroll-margin: 110px; }
+.missing.flow-field { box-shadow: inset 0 0 0 2px var(--red); border-radius: 14px; }
+.missing .choice, .missing.pick button { border-color: color-mix(in srgb, var(--red) 55%, transparent); }
+
+/* date of birth: three lists */
+.born { display: grid; grid-template-columns: 0.8fr 1.4fr 1fr; gap: 8px; margin: 6px 0 2px; }
+.born select { width: 100%; min-width: 0; height: 44px; padding: 0 10px; border: 0; border-radius: 10px; background: var(--fill); color: var(--label); font: inherit; font-size: 17px; -webkit-appearance: none; appearance: none; }
+
+.born select:has(option[value=""]:checked) { color: var(--secondary); }
+
+.flow-check small { display: block; margin-top: 2px; font-size: 14px; line-height: 1.35; color: var(--secondary); }
+
+.own { margin-top: 12px; }
+.own summary { display: flex; align-items: center; justify-content: center; min-height: 44px; border: 0; padding: 0; list-style: none; color: var(--blue); font-size: 15px; cursor: pointer; }
+.own summary::-webkit-details-marker { display: none; }
+.own .flow-card { margin-top: 4px; }
+
+/* the first plan */
+.fday-next { padding: 14px 20px 6px; border-top: 0.5px solid var(--separator); font-size: 13px; color: var(--secondary); }
+#plan .card.padded > p + p { margin-top: 10px; }

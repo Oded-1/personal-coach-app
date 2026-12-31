@@ -14,6 +14,8 @@
   <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/mascot.css">
+  <link rel="stylesheet" href="/static/today.css">
 </head>
 <body>
   <main class="page">
@@ -68,7 +70,7 @@
           <div class="block-body" id="block"></div>
         </details>
         <details id="rules-section" hidden>
-          <summary>This week's rules</summary>
+          <summary id="rules-title">This week's rules</summary>
           <ul class="rules" id="rules"></ul>
         </details>
       </div>
@@ -77,6 +79,8 @@
   </main>
 
   <script src="/static/common.js"></script>
+  <script src="/static/mascot.js"></script>
+  <script src="/static/track.js"></script>
   <script src="/static/plan.js"></script>
 </body>
 </html>

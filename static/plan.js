@@ -7,7 +7,7 @@ const SOURCE_LABEL = {
   manual: "Plan saved by hand.",
   carried: "No new plan was written for this week, so the last one carried over.",
 };
-const STATUS_LABEL = { done: "Done", swapped: "Different workout", skipped: "Skipped", missed: "Missed", today: "Today" };
+const STATUS_LABEL = { done: "Done", swapped: "Different workout", skipped: "Skipped", missed: ACCOUNTS ? "Not logged" : "Missed", today: "Today" };
 
 const addDays = (iso, n) => { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() + n); return isoDate(d); };
 const weekStart = (iso) => addDays(iso, -new Date(iso + "T12:00:00").getDay());     // weeks start on Sunday
@@ -63,15 +63,17 @@ function drawWeek({ plan: p, summary: s, block }) {
   const fmt = { day: "numeric", month: "short" };
   $("week-title").textContent = weekTitle(p.week_start);
   $("range").textContent = `${niceDate(p.days[0].date, fmt)} – ${niceDate(p.days[6].date, fmt)}`;
-  $("source").textContent = SOURCE_LABEL[p.source] || "";
+  $("source").textContent = !ACCOUNTS ? SOURCE_LABEL[p.source] || ""
+    : p.source === "seed" ? "" : p.source === "carried" && p.week_start > todayIso() ? "The same week again, until your coach writes a new one." : SOURCE_LABEL[p.source] || "";
+  $("prev").disabled = !canGo(-7);
 
   $("strip").innerHTML = p.days.map((d, i) => {
     const st = s.days[i].status;
     return `<button type="button" class="${d.is_today ? "today" : ""}" data-date="${d.date}" aria-pressed="${d.date === picked}"
-        aria-label="${attr(`${d.weekday}: ${d.title}, ${STATUS_LABEL[st] || st}`)}">
+        aria-label="${attr(st === "before" ? `${d.weekday}: before your plan started` : `${d.weekday}: ${d.title}, ${STATUS_LABEL[st] || st}`)}">
       <span class="wd">${esc(d.weekday.slice(0, 3))}</span>
       <span class="dn">${new Date(d.date + "T12:00:00").getDate()}</span>
-      <span class="ty">${esc(shortTitle(d.title))}</span>
+      <span class="ty">${st === "before" ? "–" : esc(shortTitle(d.title))}</span>
       <span class="st ${st}"></span>
     </button>`;
   }).join("");
@@ -79,12 +81,18 @@ function drawWeek({ plan: p, summary: s, block }) {
     b.onclick = () => { if (b.dataset.date !== picked) { haptic(); show(b.dataset.date, b.dataset.date > picked ? 1 : -1); } };
   });
 
-  $("week-rows").innerHTML = progressRow("Lifting sessions", s.lifts.done, s.lifts.planned) +
+  $("week-rows").innerHTML = ACCOUNTS ? weekRowsHtml(s) : progressRow("Lifting sessions", s.lifts.done, s.lifts.planned) +
     (s.runs.planned || s.runs.done ? progressRow("Runs", s.runs.done, s.runs.planned) : "");
   drawBlock(block);
   $("rules").innerHTML = p.notes.map((n) => `<li>${esc(n)}</li>`).join("");
   $("rules-section").hidden = !p.notes.length;
-  loadWatch(p.week_start);
+  if (!ACCOUNTS) loadWatch(p.week_start);
+}
+
+// With accounts: not further back than the first day there's anything to see.
+function canGo(days) {
+  const first = weeks[weekStart(picked)]?.summary.first_day;
+  return !ACCOUNTS || days > 0 || !first || addDays(picked, days) >= (days === -7 ? weekStart(first) : first);
 }
 
 // The training block this week belongs to: 4-6 weeks with one goal.
@@ -99,7 +107,56 @@ function drawBlock(b) {
 
 // --- one day ----------------------------------------------------------------------------------------
 
+const button = (what, label, look = "") => `<button class="button ${look}" type="button" data-${what}>${label}</button>`;
+
+// The same day for people who track in the app: you can always add, change or tick off what you did.
+function trackedDayCard(d, s) {
+  const today = d.date === todayIso(), past = d.date < todayIso();
+  const rest = !d.lifts.length && !d.runs.length;
+  const plan = rest ? "" : dayHtml(d);
+  const folded = plan ? `<details><summary>What was planned</summary>${plan}</details>` : "";
+  const ran = s.runs.map((r, i) => ranHtml(r, d.runs[i])).join("");
+  const strong = HAS("strong") ? '<button class="row row-button quiet" type="button" data-add>Add a workout from Strong…</button>' : "";
+  const canAdd = d.date > addDays(todayIso(), -60);                  // the server takes nothing older (tracker.save)
+  const w = trackingNow(), going = w && w.started.slice(0, 10) === d.date;
+  const goOn = `<div class="tk-start">${button("track", going ? continueLabel() : "", "filled large")}</div>`;
+
+  if (going) return workoutHeadHtml(d) + goOn + ran + (past ? folded : plan);
+  if (s.workout) {
+    const same = s.status !== "swapped" && d.lifts.length;
+    const runsLeft = d.runs.length > s.runs.length ? dayHtml({ lifts: [], runs: d.runs.slice(s.runs.length), notes: "" }) : "";
+    const head = same ? d : { title: s.workout.name || "Workout", focus: s.status === "before" ? "" : rest ? "On a rest day" : `Planned: ${d.title}` };
+    return workoutHeadHtml({ ...head, lifts: [], runs: [] }) + loggedBanner(s.workout) + `<div class="tk-start pair">${button("edit", "Change it")}${button("track", "Add another")}</div>` +
+      loggedHtml(s.workout, same ? d : null) + ran + runsLeft + (d.date > todayIso() ? "" : alsoRunHtml(d, s.runs, s.checkin)) + (same || !d.lifts.length ? "" : folded);
+  }
+  if (s.status === "before") {
+    return `<div class="workout-head"><h2 class="workout-title">Before you started</h2><p class="workout-focus">Your plan wasn't there yet, so this day doesn't count.</p></div>` + ran +
+      (canAdd ? `<button class="row row-button quiet" type="button" data-track>Trained that day? Add it</button>` : "") + strong;
+  }
+  if (s.checkin?.status === "skipped") {
+    const why = [REASON_LABEL[s.checkin.reason], s.checkin.note].filter(Boolean).map(esc).join(" · ");
+    return workoutHeadHtml(d) + `<div class="state-line skip"><span><strong>Skipped</strong>${why ? ` · ${why}` : ""}</span>${button("undo", "Undo", "small")}</div>` + ran + (past ? folded : plan);
+  }
+  if (s.checkin && !rest) {
+    return workoutHeadHtml(d) + `<div class="state-line done">${icon("check", 16)}<span><strong>Done</strong></span>${button("undo", "Undo", "small")}</div>` +
+      (d.lifts.length ? `<div class="tk-start">${button("track", "Add what you did")}</div>` : "") + ran + (past ? folded : plan);
+  }
+  if (rest) {
+    return workoutHeadHtml(d) + ran + `<p class="rest-message">${esc(d.notes) || (past ? "A rest day. That's when your body gets stronger." : "Nothing planned. Your body gets stronger while you rest.")}</p>` +
+      ((past && canAdd) || today ? `<button class="row row-button quiet" type="button" data-track>${past ? "Trained anyway? Add it" : "Track a workout anyway"}</button>` + strong : "");
+  }
+  if (d.date > todayIso()) return workoutHeadHtml(d) + plan;
+  if (!d.lifts.length) {
+    if (ran) return workoutHeadHtml({ ...d, runs: [] }) + ran;
+    return workoutHeadHtml(d) + `<div class="tk-start">${button("did", "I did it", "filled large")}</div>` + plan;
+  }
+  if (today) return workoutHeadHtml(d) + `<div class="tk-start">${button("track", "Track workout", "filled large")}</div>` + ran + plan + strong;
+  return workoutHeadHtml(d) + `<div class="state-line"><span class="ring"></span><span>Nothing logged for this day</span></div>
+    <div class="tk-start pair">${button("skip", "I skipped it")}${canAdd ? button("track", "I did it", "filled") : ""}</div>` + ran + folded + strong;
+}
+
 function dayCard(d, s) {
+  if (ACCOUNTS) return trackedDayCard(d, s);
   const rest = !d.lifts.length && !d.runs.length;
   const past = d.date < todayIso();
   const plan = rest ? "" : dayHtml(d);
@@ -150,6 +207,13 @@ function drawDay({ plan: p, summary }, dir) {
 
   $("day").querySelectorAll("[data-add]").forEach((b) => { b.onclick = () => openLogWorkout(reload); });
   $("day").querySelectorAll("[data-skip]").forEach((b) => { b.onclick = () => openSkipSheet(d.date, shortTitle(d.title), reload); });
+  if (ACCOUNTS) {
+    const card = $("day"), did = card.querySelector("[data-did]");
+    card.querySelector("[data-track]")?.addEventListener("click", () => openTrack(reload, { day: d.date, lifts: s.status === "before" ? [] : d.lifts, title: d.title,
+      extra: !!s.workout && s.status !== "swapped", marked: s.checkin?.status === "done" }));
+    card.querySelector("[data-edit]")?.addEventListener("click", () => editTracked(reload, d.date));
+    if (did) did.onclick = () => busy(did, () => markDone(d.date)).then(reload).catch((e) => toast(e.message, "bad"));
+  }
   $("day").querySelectorAll("[data-undo]").forEach((b) => {
     b.onclick = async () => {
       b.disabled = true;
@@ -157,7 +221,7 @@ function drawDay({ plan: p, summary }, dir) {
       reload();
     };
   });
-  if (d.runs.length) addCopyLinks(d.date);
+  if (d.runs.length && !ACCOUNTS) addCopyLinks(d.date);
 }
 
 // --- on your watch ---------------------------------------------------------------------------------
@@ -223,17 +287,18 @@ async function addCopyLinks(date) {
 tabbar("today");             // Week lives under Today, so Today stays lit
 $("prev").innerHTML = icon("left", 18);
 $("next").innerHTML = icon("right", 18);
+if (ACCOUNTS) $("rules-title").textContent = "Tips for this week";
 $("prev").onclick = () => show(addDays(picked, -7), -1);
 $("next").onclick = () => show(addDays(picked, 7), 1);
 $("send-btn").onclick = sendWeek;
-onSwipe($("day"), (dir) => show(addDays(picked, dir), dir));
+onSwipe($("day"), (dir) => show(addDays(picked, dir), dir), canGo);
 show(picked);
 api("/api/coach/status").then((s) => { $("proposal-banner").hidden = !s.pending_plan; }).catch(() => {});
 
 // Back in the app later: a workout may have arrived, or it's a new day.
 let lastToday = todayIso();
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState !== "visible") return;
+  if (document.visibilityState !== "visible" || (ACCOUNTS && current)) return;       // not under an open sheet
   if (picked === lastToday) picked = todayIso();
   lastToday = todayIso();
   for (const k of Object.keys(weeks)) if (k !== weekStart(picked)) delete weeks[k];

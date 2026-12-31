@@ -148,7 +148,7 @@
   .scanner .scan-btn[aria-pressed="true"] { background: #fff; color: #000; }
   .scanner .scan-bottom { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: center;
     padding: 12px 16px calc(24px + env(safe-area-inset-bottom)); }
-  .scanner .scan-link { border: 0; background: rgba(40, 40, 40, 0.7); color: #fff; height: 40px; padding: 0 18px;
+  .scanner .scan-link { border: 0; background: rgba(40, 40, 40, 0.7); color: #fff; height: 44px; padding: 0 18px;
     border-radius: 999px; font-size: 15px; font-weight: 600; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
   /* "No camera" message: an ordinary app card in the middle of the dark screen. */
   .scanner .scan-msg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);

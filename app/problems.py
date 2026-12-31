@@ -101,7 +101,7 @@ def missed_sessions(conn: sqlite3.Connection, today: date) -> Problem | None:
     if len(gone) < MISSED_SESSIONS and not legs_gone:
         return None
     names = _list([f"{week_plan.days[i].title} ({plan.WEEKDAYS[i]})" for i in gone])
-    title = f"{len(gone)} workouts missed this week" if len(gone) >= MISSED_SESSIONS else "No leg day this week"
+    title = f"{len(gone)} workouts {'still open' if accounts.enabled() else 'missed'} this week" if len(gone) >= MISSED_SESSIONS else "No leg day this week"
     silent = any(days[i]["status"] == "missed" for i in gone)
     return Problem(f"missed:{week_plan.week_start}:{len(gone)}", title,
                    f"Still open: {names}. " + ("If you did train, add it." if silent else "There's time left to fit it in."),

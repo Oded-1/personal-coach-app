@@ -11,7 +11,9 @@
 //     detail: (p) => "80 kg × 6",                         // optional extra line per point
 //     band: { low: 60, high: 70 },                        // optional shaded "normal" range
 //     zero: true,                                         // bars: start the y-axis at 0
+//     format: (p) => "2 of 3",                            // optional readout instead of value + unit
 //   });
+// A bar's point can carry `planned`: a pale bar behind it, up to that height.
 // points = [{ date: "2026-11-28", value: 74.1 }, …] oldest → newest
 
 function scrubChart(el, points, opts = {}) {
@@ -36,15 +38,25 @@ function scrubChart(el, points, opts = {}) {
       rd.textContent = o.emptyText || "No data yet";
       return;
     }
+    if (o.format && !o.summary) { showPoint(points[points.length - 1]); return; }
     const s = o.summary || { value: points[points.length - 1].value, label: longDate(points[points.length - 1].date) };
-    rv.innerHTML = `${fmt(s.value)}<span class="u">${o.unit}</span>`;
+    rv.innerHTML = s.value === null ? "" : `${fmt(s.value)}<span class="u">${o.unit}</span>`;
+    if (s.text) rv.textContent = s.text;
     rd.textContent = s.label;
   }
 
   function showPoint(p) {
     rv.innerHTML = `${fmt(p.value)}<span class="u">${o.unit}</span>`;
+    if (o.format) rv.textContent = o.format(p);
     const extra = o.detail ? o.detail(p) : "";
-    rd.textContent = extra ? `${longDate(p.date)} · ${extra}` : longDate(p.date);
+    const when = o.when ? o.when(p) : longDate(p.date);
+    rd.textContent = extra ? `${when} · ${extra}` : when;
+  }
+
+  // What a screen reader says instead of the picture.
+  function spoken() {
+    const say = (p) => `${niceDate(p.date, { day: "numeric", month: "long", year: "numeric" })}: ${o.format ? o.format(p) : `${fmt(p.value)} ${o.unit}`}`;
+    return `${o.label || "Chart"}, ${points.length} points. ${say(points[0])}. ${say(points[points.length - 1])}.`;
   }
 
   let geometry = null;   // filled by draw(), used by the pointer handlers
@@ -54,13 +66,17 @@ function scrubChart(el, points, opts = {}) {
     const h = o.height;
     const right = 34, top = 10, bottom = 22;          // room for y labels (right) and dates (bottom)
     const pw = w - right, ph = h - top - bottom;
-    if (!points.length) { plot.innerHTML = ""; geometry = null; return; }
+    // One point isn't a chart: the readout above says it all.
+    if (points.length < (ACCOUNTS ? 2 : 1)) { plot.innerHTML = ""; plot.hidden = ACCOUNTS; geometry = null; return; }
 
     // y range: padded min..max (or 0..max for bars)
-    const vals = points.map((p) => p.value);
+    const vals = points.map((p) => Math.max(p.value, p.planned || 0));
     if (o.band) vals.push(o.band.low, o.band.high);
     let lo = o.zero ? 0 : Math.min(...vals), hi = Math.max(...vals);
-    if (hi === lo) { hi += 1; lo -= o.zero ? 0 : 1; }
+    if (hi === lo) {                                      // all the same: a flat line in the middle
+      const air = ACCOUNTS ? Math.max(Math.abs(hi) * 0.05, 0.05) : 1;
+      hi += air; lo -= o.zero ? 0 : air;
+    }
     const pad = (hi - lo) * 0.12;
     if (!o.zero) lo -= pad;
     hi += pad;
@@ -76,8 +92,9 @@ function scrubChart(el, points, opts = {}) {
       : (i) => (n === 1 || !span ? pw / 2 : ((day(points[i]) - day(points[0])) / span) * pw);
 
     // three horizontal grid lines with labels on the right
-    const ticks = [lo + (hi - lo) * 0.15, lo + (hi - lo) * 0.5, lo + (hi - lo) * 0.85];
-    const tickDec = hi - lo < 5 ? 1 : 0;
+    const round = ACCOUNTS ? roundTicks(lo, hi, o.zero, o.decimals === 0) : null;
+    const ticks = round || [lo + (hi - lo) * 0.15, lo + (hi - lo) * 0.5, lo + (hi - lo) * 0.85];
+    const tickDec = round ? Math.max(...ticks.map((t) => (String(t).split(".")[1] || "").length)) : hi - lo < 5 ? 1 : 0;
     let svg = ticks.map((t) => `
       <line class="grid" x1="0" x2="${pw}" y1="${y(t)}" y2="${y(t)}"/>
       <text class="ylab" x="${pw + 6}" y="${y(t) + 4}">${t.toFixed(tickDec)}</text>`).join("");
@@ -90,26 +107,37 @@ function scrubChart(el, points, opts = {}) {
       const bw = Math.max(3, Math.min(slot * 0.62, 26));
       svg += points.map((p, i) => {
         const top = y(p.value);
-        return `<rect class="bar" data-i="${i}" x="${x(i) - bw / 2}" y="${top}" width="${bw}" height="${Math.max(2, y(lo) - top)}" rx="${Math.min(4, bw / 2)}"/>`;
+        const plan = p.planned ? `<rect class="plan" x="${x(i) - bw / 2}" y="${y(p.planned)}" width="${bw}" height="${y(lo) - y(p.planned)}" rx="${Math.min(4, bw / 2)}"/>` : "";
+        if (ACCOUNTS && !p.value) return plan;                 // nothing done: no stub that looks like a bit
+        return `${plan}<rect class="bar" data-i="${i}" x="${x(i) - bw / 2}" y="${top}" width="${bw}" height="${Math.max(2, y(lo) - top)}" rx="${Math.min(4, bw / 2)}"/>`;
       }).join("");
     } else {
-      const d = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.value).toFixed(1)}`).join(" ");
+      const at = (i) => `${x(i).toFixed(1)},${y(points[i].value).toFixed(1)}`;
+      const d = points.map((p, i) => `${i ? "L" : "M"}${at(i)}`).join(" ");
+      // Over three weeks without a point: a dashed bridge, because nobody knows what happened there.
+      const bridge = (i) => ACCOUNTS && i > 0 && day(points[i]) - day(points[i - 1]) > 21.5 * 864e5;
+      const solid = points.map((p, i) => `${i && !bridge(i) ? "L" : "M"}${at(i)}`).join(" ");
+      svg += points.map((p, i) => (bridge(i) ? `<path class="bridge" d="M${at(i - 1)} L${at(i)}"/>` : "")).join("");
       svg += `<path class="area" d="${d} L${x(n - 1)},${top + ph} L${x(0)},${top + ph} Z"/>`;
-      svg += `<path class="line" pathLength="1" d="${d}"/>`;
+      svg += `<path class="line" pathLength="1" d="${solid}"/>`;
       if (n <= 40) svg += points.map((p, i) => `<circle class="dot" cx="${x(i)}" cy="${y(p.value)}" r="2.5"/>`).join("");
       svg += `<circle class="last" cx="${x(n - 1)}" cy="${y(points[n - 1].value)}" r="4.5"/>`;
     }
 
     // date labels: first, middle, last
-    const idx = n > 2 ? [0, Math.floor((n - 1) / 2), n - 1] : n === 2 ? [0, 1] : [0];
-    const anchor = (i) => (i === 0 ? "start" : i === n - 1 ? "end" : "middle");
-    svg += idx.map((i) => `<text class="xlab" x="${Math.min(Math.max(x(i), 0), pw)}" y="${h - 4}" text-anchor="${anchor(i)}">${niceDate(points[i].date, { day: "numeric", month: "short" })}</text>`).join("");
+    const mid = Math.floor((n - 1) / 2);
+    const room = 66;                                       // "30 Dec" plus air; closer labels would overlap
+    const idx = n === 1 ? [0] : x(n - 1) - x(0) < room ? [n - 1]
+      : n > 2 && x(mid) - x(0) > room && x(n - 1) - x(mid) > room ? [0, mid, n - 1] : [0, n - 1];
+    const anchor = (i) => (o.type === "bar" && ACCOUNTS && n < 8 ? "middle" : i === 0 ? "start" : i === n - 1 ? "end" : "middle");
+    const when = ACCOUNTS && span > 300 * 864e5 ? { month: "short", year: "numeric" } : { day: "numeric", month: "short" };
+    svg += idx.map((i) => `<text class="xlab" x="${Math.min(Math.max(x(i), 0), pw)}" y="${h - 4}" text-anchor="${anchor(i)}">${niceDate(points[i].date, when)}</text>`).join("");
 
     // the scrub cursor (hidden until you touch the chart)
     svg += `<line class="cursor" x1="0" x2="0" y1="${top}" y2="${top + ph}" visibility="hidden"/>`;
     svg += `<circle class="cursor-dot" r="6" visibility="hidden"/>`;
 
-    plot.innerHTML = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(o.label || "chart")}">${svg}</svg>`;
+    plot.innerHTML = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${attr(spoken())}">${svg}</svg>`;
     geometry = { x, y, pw, n, slot };
   }
 
@@ -185,6 +213,19 @@ function scrubChart(el, points, opts = {}) {
   plot.addEventListener("pointercancel", end);
   plot.addEventListener("pointerleave", (e) => { if (e.pointerType !== "touch") end(); });
 
+  // Keyboard: arrows walk along the points.
+  if (ACCOUNTS && points.length > 1) {
+    plot.tabIndex = 0;
+    rd.setAttribute("aria-live", "polite");
+    plot.addEventListener("keydown", (e) => {
+      const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+      if (!step || !geometry) return;
+      e.preventDefault();
+      scrubTo(Math.min(points.length - 1, Math.max(0, (active < 0 ? points.length - (step < 0 ? 0 : 1) : active) + step)));
+    });
+    plot.addEventListener("blur", release);
+  }
+
   // Redraw when the card changes width (phone rotation, window resize).
   new ResizeObserver(() => { draw(); if (active >= 0) { const i = active; active = -1; scrubTo(i); } }).observe(plot);
   if (!el.dataset.drawn) {                       // the line draws itself in, the first time only
@@ -194,4 +235,15 @@ function scrubChart(el, points, opts = {}) {
   }
   draw();
   showSummary();
+}
+
+// Two to four round numbers inside lo..hi, for the labels on the side: 60, 65, 70 and not 61.3, 64.8.
+function roundTicks(lo, hi, zero, whole) {
+  const rough = (hi - lo) / 3;
+  const power = 10 ** Math.floor(Math.log10(rough));
+  let step = [1, 2, 2.5, 5, 10].map((m) => m * power).find((s) => s >= rough * 0.8);
+  if (whole) step = Math.max(1, Math.round(step));
+  const out = [];
+  for (let t = Math.ceil(lo / step - 1e-9) * step; t <= hi + 1e-9; t += step) out.push(Number(t.toFixed(4)));
+  return zero ? out.filter((t) => t > 0) : out;
 }

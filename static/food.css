@@ -316,3 +316,32 @@ body.selecting .page { padding-bottom: calc(var(--tabbar) + 130px + env(safe-are
 
 .hint-row .button { height: 44px; }
 .copy-meal .copy-link, .pi-when .copy-link { min-height: 44px; }
+
+/* ---------- friends and family ---------- */
+#week-section[hidden], .g-tip[hidden], .e-again[hidden] { display: none; }
+/* the message itself is a button (go to that food), Undo stays next to it */
+.undo-toast .ut-go { flex: 0 1 auto; display: grid; align-content: center; min-width: 0; padding: 0; background: none; color: var(--label); font: inherit; font-weight: 500; text-align: left; }
+.undo-toast .ut-go:active { opacity: 0.6; }
+.ut-sub { font-size: 13px; font-weight: 600; color: var(--blue); }
+.g-name { overflow-wrap: anywhere; }
+.g-tip { margin: -6px 4px 0; }
+.uchip.none:not([aria-pressed="true"]) { color: var(--tertiary); }
+.nf-search, .e-again { justify-self: center; min-height: 44px; margin: 0; }
+.pi-more { display: flex; justify-content: space-between; gap: 12px; margin: -8px 4px; }
+.pi-more .copy-link { min-height: 44px; margin: 0; }
+.form-row input[type="date"] { appearance: none; -webkit-appearance: none; min-width: 0; }
+.form-row input[type="date"]::-webkit-date-and-time-value { text-align: right; }
+.accounts:not(.owner) .food-check { display: none; }       /* the red banner opens the same check when something fails */
+/* the first time: what each way in is for */
+.empty-day.first { padding: 16px 0 4px; text-align: left; }
+.first-top { display: flex; align-items: center; gap: 14px; padding: 0 20px; }
+.first-top .mascot { flex: none; }
+.empty-day.first > .button { width: calc(100% - 40px); margin: 14px 20px 6px; }
+.way { width: 100%; min-height: 48px; border: 0; background: none; color: var(--secondary); font: inherit; font-size: 15px; text-align: left; justify-content: flex-start; gap: 12px; }
+.way strong { font-weight: 600; color: var(--label); }
+.way:active { background: var(--fill); }
+.way-icon { flex: none; display: grid; color: var(--blue); }
+.way + .way::before { left: 52px; }
+.fe { scroll-margin: 90px 0 calc(var(--tabbar) + 24px + env(safe-area-inset-bottom)); }
+.fs-foot .foot-row .button.large + .button.large { margin-top: 0; }     /* side by side, not stacked */
+.accounts .ft-top > div { white-space: nowrap; }

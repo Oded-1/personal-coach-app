@@ -233,7 +233,7 @@ function setOffline(offline, html = `Can't reach the app. ${OFFLINE_HINT}, then 
   document.body.prepend(el);
 }
 
-const prBadge = (pr) => (pr ? `<span class="pr" title="New best: est. 1RM ${pr.e1rm} kg, was ${pr.previous_e1rm}">🏆 PR</span>` : "");
+const prBadge = (pr) => (pr ? `<span class="pr" title="New best: est. 1RM ${pr.e1rm} kg, was ${pr.previous_e1rm}">🏆 ${ACCOUNTS ? "Best" : "PR"}</span>` : "");
 
 // Toast: a small message that slides up above the tab bar and disappears by itself.
 let toastTimer;
@@ -308,14 +308,14 @@ const isoDate = (d) => d.toLocaleDateString("en-CA");
 function richText(text) {
   const blocks = esc(text || "").trim().split(/\n\s*\n/);
   return blocks.map((block) => {
-    const lines = block.split("\n");
+    const lines = block.split("\n").map((l) => l.replace(/^\s*#{1,4}\s+(.*)$/, "**$1**"));        // "## Heading" = bold here
     const bold = (s) => s.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
     // A block can mix text and bullets ("Order:" then "- bench"): group neighbours of the same kind.
     const groups = [];
     for (const l of lines) {
-      const bullet = /^\s*[-•]\s+/.test(l);
+      const bullet = /^\s*[-•*]\s+/.test(l);
       if (groups.at(-1)?.bullet !== bullet) groups.push({ bullet, lines: [] });
-      groups.at(-1).lines.push(bullet ? l.replace(/^\s*[-•]\s+/, "") : l);
+      groups.at(-1).lines.push(bullet ? l.replace(/^\s*[-•*]\s+/, "") : l);
     }
     return groups.map((g) => (g.bullet
       ? `<ul>${g.lines.map((l) => `<li>${bold(l)}</li>`).join("")}</ul>`
@@ -404,23 +404,31 @@ function setsText(sets) {
     if (last && last.kg === kg) last.reps.push(reps + say(tag));
     else groups.push({ kg, reps: [reps + say(tag)] });
   }
-  return groups.map((g) => (g.kg == null ? "" : g.kg === "0" ? "Bodyweight × " : `${g.kg} kg × `) + g.reps.join(", ")).join(" · ");
+  // With accounts 0 kg can also be a machine without a number on it, so it's just "10, 10 reps".
+  return groups.map((g) => (ACCOUNTS && g.kg === "0" ? `${g.reps.join(", ")} reps`
+    : (g.kg == null ? "" : g.kg === "0" ? "Bodyweight × " : `${g.kg} kg × `) + g.reps.join(", "))).join(" · ");
 }
 
 // What you actually did in Strong, next to what was planned. `day` = the planned day, or null
 // when it was a different workout (then there's nothing to compare with).
 function loggedHtml(w, day) {
   const planned = new Map((day?.lifts || []).map((l) => [l.exercise.toLowerCase(), l]));
-  const dose = (l) => `${l.sets} × ${range(l.reps)}${l.weight_kg != null ? ` · ${l.weight_kg} kg` : ""}`;
+  const dose = (l) => `${ACCOUNTS && String(l.reps) === "1" ? `${l.sets} set${l.sets === 1 ? "" : "s"}` : `${l.sets} × ${range(l.reps)}`}${l.weight_kg != null ? ` · ${l.weight_kg} kg` : ""}`;
   const rows = w.exercises.map((e) => {
     const plan = planned.get(e.exercise.toLowerCase());
     planned.delete(e.exercise.toLowerCase());
     const work = e.sets.filter((s) => !s.includes("(W)")).length;
     const short = plan && work < plan.sets ? ` <span class="short">${work} of ${plan.sets} sets</span>` : "";
-    const note = w.notes.filter((n) => n.exercise === e.exercise).map((n) => `<div class="lg-note">“${esc(n.note)}”</div>`).join("");
+    let held = "";                    // a plank: its seconds are in the note (app/tracker.py)
+    const note = w.notes.filter((n) => n.exercise === e.exercise).map((n) => {
+      const m = ACCOUNTS && n.note.match(/^Held ([\d, ]+) seconds\.? ?/);
+      if (m) held = [held, m[1]].filter(Boolean).join(", ");
+      const text = m ? n.note.slice(m[0].length) : n.note;
+      return text ? `<div class="lg-note">“${esc(text)}”</div>` : "";
+    }).join("");
     return `<li><span class="lg-mark">${icon("check", 14)}</span><div>
       <div class="ex-name">${esc(e.exercise)}${prBadge(e.pr)}</div>
-      <div class="lg-sets">${esc(setsText(e.sets))}</div>
+      <div class="lg-sets">${held ? `${held} sec` : esc(setsText(e.sets))}</div>
       ${plan ? `<div class="lg-plan">Plan ${esc(dose(plan))}${short}</div>` : day ? '<div class="lg-plan">Not in the plan</div>' : ""}${note}
     </div></li>`;
   });
@@ -434,16 +442,16 @@ function loggedHtml(w, day) {
 
 // One green line above it: "✓ Done · 21 sets · 2 PRs".
 function loggedBanner(w) {
-  const prs = w.prs.length ? ` · 🏆 ${w.prs.length} PR${w.prs.length > 1 ? "s" : ""}` : "";
+  const prs = w.prs.length ? ` · 🏆 ${w.prs.length} ${ACCOUNTS ? "new best" : "PR"}${w.prs.length > 1 ? "s" : ""}` : "";
   return `<div class="state-line done">${icon("check", 16)}<span><strong>Done</strong> · ${w.set_count} sets${prs}</span></div>`;
 }
 
 // A run from Garmin.
 function ranHtml(r, planned) {
   return `<div class="run"><div class="run-icon done">${icon("run", 20)}</div><div>
-    <div class="run-title">Ran ${r.km.toFixed(1)} km</div>
+    <div class="run-title">${r.walk ? "Walked" : "Ran"} ${r.km.toFixed(1)} km</div>
     <div class="run-done">${[`${r.minutes} min`, r.pace && `${r.pace} /km`, r.avg_hr && `${r.avg_hr} bpm avg`].filter(Boolean).join(" · ")}</div>
-    ${planned ? `<div class="lg-plan">Plan ${esc(planned.title)} · ${planned.duration_min} min · HR ${esc(planned.heart_rate)}</div>` : ""}
+    ${planned ? `<div class="lg-plan">Plan ${esc(planned.title)} · ${planned.duration_min} min · ${ACCOUNTS ? heartText(planned.heart_rate) : `HR ${esc(planned.heart_rate)}`}</div>` : ""}
   </div></div>`;
 }
 

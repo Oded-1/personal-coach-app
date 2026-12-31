@@ -1,0 +1,29 @@
+/* Coach and Settings, only what the version with accounts adds. */
+
+/* --- chat --- */
+.accounts .bubble { overflow-wrap: anywhere; }
+.accounts .bubble.me { white-space: pre-line; }          /* the lines you typed stay lines */
+.accounts .bubble .button { display: flex; width: fit-content; align-items: center; min-height: 44px; margin-top: 10px; }
+.chat-day { justify-self: center; max-width: 88%; font-size: 13px; text-align: center; color: var(--secondary); }
+.chat-empty { display: grid; justify-items: center; gap: 4px; font-size: 15px; text-align: center; color: var(--secondary); }
+.chat-empty strong { color: var(--label); font-size: 17px; }
+.chat-more { justify-self: center; min-height: 44px; padding: 0 16px; border: 0; background: none; color: var(--blue); font: inherit; font-size: 15px; }
+.accounts .chips { min-height: 68px; }                   /* the ideas arrive a moment later: nothing jumps */
+.accounts .chip-btn { min-height: 44px; }
+.accounts .composer .send { position: relative; }
+.accounts .composer .send::after { content: ""; position: absolute; inset: -4px; }     /* 40 px to see, 48 to tap */
+.ask-problem { padding: 12px 16px; border-top: 0.5px solid var(--separator); font-size: 15px; color: var(--red); }
+.review-intro { font-size: 15px; line-height: 1.45; }
+.review-intro p + p { margin-top: 8px; }
+.fresh .dotmark.none { background: var(--tertiary); }
+
+/* --- settings --- */
+.accounts:not(.owner) .owner-or-solo { display: none !important; }
+.row .pick { min-height: 44px; margin: -10px 0; border: 0; outline: none; background: none; color: var(--blue); font: inherit; text-align: right; text-align-last: right; }
+.accounts .section .row > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.row-button.negative { color: var(--red); }
+.target-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.target-grid label { display: grid; gap: 6px; font-size: 13px; color: var(--secondary); }
+.target-grid input { font-size: 17px; }
+.accounts .fs .segmented:not(:has(:nth-child(3))) { grid-template-columns: 1fr 1fr; }
+.section-footer.negative { color: var(--red); }

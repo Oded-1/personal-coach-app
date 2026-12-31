@@ -106,6 +106,7 @@ async function loadCoach() {
     const ended = s.login_days_left < 0;             // undefined < 0 is false
     $("coach-state").textContent = !s.ready ? "Not set up" : ended ? "Login ended" : "Ready ✓";
     $("coach-state").className = `value ${s.ready && !ended ? "positive" : "negative"}`;
+    if (ACCOUNTS) $("coach-row").hidden = s.ready;              // only worth a line when something's wrong
     if (s.login_expires_at) {
       const when = new Date(s.login_expires_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
       $("coach-expiry").textContent = ended ? `Ended ${when}` : `${when} (${s.login_days_left} day${s.login_days_left === 1 ? "" : "s"})`;
@@ -127,6 +128,11 @@ async function loadCoach() {
 async function loadUsage() {
   try {
     const u = await api("/api/usage");
+    if (ACCOUNTS && !document.body.classList.contains("owner")) {
+      const share = u.limit_usd ? Math.min(100, Math.ceil((u.cost_usd / u.limit_usd) * 100)) : null;
+      $("ai-usage").textContent = !u.calls ? "None yet" : share == null ? String(u.calls) : `${u.calls} · ${share}% used`;
+      return;
+    }
     const big = u.tokens >= 1e6 ? `${(u.tokens / 1e6).toFixed(1)}M` : `${Math.round(u.tokens / 1000)}k`;
     $("ai-usage").textContent = u.calls ? `${u.calls} answers · ${big} tokens · ≈ $${u.cost_usd.toFixed(2)}` : "Nothing yet";
   } catch { $("ai-usage").textContent = "Couldn't load"; }
@@ -318,14 +324,22 @@ async function currentSub() {
 async function loadPush() {
   const supported = window.isSecureContext && "serviceWorker" in navigator && "PushManager" in window;
   let s;
-  try { s = await api("/api/push"); } catch { return; }
+  try { s = await api("/api/push"); } catch {
+    if (!ACCOUNTS) return;
+    $("push-state").textContent = "Couldn't load";
+    $("push-btn").hidden = false;
+    $("push-btn").textContent = "Try again";
+    $("push-btn").onclick = loadPush;
+    return;
+  }
   const sub = supported ? await currentSub() : null;
   const on = Boolean(sub) && Notification.permission === "granted";
   $("push-state").textContent = on ? "On" : supported && Notification.permission === "denied" ? "Blocked" : "Off";
   $("push-kinds").innerHTML = Object.entries(s.kinds).map(([k, label]) =>
     `<label class="row"><span>${esc(label)}</span><input type="checkbox" class="toggle" data-kind="${k}"${s.prefs[k] ? " checked" : ""}></label>`).join("");
   $("push-kinds").querySelectorAll("[data-kind]").forEach((box) => {
-    box.onchange = () => api("/api/push/prefs", postJson({ [box.dataset.kind]: box.checked })).catch((e) => toast(e.message, "bad"));
+    box.onchange = () => api("/api/push/prefs", postJson({ [box.dataset.kind]: box.checked })).then(() => { if (ACCOUNTS) toast("Saved"); })
+      .catch((e) => { box.checked = !box.checked; toast(e.message, "bad"); });
   });
   $("push-btn").hidden = !supported;
   $("push-btn").textContent = on ? "Turn off on this device" : "Turn on notifications";
@@ -337,6 +351,24 @@ async function loadPush() {
     : Notification.permission === "denied"
       ? "Notifications are blocked: iPhone Settings → Notifications → Coach → Allow."
       : "Sent by the server, even when the app is closed." + others;
+  if (ACCOUNTS) explainPush(supported, on, others);
+}
+
+// Says what to do next in each situation, and shows only the switches that do something.
+function explainPush(supported, on, others) {
+  const blocked = supported && Notification.permission === "denied";
+  const apple = /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);     // an iPad says it's a Mac
+  const installed = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+  $("push-kinds").hidden = !on;
+  $("push-btn").hidden = !supported || blocked;
+  $("push-test").hidden = !on;
+  $("push-footer").textContent = blocked
+    ? (apple ? "You said no to notifications before. To change that: iPhone Settings → Notifications → Coach → Allow."
+      : "You said no to notifications before. To change that, allow them for this app in your phone's or browser's settings.")
+    : !supported ? (apple && !installed ? "First put the app on your home screen: in Safari, tap Share, then Add to Home Screen. Open it from there and come back here."
+      : "This browser can't show notifications.")
+    : on ? "They also come when the app is closed." + others
+    : "Only two: in the evening if today's workout isn't logged, and your weekly review on Saturday. You can switch off each one.";
 }
 
 async function pushOn(publicKey) {
@@ -348,7 +380,7 @@ async function pushOn(publicKey) {
     const device = /iPhone/.test(navigator.userAgent) ? "iPhone" : /iPad/.test(navigator.userAgent) ? "iPad"
       : /Mac/.test(navigator.userAgent) ? "Mac" : "Browser";
     await api("/api/push/subscribe", postJson({ subscription: sub.toJSON(), device }));
-    toast("Notifications on. Try “Send a test notification”.");
+    toast(ACCOUNTS ? "Notifications are on" : "Notifications on. Try “Send a test notification”.");
   } catch (err) {
     toast(err.message || "Couldn't turn notifications on.", "bad");
   }
@@ -389,6 +421,7 @@ function whenText(iso) {
 async function loadBackup() {
   try {
     const b = await api("/api/backup/status");
+    if (ACCOUNTS && b.last_ok) $("backed-up").textContent = `Last backed up ${whenText(b.last_ok)}, kept for 30 days. `;
     const last = b.last;
     $("backup-last").textContent = last
       ? `${whenText(last.at)} ${last.ok ? "✓" : "✗"}`
@@ -459,21 +492,29 @@ function drawNotes(book) {
 
 // note = null adds a new one.
 function openNoteSheet(note) {
-  const kinds = [["preference", "I want"], ["injury", "Injury"], ["decision", "Agreed"]];   // experiments: the coach starts those
+  const kinds = [["preference", "I want"], ["injury", "Injury"], ...(ACCOUNTS ? [] : [["decision", "Agreed"]])];   // experiments: the coach starts those
   const sheet = openSheet({
     title: note ? NOTE_KIND[note.kind] : "Add a note", guard: true,
     body: `${note ? "" : `<div class="segmented" role="group" aria-label="Kind of note">${kinds.map(([k, v], i) =>
         `<button type="button" data-kind="${k}" aria-pressed="${i === 0}">${v}</button>`).join("")}</div>`}
-      <textarea class="note-input" id="note-text" rows="4" maxlength="300" aria-label="Note" placeholder="e.g. Bench press first on every push day">${esc(note?.text || "")}</textarea>
+      <textarea class="note-input" id="note-text" rows="4" maxlength="300" aria-label="Note" placeholder="${ACCOUNTS ? "e.g. No lunges, I don't like them" : "e.g. Bench press first on every push day"}">${esc(note?.text || "")}</textarea>
       ${note?.check_on ? `<label class="row"><span>Check on</span><input class="date-input" id="note-check" type="date" value="${attr(note.check_on)}"></label>` : ""}`,
     foot: `<div class="note-actions">${note ? `<button class="button large negative" id="note-remove" type="button">Remove</button>` : ""}
       <button class="button filled large" id="note-save" type="button">Save</button></div>`,
   });
   let kind = "preference";
+  const box = sheet.querySelector("#note-text"), save = sheet.querySelector("#note-save");
+  if (ACCOUNTS) {
+    const ready = () => { save.disabled = !box.value.trim(); };
+    box.addEventListener("input", ready);
+    ready();
+    if (!note) focusSoon(box);
+  }
   sheet.querySelectorAll("[data-kind]").forEach((b) => {
     b.onclick = () => {
       kind = b.dataset.kind;
       sheet.querySelectorAll("[data-kind]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      if (ACCOUNTS) box.placeholder = kind === "injury" ? "e.g. My left knee hurts when I squat deep" : "e.g. No lunges, I don't like them";
     };
   });
   const send = (button, path, body, done) => busy(button, async () => {
@@ -529,26 +570,93 @@ async function loadSetup() {
 
 // --- with accounts: watch, answers, people ----------------------------------------------------------
 
+// What matters first: you, your watch, reminders. Rare things last. The single-person page keeps its own order.
+function orderSections() {
+  const footer = document.querySelector("main > footer");
+  ["about", "food-settings", "watch", "push-section", "look-section", "notebook", "other-apps", "strong-section", "coach-section",
+    "people-section", "backup-section", "data-section"].forEach((id, n) => {
+    $(id).style.setProperty("--i", Math.min(n + 1, 6));
+    footer.before($(id));
+  });
+}
+
 async function loadAccounts() {
   try {
-    const [watch, p] = await Promise.all([api("/api/devices"), api("/api/profile")]);
+    const [watch, p, me] = await Promise.all([api("/api/devices"), api("/api/profile"), api("/api/me")]);
     drawWatches($("watches"), watch, () => {});
+    $("me-name").textContent = me.email ? `${me.name} · ${me.email}` : me.name;
+    $("me-goal").textContent = me.goal || "–";
+    $("me-days").textContent = [p.days_per_week && `${p.days_per_week} day${p.days_per_week === 1 ? "" : "s"} a week`, p.session_minutes && `${p.session_minutes} min`].filter(Boolean).join(" · ") || "–";
     $("doctor-row").hidden = !p.health.length;
     document.querySelectorAll("[data-pref]").forEach((box) => {
-      box.checked = p[box.dataset.pref];
+      const key = box.dataset.pref, toggle = box.type === "checkbox";
+      let saved = p[key];
+      if (toggle) box.checked = saved; else box.value = saved || "direct";
       box.onchange = async () => {
+        const value = toggle ? box.checked : box.value;
+        box.disabled = true;
         try {
-          await api("/api/profile", postJson({ [box.dataset.pref]: box.checked }));
-          if (box.dataset.pref === "doctor_ok") toast(box.checked ? "Good. Ask your coach for a new plan." : "Saved");
-          else location.reload();                          // tabs and sections come and go with these
-        } catch (err) { box.checked = !box.checked; toast(err.message, "bad"); }
+          await api("/api/profile", postJson({ [key]: value }));
+          saved = value;
+          prefSaved(key, value);
+        } catch (err) {
+          if (toggle) box.checked = saved; else box.value = saved;
+          toast(err.message, "bad");
+        }
+        box.disabled = false;
       };
     });
+    if (HAS("food")) loadTargets();
     if (location.hash === "#watch") $("watch").scrollIntoView({ block: "start" });
   } catch (err) {
     $("watches").innerHTML = `<button class="row row-button" type="button">Couldn't load. Tap to try again</button>`;
     $("watches").firstChild.onclick = loadAccounts;
   }
+}
+
+// Tabs and sections come and go with some answers. Done in place, so the page doesn't jump back to the top.
+function prefSaved(key, value) {
+  const off = { track_food: "no-food", uses_strong: "no-strong" }[key];
+  if (off) document.body.classList.toggle(off, !value);
+  if (key === "track_food") {
+    document.querySelector(".tabbar").remove();
+    tabbar("settings");
+    if (value) loadTargets();
+    toast(value ? "The Food tab is there now" : "The Food tab is gone. What you logged stays.");
+  } else if (key === "doctor_ok" && value) {
+    toast("Good. Your plan can be more than walks now.", "", { label: "Ask for one",
+      run: () => { location.href = `/coach?ask=${encodeURIComponent("My doctor said training is fine. Can you write me a new plan?")}`; } });
+  } else toast(key === "tone" ? "Saved. You'll hear it in the next answer." : "Saved");
+}
+
+// --- the daily food goal ---
+
+let targets = null;
+
+async function loadTargets() {
+  try {
+    targets = (await api("/api/food/day")).targets;
+    $("targets-now").textContent = `${int(targets.kcal)} kcal · ${int(targets.protein)} g protein`;
+  } catch { $("targets-now").textContent = "Couldn't load"; }
+}
+
+function openTargets() {
+  if (!targets) { loadTargets(); return; }
+  const sheet = openSheet({ title: "Daily goal", guard: true,
+    body: `<div class="target-grid">
+        <label>Calories (kcal)<input class="note-input" id="tg-kcal" type="number" inputmode="numeric" min="1000" max="6000" value="${Math.round(targets.kcal)}"></label>
+        <label>Protein (g)<input class="note-input" id="tg-protein" type="number" inputmode="numeric" min="30" max="350" value="${Math.round(targets.protein)}"></label></div>
+      <p class="footnote secondary">The app worked these out from your answers in the setup. Not sure? Leave them, or ask your coach.</p>`,
+    foot: `<button class="button filled large" type="button" id="tg-save">Save</button>` });
+  sheet.querySelector("#tg-save").onclick = (e) => busy(e.currentTarget, async () => {
+    const kcal = Number(sheet.querySelector("#tg-kcal").value), protein = Number(sheet.querySelector("#tg-protein").value);
+    if (!kcal || !protein) { toast("Fill in both numbers.", "bad"); return; }
+    await api("/api/food/targets", postJson({ kcal, protein }));
+    await loadTargets();
+    closeSheet(sheet);
+    haptic("success");
+    toast("Saved");
+  }).catch((err) => toast(err.message, "bad"));
 }
 
 function drawPeople(r) {
@@ -610,6 +718,8 @@ $("log-workout").addEventListener("click", () => openLogWorkout(() => { loadStro
 $("sync-btn").addEventListener("click", syncNow);
 $("iv-test").addEventListener("click", testConnection);
 if (ACCOUNTS) {
+  orderSections();
+  $("targets-btn").addEventListener("click", openTargets);
   loadAccounts();
   watchResult();
   if (document.body.classList.contains("owner")) loadPeople();

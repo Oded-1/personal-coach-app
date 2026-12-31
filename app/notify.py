@@ -21,6 +21,7 @@ import sqlite3
 import sys
 from datetime import datetime, timedelta, timezone
 
+from app import week as week_view
 from app import accounts, backup, db, notify_rules, plan
 
 # The kinds you can switch on/off in Settings. Each rule in notify_rules returns one of these.
@@ -141,6 +142,11 @@ def send(conn: sqlite3.Connection, title: str, body: str, url: str = "/", sender
 
 # --- what the rules look at ---------------------------------------------------------------------
 
+def _days_here(conn: sqlite3.Connection, today) -> int | None:
+    started = week_view.plan_started(conn)
+    return (today - datetime.fromisoformat(started).date()).days if started else None
+
+
 def facts(conn: sqlite3.Connection, now: datetime) -> dict:
     """Everything notify_rules.due() needs, as plain values (so your rules are easy to test)."""
     today = now.date()
@@ -165,6 +171,7 @@ def facts(conn: sqlite3.Connection, now: datetime) -> dict:
         "backup_error": (bk["last"] or {}).get("error"),
         "accounts": accounts.enabled(),
         "has_plan": not accounts.enabled() or week.source != "seed",
+        "days_here": _days_here(conn, today),        # with accounts: days since their first plan, else None
         "claude_login_days_left": login_days,        # None on a Mac login (it renews itself)
     }
 

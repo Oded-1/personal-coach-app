@@ -15,6 +15,7 @@
   <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/mascot.css">
   <link rel="stylesheet" href="/static/food.css">
 </head>
 <body>
@@ -68,7 +69,7 @@
     </div>
 
     <!-- 5. Last 7 days -->
-    <section class="section reveal" style="--i: 4">
+    <section class="section reveal" style="--i: 4" id="week-section">
       <h2 class="section-header"><span>Last 7 days</span></h2>
       <div class="card" id="week-chart"><div class="padded" style="padding: 20px"><span class="skeleton"></span></div></div>
       <p class="section-footer">Averages count logged days before today. Tap a day to open it.</p>
@@ -82,6 +83,7 @@
   <input type="file" id="photo-input" accept="image/*" hidden>
 
   <script src="/static/common.js"></script>
+  <script src="/static/mascot.js" defer></script>
   <!-- Live barcode scanner (window.Scanner). food.js checks it exists before using it. -->
   <script src="/static/scanner.js" defer></script>
   <!-- The tiny picture left of each food: foodIcon(name) -->

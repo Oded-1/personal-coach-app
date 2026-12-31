@@ -348,6 +348,7 @@ def resolve_items(conn: sqlite3.Connection, items: list[dict], mine: list[dict] 
         out.append({"name": it.get("name"), "name_he": it.get("name_he"), "grams": grams,
                     "food_id": found["id"] if found else None,
                     "matched_name": found["name"] if found else None,
+                    "matched_name_en": found["name_en"] if found else None,
                     **{m: values.get(m) for m in ("kcal", "protein", "carbs", "fat")},
                     "source": how if found else "ai"})
     return out

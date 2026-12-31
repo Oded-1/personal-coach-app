@@ -12,11 +12,14 @@ that day is "swapped". A check-in fills the gap before Strong is uploaded.
 import json
 import re
 import sqlite3
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
-from app import checkins, plan, zones
+from app import accounts, checkins, plan, zones
 
 RUN_TYPES = ("running", "treadmill_running", "trail_running", "track_running", "indoor_running")
+# What the watches call a walk. Counts only when a walk was planned, and only one at least half
+# as long as planned: watches also log the walk to the bus.
+WALK_TYPES = ("walking", "walk", "casual_walking", "speed_walking", "power_walking", "outdoor_walk", "indoor_walk", "treadmill_walk", "hiking", "hike")
 
 # Rough muscle group from an exercise name. Order matters: "Leg Raise" is abs, not legs;
 # "Leg Press" is legs, not push; "Reverse Fly" is back (pull), not chest (push).
@@ -75,6 +78,34 @@ def pace(avg_speed_mps: float | None) -> str | None:
     return f"{sec // 60}:{sec % 60:02d}"
 
 
+def plan_started(conn: sqlite3.Connection) -> str | None:
+    """With accounts: the day somebody got their first plan. Days before it weren't rest days
+    and weren't missed, they just weren't there yet."""
+    if not accounts.enabled():
+        return None
+    row = conn.execute("SELECT MIN(created_at) FROM coach_runs WHERE kind = 'first' AND plan_status = 'applied'").fetchone()
+    return datetime.fromisoformat(row[0]).astimezone().date().isoformat() if row[0] else None    # saved in UTC
+
+
+def _first_day(conn: sqlite3.Connection, started: str | None) -> str | None:
+    """The first day there's anything to see (an import or a watch can go back before the plan)."""
+    return min((d for d in (started, conn.execute("SELECT MIN(date) FROM strong_sets").fetchone()[0],
+                            conn.execute("SELECT MIN(date) FROM garmin_activities").fetchone()[0]) if d), default=None)
+
+
+def _planned_walks(conn: sqlite3.Connection, p: plan.WeekPlan, day: date, runs: list[dict]) -> list[dict]:
+    """The walks from the watch that match the walks planned for `day`."""
+    planned = [r for r in p.days[(day - p.week_start).days].runs if "walk" in r.title.lower()][len(runs):]
+    if not planned:
+        return []
+    marks = ",".join("?" for _ in WALK_TYPES)
+    rows = conn.execute(f"SELECT distance_m, duration_s, avg_hr FROM garmin_activities WHERE date = ? AND lower(type_key) IN ({marks}) "
+                        "ORDER BY duration_s DESC", (day.isoformat(), *WALK_TYPES)).fetchall()
+    return [{"km": round((r["distance_m"] or 0) / 1000, 2), "minutes": round((r["duration_s"] or 0) / 60), "pace": None,
+             "avg_hr": round(r["avg_hr"]) if r["avg_hr"] else None, "walk": True}
+            for r, want in zip(rows, planned) if (r["duration_s"] or 0) / 60 >= want.duration_min / 2]
+
+
 def week_summary(conn: sqlite3.Connection, day: date, today: date) -> dict:
     """`day` picks the week (any date inside it); `today` decides what's past or upcoming.
     They're separate so viewing last week still marks its days done/missed correctly."""
@@ -105,6 +136,12 @@ def week_summary(conn: sqlite3.Connection, day: date, today: date) -> dict:
         })
 
     checks = checkins.between(conn, p.week_start, p.week_start + timedelta(days=6))
+    started = plan_started(conn)
+    if accounts.enabled():
+        for i in range(7):
+            day = p.date_of(i)
+            if walks := _planned_walks(conn, p, day, runs.get(day.isoformat(), [])):
+                runs.setdefault(day.isoformat(), []).extend(walks)
 
     days, lifts_planned, lifts_done, runs_planned, runs_done = [], 0, 0, 0, 0
     for i, d in enumerate(p.days):
@@ -125,6 +162,8 @@ def week_summary(conn: sqlite3.Connection, day: date, today: date) -> dict:
             status = "done"
         elif check and check["status"] in ("done", "swapped", "skipped"):
             status = check["status"]      # you said so; Strong may not be uploaded yet
+        elif started and iso < started:
+            status = "before"
         elif not planned_lift and not d.runs:
             status = "rest"
         elif day > today:
@@ -134,11 +173,16 @@ def week_summary(conn: sqlite3.Connection, day: date, today: date) -> dict:
         else:
             status = "missed"
 
+        if status == "before":
+            planned_lift = False
         if planned_lift:
             lifts_planned += 1
             lifts_done += bool(is_match or (not did_lift and check and check["status"] == "done"))
-        runs_planned += len(d.runs)
-        runs_done += len(runs.get(iso, []))
+        n_runs = len(runs.get(iso, []))
+        if accounts.enabled() and check and check["status"] == "done":
+            n_runs = max(n_runs, len(d.runs))      # no watch needed: "I did it" is enough
+        runs_planned += 0 if status == "before" else len(d.runs)
+        runs_done += n_runs
 
         days.append({
             "date": iso,
@@ -163,6 +207,7 @@ def week_summary(conn: sqlite3.Connection, day: date, today: date) -> dict:
     )
     return {
         "week_start": first,
+        **({"first_day": _first_day(conn, started)} if accounts.enabled() else {}),
         "days": days,
         "lifts": {"done": lifts_done, "planned": lifts_planned},
         "runs": {"done": runs_done, "planned": runs_planned},

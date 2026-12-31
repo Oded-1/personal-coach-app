@@ -167,15 +167,15 @@ UNDERWEIGHT_BMI, HEALTHY_BMI = 18.5, 25
 
 
 def suggest(sex: str | None, years: int, height_cm: float, weight_kg: float, goal_kind: str,
-            days_per_week: int = 3, activity: str = "sitting") -> dict:
+            days_per_week: int = 3, activity: str = "sitting", health: list[str] | None = None) -> dict:
     """Calories, protein and a weekly weight change to start from. Everyone can edit them, and
     the coach corrects them later from the real bodyweight trend.
 
     Resting use is the Mifflin-St Jeor formula (the usual one). Without a sex it takes the
     middle of the two. Under 18 it's Schofield's formula for ages 10-18, because the usual one is
     made from adults, and nobody that's still growing gets fewer calories than they use:
-    `lowest_kcal` is where that line is. Nobody underweight gets a plan to lose weight, and the calories never go
-    under a floor."""
+    `lowest_kcal` is where that line is. Nobody underweight, pregnant or just after giving birth
+    gets a plan to lose weight, and the calories never go under a floor."""
     rest = 10 * weight_kg + 6.25 * height_cm - 5 * years + {"male": 5, "female": -161, None: -78}[sex]
     growing = years < GROWN_UP
     if growing:
@@ -191,22 +191,32 @@ def suggest(sex: str | None, years: int, height_cm: float, weight_kg: float, goa
     elif goal_kind == "fat_loss" and bmi < UNDERWEIGHT_BMI:
         kind = "health"
         note = "You're already light for your height, so this keeps your weight where it is. Talk to a doctor before losing any."
+    if "pregnant" in (health or []):
+        kind = "health" if goal_kind == "fat_loss" else kind
+        note = "This is an estimate without a diet. When you're pregnant or breastfeeding you may need more, so ask your doctor or midwife what's right for you."
     kcal = burn + KCAL_CHANGE[kind] if growing else max(burn + KCAL_CHANGE[kind], LOWEST_KCAL[sex])
     # Protein goes by a healthy weight for the height: extra fat doesn't need extra protein.
     base = min(weight_kg, HEALTHY_BMI * (height_cm / 100) ** 2)
     low, high = WEEKLY_CHANGE.get(kind, (-0.1, 0.1))
+    if kind == "fat_loss" and burn - kcal < 200:             # the floor leaves little to lose weight on: expect less
+        low, high = -0.3, 0.0
     return {"kcal": round(kcal / 50) * 50, "protein": round(base * PROTEIN_PER_KG[kind] / 5) * 5,
             "gain_min_kg_week": low, "gain_max_kg_week": high, "maintenance_kcal": round(burn / 50) * 50, "note": note,
             "lowest_kcal": round(burn * 0.9 / 50) * 50 if growing else None}
 
 
+def _last_weight(conn: sqlite3.Connection) -> float | None:
+    row = conn.execute("SELECT weight_kg FROM bodyweight ORDER BY date DESC LIMIT 1").fetchone()
+    return row[0] if row else None
+
+
 def check_food_target(conn: sqlite3.Connection, kcal: float, today: date) -> None:
     """Somebody who's still growing can't set themselves a diet."""
     p = get(conn)
-    row = conn.execute("SELECT weight_kg FROM bodyweight ORDER BY date DESC LIMIT 1").fetchone()
+    weight = _last_weight(conn)
     years = age(p, today)
-    if row and years is not None and years < GROWN_UP and p.height_cm and p.activity:
-        _enough(kcal, suggest(p.sex, years, p.height_cm, row[0], p.goal_kind or "health", p.days_per_week or 3, p.activity))
+    if weight and years is not None and years < GROWN_UP and p.height_cm and p.activity:
+        _enough(kcal, suggest(p.sex, years, p.height_cm, weight, p.goal_kind or "health", p.days_per_week or 3, p.activity))
 
 
 def _enough(kcal: float, s: dict) -> None:
@@ -240,8 +250,9 @@ def finish_setup(conn: sqlite3.Connection, answers: dict, today: date) -> Profil
     if not 30 <= weight <= 250:                              # also refuses "nan"
         raise ProfileError("Check your weight, in kg.")
     try:                                                     # checked before anything gets saved
-        s = suggest(changes.get("sex"), years, float(changes["height_cm"]), weight, changes["goal_kind"],
-                    int(changes["days_per_week"]), changes["activity"])
+        changes["height_cm"] = round(float(changes["height_cm"]))
+        s = suggest(changes.get("sex"), years, changes["height_cm"], weight, changes["goal_kind"],
+                    int(changes["days_per_week"]), changes["activity"], changes.get("health"))
         kcal, protein = float(answers.get("kcal") or s["kcal"]), float(answers.get("protein") or s["protein"])
     except (KeyError, TypeError, ValueError):
         raise ProfileError("One of the answers isn't right. Go back and check them.")
@@ -251,7 +262,8 @@ def finish_setup(conn: sqlite3.Connection, answers: dict, today: date) -> Profil
         raise ProfileError("Your training days and rest days don't fit in one week. Take one off.")
     changes |= {"gain_min_kg_week": s["gain_min_kg_week"], "gain_max_kg_week": s["gain_max_kg_week"], "setup_done": True}
     check(conn, changes)
-    bodyweight.log_weight(conn, weight, today)
+    if weight != _last_weight(conn):                         # changing your answers later isn't a weigh-in
+        bodyweight.log_weight(conn, weight, today)
     p = save(conn, changes)
     food.set_targets(conn, kcal, protein)
     hr = suggest_heart_rates(years)
@@ -261,9 +273,24 @@ def finish_setup(conn: sqlite3.Connection, answers: dict, today: date) -> Profil
     return p
 
 
+SETUP_ANSWERS = ("birth_date", "height_cm", "sex", "activity", "goal_kind", "goal", "experience", "days_per_week", "session_minutes",
+                 "equipment", "equipment_notes", "rest_days", "likes", "dislikes", "limits", "health", "doctor_ok", "tone",
+                 "track_food", "uses_strong")
+
+
 def draft(conn: sqlite3.Connection) -> dict:
-    """Half-finished setup answers, so closing the app in the middle loses nothing."""
-    return json.loads(db.kv_get(conn, "setup_draft") or "{}")
+    """Half-finished setup answers, so closing the app in the middle loses nothing. After the
+    setup it's what counts now: your weight, calories and settings may have changed since."""
+    from app import food
+    out = json.loads(db.kv_get(conn, "setup_draft") or "{}")
+    p = get(conn)
+    if p.setup_done:
+        out |= p.model_dump(mode="json", include=set(SETUP_ANSWERS))
+        out |= {"sex": p.sex or "", **food.targets(conn)}
+        out.pop("born", None)                                # the date as it was typed; birth_date is the real one
+        if weight := _last_weight(conn):
+            out["weight_kg"] = weight
+    return out
 
 
 def save_draft(conn: sqlite3.Connection, answers: dict) -> None:

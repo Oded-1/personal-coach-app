@@ -131,8 +131,8 @@ class PersonLock:
         with self._guard:
             return self._locks.setdefault(current_id(), threading.Lock())
 
-    def acquire(self, blocking: bool = True) -> bool:
-        return self._mine().acquire(blocking=blocking)
+    def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
+        return self._mine().acquire(blocking=blocking, timeout=timeout)
 
     def release(self) -> None:
         self._mine().release()

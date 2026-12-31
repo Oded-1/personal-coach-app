@@ -509,7 +509,7 @@ def check_for_person(wp: plan.WeekPlan, p: profile.Profile) -> list[str]:
     training = [i for i, d in enumerate(wp.days) if d.lifts or any(r.kind != "easy" for r in d.runs)]
     if profile.needs_doctor(p) and training:
         raise CoachError("You marked a health condition, so check with your doctor before you start training. "
-                         "Once that's fine, tick it in Settings → Profile and ask for a plan again.")
+                         "Once that's fine, tick it in Settings → Change my goal, days, equipment… and ask for a plan again.")
     warnings = []
     if p.days_per_week and len(training) > p.days_per_week:
         warnings.append(f"This has {len(training)} training days. You asked for {p.days_per_week}.")
@@ -538,7 +538,7 @@ def start(kind: Literal["review", "ask", "first"], question: str | None = None, 
         usage.check_limit()
     except usage.LimitReached as e:
         raise CoachError(str(e)) from None
-    if not _lock.acquire(blocking=False):
+    if not _lock.acquire(timeout=0.3):          # not 0: an answer is visible a moment before its lock is free
         raise CoachError("The coach is already working on something. Wait for it to finish.")
     conn = db.connect()
     try:

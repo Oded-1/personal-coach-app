@@ -1,0 +1,28 @@
+/* Today and Week with accounts: tracking buttons, how you feel, the day strip. */
+
+.tk-start.pair { display: flex; gap: 10px; }
+.tk-start.pair .button { flex: 1; height: 44px; border-radius: 12px; }
+.tk-start + .exercises, .tk-start + .run { border-top: 0.5px solid var(--separator); }
+.next-up { padding: 14px 20px 16px; border-top: 0.5px solid var(--separator); font-size: 15px; color: var(--secondary); }
+
+.nudge.ask span { flex: 1; min-width: 0; }
+
+.feel { padding: 16px 20px 18px; }
+.feel p { font-size: 17px; font-weight: 600; }
+.feel > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.feel .button { height: 44px; padding: 0 6px; border-radius: 12px; }
+.feel-more { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: -10px; padding: 0 20px 6px 78px; }
+.feel-more button { min-height: 44px; padding: 0; border: 0; background: none; color: var(--blue); font-size: 15px; }
+
+/* a set without a weight (push-ups, a plank): one wide field */
+.tk-set.one { grid-template-columns: 20px 1fr 48px; }
+.tk-ex h3 { overflow-wrap: anywhere; }
+.tk-actions { flex-wrap: wrap; }
+.tk-actions button { white-space: nowrap; }
+
+/* "Full body A" on two lines instead of "Full bo…" */
+.accounts .strip .ty { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-height: 2.4em; line-height: 1.2; white-space: normal; }
+.accounts .strip .st.missed { background: var(--tertiary); }
+.accounts .status.missed { color: var(--secondary); }
+.accounts .week-head .button:disabled { opacity: 0.3; }
+.state-line.also { margin-top: 4px; }

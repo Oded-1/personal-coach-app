@@ -6,6 +6,7 @@ Each one: name, the part of the body, and where you can do it: "gym" (machines, 
 app writes them, so both kinds of history fit together.
 """
 
+import re
 import sqlite3
 
 G, H, N = "gym", "home", "none"
@@ -65,6 +66,27 @@ _WORDS = [("leg press", "legs press and squat"), ("leg extension", "front of the
 def group_of(name: str) -> str | None:
     n = name.lower().replace("-", " ")
     return GROUP.get(name.lower()) or next((g for word, g in _WORDS if word in f"{n} "), None)
+
+
+# Held for a time instead of counted, and how long when nobody said (seconds).
+HOLDS = {"plank": 20, "side plank": 20, "wall sit": 20, "single leg balance": 30}
+_LOADED = re.compile(r"\((machine|cable|barbell|dumbbell|smith machine)\)|leg press|t bar row|cable|kettlebell")
+
+
+def load_of(name: str) -> str:
+    """"weight" = you pick a weight, "body" = just you, "either" = a pull-up, or something we don't know."""
+    n = name.lower()
+    return "body" if PLACE.get(n) == N or "(bodyweight)" in n else "weight" if _LOADED.search(n) else "either"
+
+
+def hold_seconds(name: str, reps: str = "", notes: str = "") -> int | None:
+    """How long to hold, or None for something you count. A plan writes a hold as reps "1" with
+    the seconds in the notes ("Hold 20 seconds")."""
+    usual = HOLDS.get(name.lower())
+    if reps and reps != "1":
+        return None
+    said = re.search(r"(\d+)(?:\s*[-–]\s*\d+)?\s*(?:s|sec|secs|seconds?)\b", notes.lower())
+    return int(said[1]) if said and (usual or reps == "1") else usual
 
 
 def names_for(equipment: str | None) -> list[str]:

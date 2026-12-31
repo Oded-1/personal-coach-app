@@ -88,6 +88,8 @@ def _body_tag() -> str:
     conn = db.connect()
     try:
         p, device = profile.get(conn), devices.connected(conn)
+        if device == "apple" and not devices.status(conn)["last_synced"]:
+            device = None                       # started but nothing has arrived: no empty watch cards
     finally:
         conn.close()
     names = ["accounts"] + ["no-food"] * (not p.track_food) + ["no-strong"] * (not p.uses_strong) + ["no-watch"] * (not device)
@@ -391,6 +393,27 @@ def get_stalled():
         conn.close()
 
 
+@app.get("/api/progress/overview")
+def get_progress_overview():
+    """Everything the Progress page with accounts shows, in one answer."""
+    conn = db.connect()
+    try:
+        return progress.overview(conn, date.today(), has_watch=bool(devices.connected(conn)))
+    finally:
+        conn.close()
+
+
+@app.get("/api/progress/history")
+def get_exercise_history(exercise: str):
+    """Every session of one exercise, in plain words."""
+    conn = db.connect()
+    try:
+        found = progress.exercise_history(conn, exercise)
+        return found or JSONResponse({"error": "Nothing logged for this exercise yet."}, status_code=404)
+    finally:
+        conn.close()
+
+
 class ProgressStart(BaseModel):
     start: date | None = None      # None = count all history
 
@@ -651,7 +674,8 @@ def get_usage():
     """AI tokens used this month (Settings)."""
     conn = db.connect()
     try:
-        return usage.totals(conn, date.today().replace(day=1))
+        month = usage.totals(conn, date.today().replace(day=1))
+        return {**month, "limit_usd": usage.limit_usd()} if accounts.enabled() else month
     finally:
         conn.close()
 
@@ -1049,6 +1073,8 @@ def food_copy(body: FoodCopy):
 def food_search(q: str = "", limit: int = 20):
     conn = db.connect()
     try:
+        if accounts.enabled() and not q.strip():
+            return fooddb.my_foods(conn, 12)            # nothing typed yet: what this person eats most
         return fooddb.search(conn, q, max(1, min(limit, 100)))
     finally:
         conn.close()
@@ -1525,7 +1551,7 @@ def me():
     conn = db.connect()
     try:
         prof = profile.get(conn)
-        return {"accounts": True, "name": p["name"], "owner": p["owner"], "setup_done": prof.setup_done,
+        return {"accounts": True, "name": p["name"], "email": p["email"], "owner": p["owner"], "setup_done": prof.setup_done,
                 "track_food": prof.track_food, "uses_strong": prof.uses_strong, "goal": profile.GOALS.get(prof.goal_kind),
                 "tone": prof.tone, "watch": devices.status(conn),
                 "has_plan": conn.execute("SELECT 1 FROM plans LIMIT 1").fetchone() is not None}
@@ -1570,6 +1596,7 @@ class Body(BaseModel):
     goal_kind: Literal["muscle", "strength", "fat_loss", "running", "health"]
     days_per_week: int = Field(ge=1, le=6)
     activity: Literal["sitting", "standing", "physical"]
+    health: list[str] = []
 
 
 @app.post("/api/setup/suggest")
@@ -1578,7 +1605,7 @@ def suggest_targets(b: Body):
         years = profile.check_age(b.birth_date, date.today())
     except profile.ProfileError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
-    return profile.suggest(b.sex, years, b.height_cm, b.weight_kg, b.goal_kind, b.days_per_week, b.activity)
+    return profile.suggest(b.sex, years, b.height_cm, b.weight_kg, b.goal_kind, b.days_per_week, b.activity, b.health)
 
 
 @app.post("/api/setup/finish")

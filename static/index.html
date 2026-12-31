@@ -16,6 +16,7 @@
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <link rel="stylesheet" href="/static/style.css">
   <link rel="stylesheet" href="/static/mascot.css">
+  <link rel="stylesheet" href="/static/today.css">
 </head>
 <body>
   <main class="page">
@@ -30,6 +31,7 @@
 
     <!-- Small nudges: weigh in, a new Strong export waiting in Downloads -->
     <div id="nudges"></div>
+    <div id="yesterday"></div>
 
     <!-- Saturday review day, or a coach plan waiting for approval -->
     <section class="section reveal" id="coach-banner" hidden style="--i: 1">
@@ -55,7 +57,7 @@
     </section>
 
     <!-- 1. Today's workout: the most important thing on the page -->
-    <section class="section reveal" style="--i: 1">
+    <section class="section reveal" id="today-section" style="--i: 1">
       <div class="card" id="workout">
         <div class="workout-head">
           <span class="skeleton" style="width: 45%; height: 26px"></span>
@@ -66,7 +68,7 @@
 
     <!-- 2. Quick log: weigh-in + sync -->
     <section class="section reveal" style="--i: 2">
-      <h2 class="section-header">Log</h2>
+      <h2 class="section-header" id="log-title">Log</h2>
       <div class="card">
         <form id="weigh-form" class="weigh">
           <!-- inputmode="decimal" shows the number keypad (with a dot) on phones -->
@@ -98,13 +100,13 @@
     </section>
 
     <!-- 3. Readiness from last night -->
-    <section class="section reveal" style="--i: 3">
-      <h2 class="section-header">Readiness</h2>
+    <section class="section reveal" id="readiness-section" style="--i: 3">
+      <h2 class="section-header" id="readiness-title">Readiness</h2>
       <div class="card">
         <div id="readiness">
           <div class="ready-head"><span class="skeleton" style="width: 60%"></span></div>
         </div>
-        <a class="row row-button" href="/coach?about=today" style="border-top: 0.5px solid var(--separator)">
+        <a class="row row-button" id="ask-today" href="/coach?about=today" style="border-top: 0.5px solid var(--separator)">
           <span>Ask the coach about today</span><span class="value">›</span>
         </a>
       </div>

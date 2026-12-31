@@ -1,0 +1,58 @@
+/* Progress page. Only for the version with accounts; the single-person page uses style.css alone. */
+
+.accounts main:not(.ready) .later { display: none; }        /* nothing half-empty while it loads */
+.accounts #story { display: contents !important; }
+
+.pg-hello { display: grid; justify-items: center; text-align: center; }
+.pg-hello h2 { margin-top: 10px; font-family: var(--font-display); font-size: 24px; font-weight: 700; letter-spacing: -0.02em; }
+.pg-hello p { margin-top: 6px; color: var(--secondary); }
+.pg-hello .button { width: 100%; margin-top: 18px; }
+.pg-soon { list-style: none; margin: 18px 4px 0; padding: 0; display: grid; gap: 12px; font-size: 15px; color: var(--secondary); }
+.pg-soon li { display: flex; align-items: center; gap: 12px; }
+.pg-soon svg { flex: none; color: var(--blue); }
+
+/* this week */
+.pg-now { padding: 18px 20px 16px; }
+.pg-big { font-family: var(--font-display); font-size: 34px; font-weight: 700; line-height: 1.1; letter-spacing: -0.025em; }
+.pg-pips { display: flex; gap: 6px; margin-top: 14px; }
+.pg-pips i { flex: 1; height: 8px; border-radius: 4px; background: var(--fill); }
+.pg-pips i.on { background: var(--blue); }
+.pg-facts { padding: 12px 20px; border-top: 0.5px solid var(--separator); font-size: 15px; color: var(--secondary); display: grid; gap: 4px; }
+#weeks-chart { padding-top: 0; }
+#weeks-chart .readout { min-height: 0; display: flex; align-items: baseline; gap: 8px; }
+#weeks-chart .rv { font-family: var(--font); font-size: 15px; font-weight: 600; letter-spacing: 0; }
+#weeks-chart .rv:empty { display: none; }
+#weeks-chart .rd { font-size: 15px; }
+.scrub .plan { fill: var(--blue); opacity: 0.16; }
+.scrub .bridge { fill: none; stroke: var(--blue); stroke-width: 1.5; stroke-dasharray: 3 5; opacity: 0.6; }
+
+/* one exercise per row */
+.pg-ex { width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; gap: 10px; }
+.pg-ex:active { background: var(--fill); }
+.pg-ex .grow { flex: 1; min-width: 0; }
+.pg-ex .what, .pg-ex .sub { display: block; overflow-wrap: anywhere; }
+.pg-ex .what { font-weight: 500; }
+.pg-ex .sub { margin-top: 1px; font-size: 14px; color: var(--secondary); }
+.pg-ex .sub b { font-weight: 600; color: var(--label); }
+.pg-ex .go { flex: none; display: grid; color: var(--tertiary); }
+.pg-change { flex: none; max-width: 36%; font-weight: 600; text-align: end; color: var(--secondary); }
+.pg-change.up { color: var(--green-text); }
+.pg-tag { margin-top: 3px; font-size: 13px; font-weight: 600; }
+.pg-tag.quiet { font-weight: 400; color: var(--orange-text); }
+
+.pg-food { display: grid; gap: 16px; color: inherit; }
+.pg-food:active { opacity: 0.6; }
+
+/* one exercise, in its sheet */
+.pg-sheet { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.pg-sheet .section-header { margin: 10px 4px -4px; }
+.pg-sheet .row .value { font-size: 15px; }
+.pg-sheet #ex-note:empty { display: none; }
+.pg-picks { display: grid; gap: 8px; padding: 0 16px 16px; }
+.pg-picks .segmented button { height: 44px; }
+.pg-picks:empty { display: none; }
+.pg-stuck { display: grid; gap: 12px; justify-items: start; }
+
+/* the small print, folded away */
+.what > summary { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; border: 0; font-size: 14px; }
+.what p { margin: 0 4px 8px; font-size: 14px; line-height: 1.4; color: var(--secondary); }

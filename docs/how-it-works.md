@@ -526,6 +526,7 @@ All thresholds are named constants at the top of the file. Change one and run `u
 - **Bug found while testing:** `week_summary` once used one date for two jobs, *which week to show* and *what "today" is*. Viewing last week made it think today was last Sunday, so missed days showed as "upcoming". Now they're two parameters, with a test named after the bug.
 
 ### Lift progress (`app/progress.py`)
+- **With accounts** the page is drawn from one answer (`progress.overview()`): workouts per week, where every exercise started and where it is now, weight in words that fit the goal, food, runs and sleep. Parts with nothing to say stay hidden, and the first workout already counts as a starting point.
 - **`best_sets`:** for each session, the set with the best estimated 1RM, using **your `estimate_1rm`**. Warm-ups are ignored; bodyweight-only sets are skipped (no weight → no estimate).
 - **`stalled_lifts`:** for lifts you trained in the last 2 weeks with 3+ sessions in the last 90 days, it walks the sessions in order and remembers when the last new best happened. 21+ days ago means stalled. That's the `CLAUDE.md` rule the coach will act on. Progress = a better top set, **or the same top set with more total reps at that weight**: going from 50×8, 6, 5 to 50×8, 8, 7 is double progression working, not a stall. (Before that rule it called 12 lifts stalled; 5 really were.)
 - **Start date ("Progress counts from", Settings → Strong workouts):** saved in the `kv` table as `progress_from`. Every query in `progress.py` goes through `_floor()`, which takes the later of "the window this caller asked for" and the start date. So one setting covers the charts, the exercise picker, PRs, stalled lifts and the coach's lift progress. Older sets aren't deleted, only ignored (clear the date to see all history again). Why: early, messy months (testing heavy singles, different exercises) made old bests that new training was measured against.
@@ -999,13 +1000,15 @@ The card's button only fills in a question for the coach. You press send.
 
 **Watches** (`app/devices.py`): Garmin with each person's own key; Fitbit through Google's "allow this app" page (`app/fitbit.py`); Apple Watch sent by an iPhone app (`app/apple_health.py`), because websites can't read Apple Health. All three fill the same tables, so charts and readiness didn't have to change.
 
-**Tracking a workout** (`app/tracker.py`, `static/track.js`): saved on the phone at every tap and sent once at Finish. Same tables as Strong with `source = 'app'`, so a Strong import, which replaces everything from Strong, leaves it alone.
+**Tracking a workout** (`app/tracker.py`, `static/track.js`): saved on the phone at every tap and sent once at Finish. Same tables as Strong with `source = 'app'`, so a Strong import, which replaces everything from Strong, leaves it alone. A hold's seconds are kept as that exercise's note ("Held 20, 25 seconds"), because the table has no column for time. Days before the first applied plan get the status "before" (`week.plan_started`), so nobody "missed" a workout before they joined. A walk counts when they tap "I did it", or from the watch when one was planned.
 
 **On the server** (`deploy/beta.sh`): other Linux user, folder (`/srv/coach-beta`), port (8001), keys and memory limit. That user can't read `/home`, and can't ask Google for the token that opens the backup bucket (every program on the machine could); a small root-owned script uploads its backups instead.
 
 **Trying the sign-up yourself** (Settings → People, only for the owner): a pretend person with their own empty database (`demo = 1` in the people list). A cookie says "show me the demo"; it only means something together with the owner's login. The demo gets no backups or notifications, and "Start over" deletes just that one folder. The bar on top of every page is drawn by `common.js`.
 
 **Age:** the youngest is 12 (`MIN_AGE` in `.env` changes it; the server checks it, not just the page). Under 18 the calories come from a formula for growing bodies, and a diet isn't possible: the goal can't go more than 10% under what they use (`profile._enough`). The coach has its own rules for them in `prompts/people/coaching_rules.md`. Note that Google's Gemini API terms say 18+, both for the person with the key and for the app's users.
+
+**Changing your answers later** (`/welcome?edit=1`, from Settings): it starts from what counts now (`profile.draft`), saves only at the end, and only logs a weigh-in when the weight changed.
 
 **Changing the first plan** (`askChange` in `welcome.js`): the wish goes along as the question, and the coach gets the plan that's on the screen (`plan_waiting_for_apply`), so it edits that one instead of starting again. If it fails, the old plan is still there.
 

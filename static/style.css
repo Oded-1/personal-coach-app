@@ -233,6 +233,7 @@ a { color: var(--blue); text-decoration: none; }
   cursor: pointer;
 }
 .row-button:active { background: var(--fill); }
+.accounts .row-button.negative { color: var(--red); }
 
 /* ---------- today's workout ------------------------------------------------------------- */
 
@@ -1314,5 +1315,5 @@ textarea.note-input { height: auto; padding: 12px 14px; line-height: 1.4; resize
 .tk-actions .negative { margin-left: auto; color: var(--red); }
 .tk-stats { padding: 12px 0; }
 .tk-stats.two { grid-template-columns: 1fr 1fr; }
-.fs-foot .button.large + .button.large { margin-top: 8px; }
+.fs-foot > .button.large + .button.large { margin-top: 8px; }
 .person-off { opacity: 0.5; }

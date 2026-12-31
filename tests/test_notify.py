@@ -97,3 +97,12 @@ def test_routes(conn):
         {"broke": True, "saturday": True, "evening": False}
     assert client.post("/api/push/unsubscribe", json={"endpoint": SUB["endpoint"]}).json()["devices"] == []
     assert client.post("/api/push/test").status_code == 502                 # nobody to send to
+
+
+def test_no_review_reminder_in_the_first_days():
+    f = {"weekday": "Saturday", "hour": 10, "today_title": "Rest", "lift_planned_today": False, "lifted_today": False, "checkin_today": None,
+         "backup_stale": False, "backup_error": None, "accounts": True, "has_plan": True, "claude_login_days_left": None}
+    from app import notify_rules
+    assert not notify_rules.due({**f, "days_here": 2})
+    assert [m["kind"] for m in notify_rules.due({**f, "days_here": 9})] == ["saturday"]
+    assert [m["kind"] for m in notify_rules.due(f)] == ["saturday"]             # the single-person app

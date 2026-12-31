@@ -13,6 +13,7 @@
   <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/coach.css">
 </head>
 <body>
   <main class="page">
@@ -29,9 +30,10 @@
     </section>
 
     <section class="section reveal" style="--i: 2" id="notebook">
-      <h2 class="section-header">Coach's notebook</h2>
+      <h2 class="section-header"><span class="solo">Coach's notebook</span><span class="for-accounts">What your coach remembers</span></h2>
       <div class="card" id="notes"><div class="padded"><span class="skeleton"></span><span class="skeleton" style="width: 60%"></span></div></div>
-      <p class="section-footer">What your coach remembers. Every plan follows it. Your coach adds notes when you tell it something that matters; tap a note to change or remove it.</p>
+      <p class="section-footer for-accounts">Your coach writes these down when you tell it something that matters, and follows them in every plan. Tap one to change or remove it.</p>
+      <p class="section-footer solo">What your coach remembers. Every plan follows it. Your coach adds notes when you tell it something that matters; tap a note to change or remove it.</p>
     </section>
 
     <!-- With accounts only: your watch, your answers from the setup, and (for the owner) who has an account -->
@@ -41,15 +43,35 @@
       <p class="section-footer">One watch at a time. It brings in sleep, heart rate, steps and runs, and this app can only read them.</p>
     </section>
 
-    <section class="section reveal for-accounts" style="--i: 2">
+    <section class="section reveal for-accounts" style="--i: 2" id="about">
       <h2 class="section-header">About you</h2>
       <div class="card">
-        <a class="row row-button" href="/welcome?edit=1"><span>Change my goal, days, equipment…</span><span class="value">›</span></a>
+        <div class="row"><span>Logged in as</span><span class="value" id="me-name">–</span></div>
+        <div class="row"><span>Goal</span><span class="value" id="me-goal">–</span></div>
+        <div class="row"><span>Training</span><span class="value" id="me-days">–</span></div>
+        <a class="row row-button" href="/welcome?edit=1">Change my goal, days, equipment…</a>
+        <label class="row"><span>How your coach talks</span><select class="pick" data-pref="tone" id="tone">
+          <option value="gentle">Gentle</option><option value="direct">Direct</option><option value="strict">Strict</option></select></label>
         <label class="row" id="doctor-row" hidden><span>My doctor said training is fine</span><input type="checkbox" class="toggle" data-pref="doctor_ok"></label>
-        <label class="row"><span>Track what I eat</span><input type="checkbox" class="toggle" data-pref="track_food"></label>
-        <label class="row"><span>I log workouts in the Strong app</span><input type="checkbox" class="toggle" data-pref="uses_strong"></label>
       </div>
-      <p class="section-footer">Your coach plans from these answers. Tell it in the Coach tab when something changes for a short time.</p>
+      <p class="section-footer">Your coach plans from these answers. Something short, like a busy week? Just tell it in the <a href="/coach">Coach tab</a>.</p>
+    </section>
+
+    <section class="section reveal for-accounts" style="--i: 2" id="food-settings">
+      <h2 class="section-header">Food</h2>
+      <div class="card">
+        <label class="row"><span>Track what I eat</span><input type="checkbox" class="toggle" data-pref="track_food"></label>
+        <button class="row row-button food-only" type="button" id="targets-btn"><span>Daily goal…</span><span class="value" id="targets-now">–</span></button>
+      </div>
+      <p class="section-footer">The Food tab comes and goes with this switch. What you logged always stays saved.</p>
+    </section>
+
+    <section class="section reveal for-accounts" style="--i: 5" id="other-apps">
+      <h2 class="section-header">Other apps</h2>
+      <div class="card">
+        <label class="row"><span>I write down my workouts in Strong</span><input type="checkbox" class="toggle" data-pref="uses_strong"></label>
+      </div>
+      <p class="section-footer">Strong is another workout app. Never heard of it? Leave this off and use “Track workout” on Today.</p>
     </section>
 
     <section class="section reveal for-owner" style="--i: 2" id="people-section">
@@ -63,7 +85,7 @@
       <p class="section-footer">Shows you what a new person sees, from the first screen. It has its own empty data, so yours isn't touched. Only you have this.</p>
     </section>
 
-    <section class="section reveal strong-only" style="--i: 2">
+    <section class="section reveal strong-only" style="--i: 2" id="strong-section">
       <h2 class="section-header">Strong workouts</h2>
       <div class="card">
         <div class="stats">
@@ -135,7 +157,7 @@
       <p class="section-footer">Your coach reads these. Your zones come from the threshold heart rate, like on your Garmin. Keep it the same in Garmin and intervals.icu.</p>
     </section>
 
-    <section class="section reveal not-demo" style="--i: 5">
+    <section class="section reveal not-demo" style="--i: 5" id="push-section">
       <h2 class="section-header">Notifications</h2>
       <div class="card">
         <div class="row"><span>On this device</span><span class="value" id="push-state">–</span></div>
@@ -146,7 +168,7 @@
       <p class="section-footer" id="push-footer"></p>
     </section>
 
-    <section class="section reveal" style="--i: 5">
+    <section class="section reveal" style="--i: 5" id="look-section">
       <h2 class="section-header">Appearance</h2>
       <div class="card padded">
         <div class="segmented" role="group" aria-label="Theme" id="theme">
@@ -155,21 +177,21 @@
           <button type="button" data-theme="dark">Dark</button>
         </div>
       </div>
-      <p class="section-footer">System follows your iPhone or Mac.</p>
+      <p class="section-footer">System follows your <span class="solo">iPhone or Mac</span><span class="for-accounts">phone</span>.</p>
     </section>
 
-    <section class="section reveal" style="--i: 5">
-      <h2 class="section-header">Coach</h2>
+    <section class="section reveal" style="--i: 5" id="coach-section">
+      <h2 class="section-header"><span class="solo">Coach</span><span class="for-accounts">Your coach this month</span></h2>
       <div class="card">
-        <div class="row"><span class="solo">Claude</span><span class="for-accounts">AI coach</span><span class="value" id="coach-state">–</span></div>
+        <div class="row" id="coach-row"><span class="solo">Claude</span><span class="for-accounts">AI coach</span><span class="value" id="coach-state">–</span></div>
         <div class="row solo"><span>Login ends</span><span class="value" id="coach-expiry">–</span></div>
-        <div class="row"><span>AI used this month</span><span class="value" id="ai-usage">–</span></div>
+        <div class="row"><span class="solo">AI used this month</span><span class="for-accounts">Answers and food photos</span><span class="value" id="ai-usage">–</span></div>
       </div>
-      <p class="section-footer for-accounts">There's a monthly budget per person, so nobody gets a surprise bill.</p>
+      <p class="section-footer for-accounts">Everybody gets the same amount each month. If you reach it, your coach is back on the 1st, and the rest of the app keeps working.</p>
       <p class="section-footer solo" id="coach-footer">The coach uses your own Claude plan, only when you ask it something. The price is what it would cost if every answer were billed; on your plan it isn't.</p>
     </section>
 
-    <section class="section reveal" style="--i: 5">
+    <section class="section reveal owner-or-solo" style="--i: 5" id="backup-section">
       <h2 class="section-header">Backup</h2>
       <div class="card">
         <div class="row"><span>Last backup</span><span class="value" id="backup-last">–</span></div>
@@ -189,8 +211,17 @@
       <p class="section-footer" id="lan-footer"></p>
     </section>
 
+    <section class="section reveal for-accounts" style="--i: 5" id="data-section">
+      <h2 class="section-header">Your data and account</h2>
+      <div class="card">
+        <a class="row row-button" href="/api/backup" download>Download a copy of my data</a>
+        <a class="row row-button negative" href="/cdn-cgi/access/logout" id="logout">Log out</a>
+      </div>
+      <p class="section-footer"><span id="backed-up"></span>Your data is kept apart from everyone else's. Only what the coach, food photos and voice need is sent to Google's AI.</p>
+      <p class="section-footer">Stuck, or want to stop and have everything deleted? Ask the person who invited you.</p>
+    </section>
+
     <footer class="solo">Your data stays on your own server. Only what a feature needs is sent out: to Claude, Gemini and intervals.icu.</footer>
-    <footer class="for-accounts">Your data is kept apart from everyone else's. Only what the coach and food photos need is sent to Google's AI. <a href="/cdn-cgi/access/logout">Log out</a></footer>
   </main>
 
   <script src="/static/common.js"></script>
