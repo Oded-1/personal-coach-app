@@ -3,10 +3,13 @@
 The DB file holds personal health data and is gitignored (data/ and *.db).
 """
 
+import hashlib
 import os
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
+
+from app import accounts
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_DB_PATH = ROOT_DIR / "data" / "coach.db"
@@ -107,7 +110,8 @@ CREATE TABLE IF NOT EXISTS strong_sets (
     set_order           TEXT NOT NULL,
     weight_kg           REAL NOT NULL,
     reps                INTEGER NOT NULL,
-    rpe                 REAL
+    rpe                 REAL,
+    source              TEXT NOT NULL DEFAULT 'strong'   -- strong / app (tracked here, app/tracker.py)
 );
 CREATE INDEX IF NOT EXISTS idx_strong_exercise ON strong_sets(exercise);
 CREATE INDEX IF NOT EXISTS idx_strong_workout_start ON strong_sets(workout_start);
@@ -119,7 +123,8 @@ CREATE INDEX IF NOT EXISTS idx_strong_workout_start ON strong_sets(workout_start
 CREATE TABLE IF NOT EXISTS strong_notes (
     workout_start TEXT NOT NULL,
     exercise      TEXT,                -- NULL = a note on the whole workout
-    note          TEXT NOT NULL
+    note          TEXT NOT NULL,
+    source        TEXT NOT NULL DEFAULT 'strong'
 );
 CREATE INDEX IF NOT EXISTS idx_strong_notes_start ON strong_notes(workout_start);
 
@@ -254,6 +259,9 @@ def now_iso() -> str:
 
 
 def db_path() -> Path:
+    # With accounts on, every person has their own file, and "nobody" has none (it raises).
+    if accounts.enabled():
+        return accounts.current_db_path()
     # COACH_DB lets tests point at a temporary file instead of the real DB.
     return Path(os.getenv("COACH_DB", DEFAULT_DB_PATH))
 
@@ -271,7 +279,24 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     # the first time.
     conn.execute("PRAGMA journal_mode=WAL")
     conn.executescript(SCHEMA)
+    _upgrade(conn)
     return conn
+
+
+# Columns added after a table already existed in people's databases. CREATE TABLE IF NOT EXISTS
+# leaves an old table alone, so these are added by hand. (table, column, how it's declared)
+NEW_COLUMNS = (("strong_sets", "source", "TEXT NOT NULL DEFAULT 'strong'"),
+               ("strong_notes", "source", "TEXT NOT NULL DEFAULT 'strong'"))
+
+
+def _upgrade(conn: sqlite3.Connection) -> None:
+    for table, column, declared in NEW_COLUMNS:
+        if column not in {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}:
+            try:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declared}")
+            except sqlite3.OperationalError as e:       # two requests at once: the other one did it
+                if "duplicate column" not in str(e):
+                    raise
 
 
 # --- key/value ---------------------------------------------------------------
@@ -319,6 +344,19 @@ def upsert(conn: sqlite3.Connection, table: str, row: dict) -> None:
     cols = ", ".join(row)
     marks = ", ".join("?" for _ in row)
     conn.execute(f"INSERT OR REPLACE INTO {table} ({cols}) VALUES ({marks})", list(row.values()))
+
+
+def merge(conn: sqlite3.Connection, table: str, key: str, row: dict) -> None:
+    """Like upsert, but columns that aren't in `row` keep what they had. (Steps and resting heart
+    rate can arrive in two messages: the second must not wipe the first.)"""
+    cols, marks = ", ".join(row), ", ".join("?" for _ in row)
+    keep = ", ".join(f"{c} = excluded.{c}" for c in row if c != key)
+    conn.execute(f"INSERT INTO {table} ({cols}) VALUES ({marks}) ON CONFLICT({key}) DO UPDATE SET {keep}", list(row.values()))
+
+
+def stable_id(text: str) -> int:
+    """A whole number for an outside id that's text: always the same one, never the same as another."""
+    return int(hashlib.sha256(text.encode()).hexdigest()[:15], 16)
 
 
 def table_stats(conn: sqlite3.Connection) -> list[dict]:

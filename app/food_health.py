@@ -56,7 +56,7 @@ def restart() -> None:
     if not os.getenv("INVOCATION_ID"):          # systemd sets this for everything it runs
         raise RestartError("This copy isn't running on the server, so it can't restart itself. "
                            "Stop it in the Terminal and start it again.")
-    if coach._lock.locked():
+    if coach._lock.any_locked():
         raise RestartError("The coach is working on an answer. Wait for it, then restart.")
     # Short delay so the answer reaches the phone first. SIGTERM = polite stop; but a polite
     # stop waits for running requests, and a stuck one may be why we're here, so force it after.

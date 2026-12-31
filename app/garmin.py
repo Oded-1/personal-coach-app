@@ -27,7 +27,7 @@ from datetime import date, timedelta
 import httpx
 from dotenv import load_dotenv
 
-from app import db
+from app import accounts, db
 
 BASE_URL = "https://personal.connectapi.garmin.com"
 TOKEN_PATH = "/personalapitoken-service/personal-api/personal-api-key/token"
@@ -118,7 +118,8 @@ class GarminClient:
         if r.status_code in (400, 401, 403):
             raise GarminAuthError(
                 f"Garmin rejected your API key (HTTP {r.status_code}). It may be expired or "
-                f"deleted. Create a new one at {API_KEY_PAGE} and update .env."
+                f"deleted. Create a new one at {API_KEY_PAGE} and "
+                + ("connect Garmin again in Settings." if accounts.enabled() else "update .env.")
             )
         if r.status_code == 429:
             raise GarminRateLimited("Garmin says too many requests. Try again later.")
@@ -325,12 +326,33 @@ def sync(conn: sqlite3.Connection, client: GarminClient, today: date | None = No
     return {"counts": counts, "ranges": ranges, "requests": client.requests_made}
 
 
+def api_key(conn: sqlite3.Connection) -> str:
+    """My key from .env; with accounts on, the key this person saved in the app."""
+    if accounts.enabled():
+        return db.kv_get(conn, "garmin_api_key") or ""
+    return os.getenv("GARMIN_API_KEY", "").strip()
+
+
+def connect_key(conn: sqlite3.Connection, key: str, http: httpx.Client | None = None) -> None:
+    """Save someone's key, after Garmin accepted it."""
+    key = "".join(key.split())
+    if not 8 <= len(key) <= 4000:
+        raise GarminAuthError("That doesn't look like a Garmin key. Copy all of it.")
+    GarminClient(key, conn, http)._fetch_new_token()
+    db.kv_set(conn, "garmin_api_key", key)
+
+
+def disconnect(conn: sqlite3.Connection) -> None:
+    for k in ("garmin_api_key", "garmin_token", "garmin_token_exp"):
+        db.kv_delete(conn, k)
+
+
 def run_sync(days: int | None = None) -> dict:
     """Load .env, open the DB and sync. Used by the CLI and the /api/sync route."""
     load_dotenv()
     conn = db.connect()
     try:
-        client = GarminClient(os.getenv("GARMIN_API_KEY", "").strip(), conn)
+        client = GarminClient(api_key(conn), conn)
         return sync(conn, client, days=days)
     finally:
         conn.close()

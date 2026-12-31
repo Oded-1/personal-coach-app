@@ -7,23 +7,23 @@ Then open:    http://127.0.0.1:8000
 import datetime
 import re
 import os
-import threading
 from contextlib import asynccontextmanager
 from datetime import date, datetime as dt, timedelta, timezone
 from pathlib import Path
+from typing import Literal
 
 import httpx
 import uvicorn
 from dotenv import load_dotenv
 from fastapi import FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
-from app import (backup, blocks, bodyweight, checkins, coach, db, food, food_health, fooddb, garmin, intervals,
-                 notebook, notify, plan, problems, profile, progress, readiness, strong, usage, week, zones)
+from app import (accounts, apple_health, backup, blocks, bodyweight, checkins, coach, db, devices, fitbit, food, food_health, fooddb, garmin, intervals,
+                 notebook, notify, plan, problems, profile, progress, readiness, strong, tracker, usage, week, zones)
 
 # Read settings/secrets from .env into environment variables.
 # Existing environment variables win, so .env never overrides something set on purpose.
@@ -44,16 +44,19 @@ async def lifespan(app: FastAPI):
     """Code that runs when the server starts (before `yield`) and stops (after).
     On start: freeze this week's plan, import a newly copied-in Strong export, and sync
     Garmin in a background thread (so the page opens instantly instead of waiting)."""
-    conn = db.connect()
-    try:
-        plan.remember_week(conn, date.today())
-        strong.maybe_autoimport(conn, db.db_path().parent)
-    except Exception as e:                      # never block start-up over this
-        print(f"Start-up housekeeping failed: {e}")
-    finally:
-        conn.close()
-    if _should_sync_on_start():
-        threading.Thread(target=_startup_sync, daemon=True).start()
+    for _ in accounts.everyone():
+        try:
+            conn = db.connect()
+            try:
+                plan.remember_week(conn, date.today())
+                strong.maybe_autoimport(conn, db.db_path().parent)
+            finally:
+                conn.close()
+        except Exception as e:                      # never block start-up over this
+            print(f"Start-up housekeeping failed: {e}")
+    # With accounts on, a person's watch syncs when they open the app, not when the server starts.
+    if not accounts.enabled() and _should_sync_on_start():
+        accounts.background(_startup_sync)
     yield
 
 
@@ -63,15 +66,26 @@ app = FastAPI(title="Personal Coach", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
-def page(name: str) -> HTMLResponse:
+def page(name: str) -> HTMLResponse | RedirectResponse:
     """A page, with every script and style link stamped with its file's version
     ("common.js?v=18f3a…"). After an update the address changes, so neither the phone nor
     Cloudflare can mix yesterday's script with today's page (they'd break each other)."""
+    if accounts.enabled() and name not in ("welcome.html", "settings.html") and not _setup_done():
+        return RedirectResponse("/welcome", status_code=302)
+
     def stamp(m: re.Match) -> str:
         f = STATIC_DIR / m.group(1)
         return f'"/static/{m.group(1)}?v={f.stat().st_mtime_ns:x}"' if f.exists() else m.group(0)
     html = re.sub(r'"/static/([\w.-]+\.(?:js|css))"', stamp, (STATIC_DIR / name).read_text(encoding="utf-8"))
     return HTMLResponse(html, headers={"Cache-Control": "no-cache"})     # always ask for the newest page
+
+
+def _setup_done() -> bool:
+    conn = db.connect()
+    try:
+        return profile.get(conn).setup_done
+    finally:
+        conn.close()
 
 
 @app.middleware("http")
@@ -93,6 +107,10 @@ async def no_cross_site_changes(request: Request, call_next):
     if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("sec-fetch-site") == "cross-site":
         return JSONResponse({"error": "That request came from another website, so it was refused."}, status_code=403)
     return await call_next(request)
+
+
+# Added last, so it runs first: before anything else happens, we know who this is.
+app.add_middleware(accounts.PersonMiddleware)
 
 
 @app.exception_handler(RequestValidationError)
@@ -166,7 +184,7 @@ def health() -> dict[str, str]:
 
 
 # Only one sync at a time: double-clicking Sync shouldn't double the Garmin calls.
-_sync_lock = threading.Lock()
+_sync_lock = accounts.PersonLock()
 
 
 @app.post("/api/sync")
@@ -176,8 +194,10 @@ def sync_garmin():
     if not _sync_lock.acquire(blocking=False):
         return JSONResponse({"error": "A sync is already running."}, status_code=409)
     try:
-        result = garmin.run_sync()
+        result = devices.run_sync()
         return {**result, "last_synced": _last_synced()}
+    except fitbit.FitbitError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
     except garmin.GarminAuthError as e:
         return JSONResponse({"error": str(e)}, status_code=401)
     except garmin.GarminRateLimited as e:
@@ -185,7 +205,8 @@ def sync_garmin():
     except garmin.GarminError as e:
         return JSONResponse({"error": str(e)}, status_code=502)
     except httpx.HTTPError:
-        return JSONResponse({"error": "Couldn't reach Garmin. Check your internet."}, status_code=502)
+        who = "your watch's service" if accounts.enabled() else "Garmin"
+        return JSONResponse({"error": f"Couldn't reach {who}. Check your internet."}, status_code=502)
     finally:
         _sync_lock.release()
 
@@ -199,9 +220,9 @@ def sync_auto():
     2 hours old. About 4 Garmin requests, so it stays well clear of "hammering"."""
     last = _last_synced()
     stale = last is None or dt.now(timezone.utc) - dt.fromisoformat(last) > AUTO_SYNC_AFTER
-    if not stale or not os.getenv("GARMIN_API_KEY") or _sync_lock.locked():
+    if not stale or not devices.can_sync() or _sync_lock.locked():
         return {"started": False, "last_synced": last}
-    threading.Thread(target=_startup_sync, daemon=True).start()
+    accounts.background(_startup_sync)
     return {"started": True, "last_synced": last}
 
 
@@ -230,9 +251,9 @@ def _startup_sync() -> None:
     if not _sync_lock.acquire(blocking=False):
         return
     try:
-        result = garmin.run_sync()
+        result = devices.run_sync()
         print(f"Startup sync: {result['counts']}")
-    except (garmin.GarminError, httpx.HTTPError) as e:
+    except (garmin.GarminError, fitbit.FitbitError, httpx.HTTPError) as e:
         # Never crash the app over a failed sync; the Sync button can retry.
         print(f"Startup sync failed: {e}")
     finally:
@@ -1463,6 +1484,351 @@ def _tailscale_https(name: str) -> bool:
 
 def _is_true(value: str | None) -> bool:
     return (value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+# --- accounts: who am I, the setup, people --------------------------------------------------------------
+
+def _accounts_only() -> JSONResponse | None:
+    return None if accounts.enabled() else JSONResponse({"error": "This app has one person."}, status_code=404)
+
+
+@app.get("/welcome")
+def welcome_page():
+    if not accounts.enabled():
+        return RedirectResponse("/", status_code=302)
+    return page("welcome.html")
+
+
+@app.get("/api/me")
+def me():
+    """Who's looking, and what the pages should show them."""
+    if not accounts.enabled():
+        return {"accounts": False}
+    p = accounts.current_person()
+    conn = db.connect()
+    try:
+        prof = profile.get(conn)
+        return {"accounts": True, "name": p["name"], "owner": p["owner"], "setup_done": prof.setup_done,
+                "track_food": prof.track_food, "uses_strong": prof.uses_strong, "goal": profile.GOALS.get(prof.goal_kind),
+                "tone": prof.tone, "watch": devices.status(conn),
+                "has_plan": conn.execute("SELECT 1 FROM plans LIMIT 1").fetchone() is not None}
+    finally:
+        conn.close()
+
+
+@app.get("/api/setup")
+def get_setup():
+    if refused := _accounts_only():
+        return refused
+    conn = db.connect()
+    try:
+        return {"name": accounts.current_person()["name"], "draft": profile.draft(conn), "goals": profile.GOALS,
+                "health": profile.HEALTH, "watch": devices.status(conn), "setup_done": profile.get(conn).setup_done}
+    finally:
+        conn.close()
+
+
+@app.post("/api/setup/draft")
+def save_setup_draft(body: dict):
+    if refused := _accounts_only():
+        return refused
+    conn = db.connect()
+    try:
+        profile.save_draft(conn, body)
+        return {"ok": True}
+    except profile.ProfileError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    finally:
+        conn.close()
+
+
+class Body(BaseModel):
+    """What the calorie suggestion needs."""
+    sex: Literal["female", "male"] | None = None
+    birth_date: datetime.date
+    height_cm: float = Field(ge=120, le=230)
+    weight_kg: float = Field(ge=30, le=250)
+    goal_kind: Literal["muscle", "strength", "fat_loss", "running", "health"]
+    days_per_week: int = Field(ge=1, le=6)
+    activity: Literal["sitting", "standing", "physical"]
+
+
+@app.post("/api/setup/suggest")
+def suggest_targets(b: Body):
+    years = profile.age(profile.Profile(birth_date=b.birth_date), date.today()) if b.birth_date.year >= 1930 else 0
+    if years < 18:
+        return JSONResponse({"error": "This app is for people of 18 and older. Check the date of birth."}, status_code=400)
+    return profile.suggest(b.sex, years, b.height_cm, b.weight_kg, b.goal_kind, b.days_per_week, b.activity)
+
+
+@app.post("/api/setup/finish")
+def finish_setup(body: dict):
+    if refused := _accounts_only():
+        return refused
+    conn = db.connect()
+    try:
+        return profile.finish_setup(conn, body, date.today()).model_dump(mode="json")
+    except (profile.ProfileError, food.FoodError, bodyweight.BodyweightError) as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    finally:
+        conn.close()
+
+
+@app.post("/api/coach/first-plan")
+def first_plan():
+    """The coach writes somebody's first week, right after the setup. A button, like every coach call."""
+    if refused := _accounts_only():
+        return refused
+    if not _setup_done():
+        return JSONResponse({"error": "Finish the setup first."}, status_code=400)
+    try:
+        return {"id": coach.start("first")}
+    except coach.CoachError as e:
+        return _coach_error(e, 409)
+
+
+class Targets(BaseModel):
+    kcal: float
+    protein: float
+
+
+@app.post("/api/food/targets")
+def save_targets(t: Targets):
+    conn = db.connect()
+    try:
+        return food.set_targets(conn, t.kcal, t.protein)
+    except food.FoodError as e:
+        return _food_error(e)
+    finally:
+        conn.close()
+
+
+class NewPerson(BaseModel):
+    email: str
+    name: str
+
+
+def _people() -> dict:
+    """For the owner: who has an account and what their AI costs. Never what's in their app."""
+    out = []
+    for p in accounts.people(include_inactive=True):
+        with accounts.as_person(p["id"]):
+            conn = db.connect()
+            try:
+                cost = usage.totals(conn, date.today().replace(day=1))["cost_usd"]
+            finally:
+                conn.close()
+        out.append({**p, "ai_cost_usd": cost})
+    return {"people": out, "limit_usd": usage.limit_usd()}
+
+
+@app.get("/api/people")
+def list_people():
+    return _accounts_only() or _people()
+
+
+@app.post("/api/people")
+def add_person(p: NewPerson):
+    if refused := _accounts_only():
+        return refused
+    try:
+        accounts.add(p.email, p.name)
+    except accounts.AccountError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return _people()
+
+
+class PersonState(BaseModel):
+    active: bool
+
+
+@app.post("/api/people/{person_id}")
+def change_person(person_id: str, s: PersonState):
+    if refused := _accounts_only():
+        return refused
+    try:
+        accounts.set_active(person_id, s.active)
+    except accounts.AccountError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return _people()
+
+
+# --- connecting a watch -------------------------------------------------------------------------------------
+
+@app.get("/api/devices")
+def device_status():
+    if refused := _accounts_only():
+        return refused
+    conn = db.connect()
+    try:
+        return devices.status(conn)
+    finally:
+        conn.close()
+
+
+class GarminKey(BaseModel):
+    key: str
+
+
+@app.post("/api/devices/garmin")
+def connect_garmin(body: GarminKey):
+    if refused := _accounts_only():
+        return refused
+    conn = db.connect()
+    try:
+        garmin.connect_key(conn, body.key)
+        devices.set_device(conn, "garmin")
+        return devices.status(conn)
+    except garmin.GarminError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    except httpx.HTTPError:
+        return JSONResponse({"error": "Couldn't reach Garmin. Try again."}, status_code=502)
+    finally:
+        conn.close()
+
+
+@app.post("/api/devices/fitbit")
+def connect_fitbit():
+    """Gives the address of Google's "allow this app?" page."""
+    if refused := _accounts_only():
+        return refused
+    conn = db.connect()
+    try:
+        return {"url": fitbit.connect_url(conn)}
+    except fitbit.FitbitError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    finally:
+        conn.close()
+
+
+@app.get(fitbit.CALLBACK)
+def fitbit_callback(code: str | None = None, state: str | None = None):
+    """Google sends the person back here. The page then says how it went (?watch=…)."""
+    if refused := _accounts_only():
+        return refused
+    conn = db.connect()
+    try:
+        back = "/settings" if profile.get(conn).setup_done else "/welcome"
+        try:
+            fitbit.finish(conn, code, state)
+        except fitbit.FitbitError as e:
+            db.kv_set(conn, "connect_error", str(e))
+            return RedirectResponse(f"{back}?watch=failed", status_code=303)
+        except httpx.HTTPError:
+            db.kv_set(conn, "connect_error", "Couldn't reach Google. Try again.")
+            return RedirectResponse(f"{back}?watch=failed", status_code=303)
+        devices.set_device(conn, "fitbit")
+    finally:
+        conn.close()
+    accounts.background(_startup_sync)
+    return RedirectResponse(f"{back}?watch=fitbit", status_code=303)
+
+
+@app.get("/api/devices/error")
+def connect_error():
+    conn = db.connect()
+    try:
+        return {"error": db.kv_get(conn, "connect_error")}
+    finally:
+        conn.close()
+
+
+@app.post("/api/devices/apple")
+def connect_apple():
+    """What to fill in in Health Auto Export. The key is shown this once; asking again makes a new one."""
+    if refused := _accounts_only():
+        return refused
+    conn = db.connect()
+    try:
+        if not devices.status(conn)["apple_ready"]:
+            return JSONResponse({"error": "Apple Watch isn't switched on in this app yet."}, status_code=400)
+        devices.set_device(conn, "apple")
+    finally:
+        conn.close()
+    return {"url": f"{public_url()}/api/apple/health", "headers": {
+        "CF-Access-Client-Id": os.environ["UPLOAD_CLIENT_ID"], "CF-Access-Client-Secret": os.environ["UPLOAD_CLIENT_SECRET"],
+        "X-Upload-Key": accounts.new_upload_key(accounts.current_id())}}
+
+
+@app.post("/api/devices/none")
+def disconnect_watch():
+    if refused := _accounts_only():
+        return refused
+    conn = db.connect()
+    try:
+        devices.set_device(conn, None)
+        return devices.status(conn)
+    finally:
+        conn.close()
+
+
+@app.post("/api/apple/health")
+async def apple_upload(request: Request):
+    """Health Auto Export posts here. Who it is comes from the upload key (accounts.py)."""
+    if refused := _accounts_only():
+        return refused
+    size = request.headers.get("content-length", "")
+    if size.isdigit() and int(size) > apple_health.MAX_BYTES:
+        return JSONResponse({"error": "That's too much at once. Send fewer days."}, status_code=413)
+    body = await request.body()
+
+    def store():
+        conn = db.connect()
+        try:
+            return apple_health.save(conn, body)
+        finally:
+            conn.close()
+    try:
+        return await run_in_threadpool(store)
+    except apple_health.AppleError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
+# --- tracking a workout (app/tracker.py) ---------------------------------------------------------------------
+
+@app.get("/api/track")
+def track_start():
+    """Today's plan with last time's numbers, and every exercise you can add."""
+    conn = db.connect()
+    try:
+        return tracker.start_view(conn, date.today())
+    finally:
+        conn.close()
+
+
+@app.post("/api/track")
+def track_save(w: tracker.Workout):
+    conn = db.connect()
+    try:
+        return tracker.save(conn, w)
+    except tracker.TrackError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    finally:
+        conn.close()
+
+
+@app.get("/api/track/day")
+def track_day(day: date | None = None):
+    conn = db.connect()
+    try:
+        return {"workouts": tracker.tracked(conn, day or date.today())}
+    finally:
+        conn.close()
+
+
+class WorkoutKey(BaseModel):
+    workout_start: str
+
+
+@app.post("/api/track/delete")
+def track_delete(k: WorkoutKey):
+    conn = db.connect()
+    try:
+        if not tracker.delete(conn, k.workout_start):
+            return JSONResponse({"error": "That workout isn't there any more."}, status_code=404)
+        return {"ok": True}
+    finally:
+        conn.close()
 
 
 def main() -> None:

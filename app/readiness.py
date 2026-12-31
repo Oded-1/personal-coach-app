@@ -28,6 +28,8 @@ in tests/test_readiness.py show what each change does.
 import sqlite3
 from datetime import date, timedelta
 
+from app import accounts
+
 # --- thresholds (tune these) -------------------------------------------------------------
 
 SLEEP_SEVERE_H = 4.0      # under 4 h sleep: severe, enough to go lighter on its own
@@ -150,7 +152,9 @@ def readiness(m: dict, rest_day: bool = False) -> dict:
         reason = " and ".join(x["why"] for x in flagged[:2])
         reason = reason[0].upper() + reason[1:] + "."
     elif call in ("train", "rest_day") and metrics:
-        reason = "Sleep, HRV, Body Battery and resting HR are all in your normal range."
+        names = [x["label"] if x["key"] != "rhr" else "resting HR" for x in metrics]
+        reason = (f"{', '.join(names[:-1])} and {names[-1]} are all in your normal range." if len(names) > 1
+                  else f"{names[0]} is in your normal range.")
     else:
         reason = ""
     return {"call": call, "title": title, "reason": reason, "advice": advice, "metrics": metrics}
@@ -198,7 +202,19 @@ def latest_night(conn: sqlite3.Connection) -> str | None:
 
 
 def today_readiness(conn: sqlite3.Connection, today: date, rest_day: bool) -> dict:
+    from app import devices                      # here, because devices imports half the app
     result = readiness(last_night(conn, today), rest_day=rest_day)
     result["date"] = today.isoformat()
     result["latest_night"] = latest_night(conn)
+    if accounts.enabled() and result["call"] in ("unknown", "train", "lighter"):
+        device = devices.connected(conn)
+        if result["call"] == "unknown":
+            result["advice"] = ((devices.LATE_NIGHT[device] + " Until then, go by how you feel.") if device
+                                else "Go by how you feel. Tired or sore? Make it lighter.")
+            result["title"] = result["title"] if device else "How do you feel today?"
+            result["no_watch"] = device is None
+        elif result["call"] == "train":                  # "push the last sets" isn't for everybody
+            result["advice"] = "Recovery looks normal. Enjoy your workout."
+        else:
+            result["advice"] = "Do the workout, but lighter: skip the last set of each exercise and stop well before it gets heavy."
     return result

@@ -16,7 +16,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from app import db
+from app import accounts, db
 
 SEED_PATH = Path(__file__).with_name("seed_plan.json")
 WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
@@ -101,6 +101,8 @@ def load_seed(for_week: date) -> WeekPlan:
     The JSON file has no week_start: it's a template that fits any week.
     model_validate checks every field; a typo in the file gives a clear error.
     """
+    if accounts.enabled():           # that file is one person's plan; somebody new starts empty
+        return WeekPlan(week_start=week_start(for_week), source="seed", days=[Day(title="Rest")] * 7)
     data = json.loads(SEED_PATH.read_text(encoding="utf-8"))
     return WeekPlan.model_validate({**data, "week_start": week_start(for_week), "source": "seed"})
 
@@ -146,7 +148,10 @@ def remember_week(conn: sqlite3.Connection, today: date) -> None:
     ws = week_start(today).isoformat()
     if conn.execute("SELECT 1 FROM plans WHERE week_start = ?", (ws,)).fetchone():
         return
-    save_plan(conn, get_week(conn, today))
+    current = get_week(conn, today)
+    if accounts.enabled() and current.source == "seed":
+        return                       # no plan yet: an empty week isn't worth remembering
+    save_plan(conn, current)
 
 
 def week_view(plan: WeekPlan, today: date) -> dict:

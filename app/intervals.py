@@ -24,7 +24,7 @@ from datetime import date, timedelta
 
 import httpx
 
-from app import db, plan, watch, zones
+from app import accounts, db, plan, watch, zones
 
 BASE_URL = "https://intervals.icu"
 EXTERNAL_PREFIX = "coachapp-"      # marks events this app created; never touch anything else
@@ -50,7 +50,8 @@ def set_max_hr(conn: sqlite3.Connection, value: int) -> int:
 
 
 def api_key() -> str:
-    return os.getenv("INTERVALS_API_KEY", "").strip()
+    # The key belongs to one person's watch, so with accounts on nobody gets to use it.
+    return "" if accounts.enabled() else os.getenv("INTERVALS_API_KEY", "").strip()
 
 
 def client(http: httpx.Client | None = None) -> httpx.Client:

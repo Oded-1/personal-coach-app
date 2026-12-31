@@ -16,7 +16,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from app import db
+from app import accounts, db
 
 
 def parse_strong_csv(path) -> list[dict]:
@@ -74,7 +74,8 @@ def import_sets(conn, sets: list[dict], notes: list[dict] | None = None) -> int:
     same way, in the same all-or-nothing commit.
     """
 
-    conn.execute("DELETE FROM strong_sets")
+    # Only what came from Strong: workouts tracked in this app aren't in the export.
+    conn.execute("DELETE FROM strong_sets WHERE source = 'strong'")
 
     conn.executemany(
         """INSERT INTO strong_sets (workout_start, date, workout_name, exercise, set_order, weight_kg, reps, rpe)
@@ -83,7 +84,7 @@ def import_sets(conn, sets: list[dict], notes: list[dict] | None = None) -> int:
     )
 
     if notes is not None:
-        conn.execute("DELETE FROM strong_notes")
+        conn.execute("DELETE FROM strong_notes WHERE source = 'strong'")
         conn.executemany("INSERT INTO strong_notes (workout_start, exercise, note) VALUES (:workout_start, :exercise, :note)",
                          notes)
 
@@ -255,7 +256,7 @@ DOWNLOADS = Path.home() / "Downloads"
 
 def newest_download() -> Path | None:
     """The newest Strong export in ~/Downloads (AirDrop from the phone lands there)."""
-    if not DOWNLOADS.is_dir():
+    if accounts.enabled() or not DOWNLOADS.is_dir():     # the server's folder is nobody's phone
         return None
     files = [p for p in DOWNLOADS.glob("strong_workouts*.csv") if p.is_file()]
     return max(files, key=lambda p: p.stat().st_mtime) if files else None

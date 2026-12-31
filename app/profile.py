@@ -1,27 +1,62 @@
 """Your profile and app preferences (Settings), stored in the kv table.
 
-The coach reads the profile, so numbers like your height or gain target live here
-instead of being hard-coded in the prompt. Defaults come from what you told the coach
-at the start (see CLAUDE.md).
+The coach reads the profile, so numbers like your height or gain target live here instead of
+being hard-coded in the prompt. In the single-person app the defaults are what you told the
+coach at the start (see CLAUDE.md). With accounts on, a new person starts from `blank()` and
+fills it in during the setup (static/welcome.js).
 """
 
+import json
 import sqlite3
 from datetime import date
+from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
-from app import db
+from app import accounts, db
+
+GOALS = {
+    "muscle": "Build muscle", "strength": "Get stronger", "fat_loss": "Lose fat",
+    "running": "Run better", "health": "Feel fit and healthy",
+}
+# Things a doctor should hear about before somebody starts training.
+HEALTH = {
+    "heart": "Heart condition or chest pain", "pressure": "High blood pressure",
+    "dizzy": "Dizziness or fainting", "diabetes": "Diabetes",
+    "pregnant": "Pregnant or gave birth in the last 6 months", "surgery": "Surgery in the last 6 months",
+    "other": "Something else a doctor follows",
+}
 
 
 class Profile(BaseModel):
     height_cm: int | None = Field(default=175, ge=120, le=230)
-    birth_date: date | None = Field(default=None, ge=date(1940, 1, 1), le=date(2020, 12, 31))
-    birth_year: int | None = Field(default=2008, ge=1940, le=2020)   # until you fill in the full date
-    gain_min_kg_week: float = Field(default=0.25, ge=0, le=1.5)
-    gain_max_kg_week: float = Field(default=0.4, ge=0, le=1.5)
-    rest_day: str = Field(default="Saturday", pattern="^(Friday|Saturday|Sunday)$")
+    birth_date: date | None = Field(default=None, ge=date(1930, 1, 1), le=date(2020, 12, 31))
+    birth_year: int | None = Field(default=2008, ge=1930, le=2020)   # until you fill in the full date
+    gain_min_kg_week: float = Field(default=0.25, ge=-1, le=1.5)     # below 0 = losing weight
+    gain_max_kg_week: float = Field(default=0.4, ge=-1, le=1.5)
+    rest_day: str = Field(default="Saturday", pattern="^(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday)$")
     goal: str = Field(default="Bigger and stronger: bench, pull-ups, biceps most of all", max_length=200)
     auto_send_garmin: bool = False     # send the week to Garmin automatically after applying a coach plan
+
+    # Asked in the setup; only used with accounts on.
+    sex: Literal["female", "male"] | None = None
+    goal_kind: Literal["muscle", "strength", "fat_loss", "running", "health"] | None = None
+    experience: Literal["new", "some", "experienced"] | None = None
+    days_per_week: int | None = Field(default=None, ge=1, le=6)
+    session_minutes: int | None = Field(default=None, ge=10, le=180)
+    equipment: Literal["gym", "home", "none"] | None = None
+    equipment_notes: str = Field(default="", max_length=300)
+    activity: Literal["sitting", "standing", "physical"] | None = None      # the rest of the day
+    likes: str = Field(default="", max_length=300)
+    dislikes: str = Field(default="", max_length=300)
+    limits: str = Field(default="", max_length=400)                 # injuries, pain, in their own words
+    health: list[Literal["heart", "pressure", "dizzy", "diabetes", "pregnant", "surgery", "other"]] = []
+    doctor_ok: bool = False                                         # a doctor said training is fine
+    tone: Literal["gentle", "direct", "strict"] | None = None
+    track_food: bool = True
+    uses_strong: bool = False                                       # logs lifts in the Strong app
+    adult: bool = False                                             # confirmed: 18 or older
+    setup_done: bool = False
 
 
 class ProfileError(ValueError):
@@ -31,9 +66,15 @@ class ProfileError(ValueError):
 KEY = "profile_json"
 
 
+def blank() -> Profile:
+    return Profile(height_cm=None, birth_year=None, gain_min_kg_week=0, gain_max_kg_week=0, goal="")
+
+
 def get(conn: sqlite3.Connection) -> Profile:
     raw = db.kv_get(conn, KEY)
-    return Profile.model_validate_json(raw) if raw else Profile()
+    if raw:
+        return Profile.model_validate_json(raw)
+    return blank() if accounts.enabled() else Profile()
 
 
 def save(conn: sqlite3.Connection, changes: dict) -> Profile:
@@ -49,15 +90,121 @@ def save(conn: sqlite3.Connection, changes: dict) -> Profile:
     return p
 
 
-def for_coach(conn: sqlite3.Connection, today: date) -> dict:
-    p = get(conn)
-    out = p.model_dump(exclude={"auto_send_garmin", "birth_date", "birth_year"})
+def age(p: Profile, today: date) -> int | None:
     if p.birth_date:
         b = p.birth_date
         # One less until this year's birthday has passed (True counts as 1).
-        out["age"] = today.year - b.year - ((today.month, today.day) < (b.month, b.day))
+        return today.year - b.year - ((today.month, today.day) < (b.month, b.day))
+    return today.year - p.birth_year if p.birth_year else None
+
+
+def needs_doctor(p: Profile) -> bool:
+    return bool(p.health) and not p.doctor_ok
+
+
+def for_coach(conn: sqlite3.Connection, today: date) -> dict:
+    p = get(conn)
+    if accounts.enabled():
+        out = p.model_dump(exclude={"auto_send_garmin", "birth_date", "birth_year", "adult", "setup_done", "health", "goal_kind"})
+        me = accounts.current_person()
+        return {"name": me["name"] if me else None, "age": age(p, today),
+                "main_goal": GOALS.get(p.goal_kind), **out,
+                "health_conditions": [HEALTH[h] for h in p.health],
+                "must_see_a_doctor_first": needs_doctor(p)}
+    out = p.model_dump(include={"height_cm", "gain_min_kg_week", "gain_max_kg_week", "rest_day", "goal"})
+    if p.birth_date:
+        out["age"] = age(p, today)
     elif p.birth_year:
         # Only the year is known, so until your birthday you're still the younger number.
         turning = today.year - p.birth_year
         out["age"] = f"{turning - 1} or {turning} (turns {turning} in {today.year})"
     return out
+
+
+# --- a starting point for food and weight -------------------------------------------------------------
+
+MOVING = {"sitting": 1.35, "standing": 1.5, "physical": 1.65}     # how much you move outside training
+PER_TRAINING_DAY = 0.03
+PROTEIN_PER_KG = {"muscle": 1.8, "strength": 1.8, "fat_loss": 2.0, "running": 1.5, "health": 1.4}
+KCAL_CHANGE = {"muscle": 300, "strength": 150, "fat_loss": -400, "running": 0, "health": 0}
+WEEKLY_CHANGE = {"muscle": (0.1, 0.3), "strength": (0.0, 0.2), "fat_loss": (-0.6, -0.3)}
+LOWEST_KCAL = {"female": 1400, "male": 1600, None: 1500}
+UNDERWEIGHT_BMI, HEALTHY_BMI = 18.5, 25
+
+
+def suggest(sex: str | None, years: int, height_cm: float, weight_kg: float, goal_kind: str,
+            days_per_week: int = 3, activity: str = "sitting") -> dict:
+    """Calories, protein and a weekly weight change to start from. Everyone can edit them, and
+    the coach corrects them later from the real bodyweight trend.
+
+    Resting use is the Mifflin-St Jeor formula (the usual one). Without a sex it takes the
+    middle of the two. Nobody underweight gets a plan to lose weight, and the calories never go
+    under a floor."""
+    rest = 10 * weight_kg + 6.25 * height_cm - 5 * years + {"male": 5, "female": -161, None: -78}[sex]
+    burn = rest * (MOVING[activity] + PER_TRAINING_DAY * days_per_week)
+    bmi = weight_kg / (height_cm / 100) ** 2
+    note = None
+    kind = goal_kind
+    if goal_kind == "fat_loss" and bmi < UNDERWEIGHT_BMI:
+        kind = "health"
+        note = "You're already light for your height, so this keeps your weight where it is. Talk to a doctor before losing any."
+    kcal = max(burn + KCAL_CHANGE[kind], LOWEST_KCAL[sex])
+    # Protein goes by a healthy weight for the height: extra fat doesn't need extra protein.
+    base = min(weight_kg, HEALTHY_BMI * (height_cm / 100) ** 2)
+    low, high = WEEKLY_CHANGE.get(kind, (-0.1, 0.1))
+    return {"kcal": round(kcal / 50) * 50, "protein": round(base * PROTEIN_PER_KG[kind] / 5) * 5,
+            "gain_min_kg_week": low, "gain_max_kg_week": high, "maintenance_kcal": round(burn / 50) * 50, "note": note}
+
+
+def suggest_heart_rates(years: int) -> dict:
+    """Max HR ≈ 208 − 0.7 × age, threshold ≈ 88% of it. Rough, but a start until a watch knows better."""
+    top = 208 - 0.7 * years
+    return {"max_hr": max(150, min(230, round(top))), "lthr": max(130, min(215, round(top * 0.88)))}
+
+
+def finish_setup(conn: sqlite3.Connection, answers: dict, today: date) -> Profile:
+    """Save everything from the setup in one go."""
+    from app import bodyweight, food, intervals, zones       # here: they import this file's neighbours
+    changes = {k: v for k, v in answers.items() if k in Profile.model_fields}
+    missing = [k for k in ("height_cm", "birth_date", "goal_kind", "experience", "days_per_week", "equipment", "activity", "tone")
+               if not changes.get(k)]
+    if missing:
+        raise ProfileError("Still missing: " + ", ".join(m.replace("_", " ") for m in missing) + ".")
+    try:
+        years = age(Profile(birth_date=changes["birth_date"]), today)
+    except ValidationError:
+        raise ProfileError("Check the date of birth.")
+    if years < 18 or not changes.get("adult"):
+        raise ProfileError("This app is for people of 18 and older.")
+    try:
+        weight = float(answers.get("weight_kg"))
+    except (TypeError, ValueError):
+        raise ProfileError("Fill in your weight.")
+    try:                                                     # checked before anything gets saved
+        s = suggest(changes.get("sex"), years, float(changes["height_cm"]), weight, changes["goal_kind"],
+                    int(changes["days_per_week"]), changes["activity"])
+        kcal, protein = float(answers.get("kcal") or s["kcal"]), float(answers.get("protein") or s["protein"])
+    except (KeyError, TypeError, ValueError):
+        raise ProfileError("One of the answers isn't right. Go back and check them.")
+    food.check_targets(kcal, protein)
+    changes |= {"gain_min_kg_week": s["gain_min_kg_week"], "gain_max_kg_week": s["gain_max_kg_week"], "setup_done": True}
+    bodyweight.log_weight(conn, weight, today)               # raises on a typo like 7 or 700
+    p = save(conn, changes)
+    food.set_targets(conn, kcal, protein)
+    hr = suggest_heart_rates(years)
+    if not db.kv_get(conn, "max_hr"):
+        intervals.set_max_hr(conn, hr["max_hr"])
+        zones.set_lthr(conn, hr["lthr"])
+    return p
+
+
+def draft(conn: sqlite3.Connection) -> dict:
+    """Half-finished setup answers, so closing the app in the middle loses nothing."""
+    return json.loads(db.kv_get(conn, "setup_draft") or "{}")
+
+
+def save_draft(conn: sqlite3.Connection, answers: dict) -> None:
+    raw = json.dumps(answers)
+    if len(raw) > 10_000:
+        raise ProfileError("That's too much text.")
+    db.kv_set(conn, "setup_draft", raw)

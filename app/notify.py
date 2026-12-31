@@ -21,7 +21,7 @@ import sqlite3
 import sys
 from datetime import datetime, timedelta, timezone
 
-from app import backup, db, notify_rules, plan
+from app import accounts, backup, db, notify_rules, plan
 
 # The kinds you can switch on/off in Settings. Each rule in notify_rules returns one of these.
 KINDS = {
@@ -88,9 +88,18 @@ def set_prefs(conn: sqlite3.Connection, changes: dict) -> dict[str, bool]:
     return current
 
 
+def _kinds() -> dict[str, str]:
+    """What this person can switch on and off. Server trouble only concerns the owner."""
+    if not accounts.enabled():
+        return KINDS
+    out = {"saturday": "Saturday: your weekly review", "evening": "Evening: today's workout isn't logged"}
+    me = accounts.current_person()
+    return {**out, "broke": "Something broke (backups)"} if me and me["owner"] else out
+
+
 def status(conn: sqlite3.Connection) -> dict:
     devices = [r["device"] or "A device" for r in conn.execute("SELECT device FROM push_subs ORDER BY created_at")]
-    return {"devices": devices, "prefs": prefs(conn), "kinds": KINDS,
+    return {"devices": devices, "prefs": prefs(conn), "kinds": _kinds(),
             "last_sent": json.loads(db.kv_get(conn, "notify_sent") or "{}")}
 
 
@@ -154,6 +163,8 @@ def facts(conn: sqlite3.Connection, now: datetime) -> dict:
         "checkin_today": checkin["status"] if checkin else None,   # "done" / "skipped" / "swapped" / None
         "backup_stale": bool(bk["stale"]),           # no good backup for 2+ days (server only)
         "backup_error": (bk["last"] or {}).get("error"),
+        "accounts": accounts.enabled(),
+        "has_plan": not accounts.enabled() or week.source != "seed",
         "claude_login_days_left": login_days,        # None on a Mac login (it renews itself)
     }
 
@@ -174,7 +185,7 @@ def run(now: datetime | None = None, sender=None) -> dict:
         out = []
         for msg in notify_rules.due(f):
             kind = msg.get("kind")
-            if kind not in KINDS or not on[kind] or sent_log.get(kind) == today:
+            if kind not in _kinds() or not on[kind] or sent_log.get(kind) == today:
                 continue
             result = send(conn, msg["title"], msg["body"], msg.get("url", "/"), sender)
             if result["sent"]:
@@ -197,8 +208,14 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("test", help="send a test notification to every device")
     args = p.parse_args(argv)
     if args.cmd == "run":
-        print(json.dumps(run()))
-        return 0
+        failed = False
+        for person in accounts.everyone():               # just once, for me, without accounts
+            try:
+                print(json.dumps(run()))
+            except Exception as e:                       # one person's trouble isn't everybody's
+                failed = True
+                print(f"Notifications for {person or 'the app'} failed: {e.__class__.__name__}: {e}", file=sys.stderr)
+        return 1 if failed else 0
     conn = db.connect()
     try:
         if args.cmd == "facts":

@@ -9,12 +9,13 @@ time. So editing or deleting a food later never rewrites what I ate last week.
 import sqlite3
 from datetime import date, datetime, timedelta
 
-from app import db, fooddb
+from app import accounts, db, fooddb
 
 MEALS = ("breakfast", "lunch", "dinner", "snack")
 # "recent" = the one-tap chips, removed Dec 2026. Kept because old entries still have it (Undo re-saves it).
 ENTRY_SOURCES = {"recent", "search", "photo", "voice", "barcode", "label", "quick", "copy"}
 DEFAULT_TARGETS = {"kcal": 2800, "protein": 150}
+NEUTRAL_TARGETS = {"kcal": 2000, "protein": 100}      # with accounts, until the setup is done
 MACROS = ("kcal", "protein", "carbs", "fat")
 ENTRY_COLS = ("id", "date", "meal", "food_id", "name", "grams", "kcal", "protein", "carbs", "fat",
               "source", "created_at")
@@ -29,12 +30,26 @@ class FoodError(Exception):
 def targets(conn: sqlite3.Connection) -> dict:
     """Daily targets from Settings (kv), or the starting targets from CLAUDE.md."""
     out = {}
-    for key, default in DEFAULT_TARGETS.items():
+    for key, default in (NEUTRAL_TARGETS if accounts.enabled() else DEFAULT_TARGETS).items():
         try:
             out[key] = float(db.kv_get(conn, f"food_target_{key}") or default)
         except ValueError:
             out[key] = float(default)
     return {k: int(v) if v == int(v) else v for k, v in out.items()}
+
+
+def check_targets(kcal: float, protein: float) -> None:
+    if not 1000 <= kcal <= 6000:
+        raise FoodError("Daily calories should be between 1,000 and 6,000.")
+    if not 30 <= protein <= 350:
+        raise FoodError("Daily protein should be between 30 and 350 g.")
+
+
+def set_targets(conn: sqlite3.Connection, kcal: float, protein: float) -> dict:
+    check_targets(kcal, protein)
+    db.kv_set(conn, "food_target_kcal", f"{kcal:g}")
+    db.kv_set(conn, "food_target_protein", f"{protein:g}")
+    return targets(conn)
 
 
 def default_meal(now: datetime | None = None) -> str:

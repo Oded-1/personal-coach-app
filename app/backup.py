@@ -38,7 +38,7 @@ from pathlib import Path
 
 import httpx
 
-from app import db
+from app import accounts, db
 
 # Tables that only this app has. Garmin/Strong tables are in the .db.gz copy, but they
 # can also be pulled from Garmin or re-exported from Strong, so the JSON skips them.
@@ -49,7 +49,8 @@ ROW_FILTERS = {"foods": "WHERE source != 'tzameret'"}
 # Columns that hold JSON text: decoded in the JSON backup so it's readable, not "{\"a\":..."
 JSON_COLUMNS = {"response_json", "plan_json", "units"}
 # Never write secrets into the readable file. (The Garmin token is short-lived anyway.)
-SECRET_KEYS = {"garmin_token", "garmin_token_exp", "vapid_private"}
+SECRET_KEYS = {"garmin_token", "garmin_token_exp", "vapid_private", "garmin_api_key",
+               "fitbit_refresh", "fitbit_access", "fitbit_access_exp", "fitbit_state"}
 
 KEEP_LOCAL_DAYS = 14
 STALE_AFTER = timedelta(days=2)       # warn when the last good backup is older than this
@@ -57,7 +58,7 @@ STALE_AFTER = timedelta(days=2)       # warn when the last good backup is older 
 METADATA_TOKEN_URL = ("http://metadata.google.internal/computeMetadata/v1/"
                       "instance/service-accounts/default/token")
 GCS = "https://storage.googleapis.com"
-PREFIX = "coach-backups/"             # folder inside the bucket
+PREFIX = "coach-backups/"             # folder inside the bucket; see prefix()
 
 
 class BackupError(Exception):
@@ -68,7 +69,14 @@ def bucket() -> str | None:
     return (os.getenv("BACKUP_BUCKET") or "").strip().removeprefix("gs://").strip("/") or None
 
 
+def prefix() -> str:
+    """With accounts on, every person has their own folder, away from the single-person app's."""
+    return f"coach-beta-backups/{accounts.current_id()}/" if accounts.enabled() else PREFIX
+
+
 def backup_dir() -> Path:
+    if accounts.enabled():                       # one shared folder would mix people up
+        return db.db_path().parent / "backups"
     return Path(os.getenv("BACKUP_DIR") or db.db_path().parent / "backups")
 
 
@@ -165,21 +173,21 @@ def upload(name: str, path: Path, http: httpx.Client) -> None:
     auth = {"Authorization": f"Bearer {_token(http)}"}
     with open(path, "rb") as f:
         _check(http.post(f"{GCS}/upload/storage/v1/b/{bucket()}/o",
-                         params={"uploadType": "media", "name": PREFIX + name},
+                         params={"uploadType": "media", "name": prefix() + name},
                          content=f.read(), headers=auth, timeout=120), f"Uploading {name}")
 
 
 def list_remote(http: httpx.Client) -> list[dict]:
     auth = {"Authorization": f"Bearer {_token(http)}"}
-    r = _check(http.get(f"{GCS}/storage/v1/b/{bucket()}/o", params={"prefix": PREFIX},
+    r = _check(http.get(f"{GCS}/storage/v1/b/{bucket()}/o", params={"prefix": prefix()},
                         headers=auth, timeout=30), "Listing backups")
-    return [{"name": o["name"].removeprefix(PREFIX), "size": int(o["size"]), "updated": o["updated"]}
+    return [{"name": o["name"].removeprefix(prefix()), "size": int(o["size"]), "updated": o["updated"]}
             for o in r.json().get("items", [])]
 
 
 def fetch(name: str, dest: Path, http: httpx.Client) -> Path:
     auth = {"Authorization": f"Bearer {_token(http)}"}
-    r = _check(http.get(f"{GCS}/storage/v1/b/{bucket()}/o/{(PREFIX + name).replace('/', '%2F')}",
+    r = _check(http.get(f"{GCS}/storage/v1/b/{bucket()}/o/{(prefix() + name).replace('/', '%2F')}",
                         params={"alt": "media"}, headers=auth, timeout=120), f"Downloading {name}")
     dest.write_bytes(r.content)
     return dest
@@ -222,6 +230,31 @@ def run(reason: str = "daily", now: datetime | None = None, http: httpx.Client |
             db.kv_set(conn, "backup_last_ok", result["at"])
         conn.close()
     return result
+
+
+def run_everyone(reason: str) -> int:
+    """A backup per person, plus the small list of who's who (without it, nobody could tell
+    whose folder is whose). One that fails doesn't stop the others."""
+    failed = 0
+    for pid in accounts.everyone():
+        res = run(reason)
+        failed += not res["ok"]
+        print(f"{pid}: " + (f"OK, {'uploaded' if res['uploaded'] else 'saved here'}" if res["ok"] else f"FAILED: {res['error']}"))
+    folder = accounts.data_dir() / "backups"
+    folder.mkdir(parents=True, exist_ok=True)
+    copy = folder / f"coach-accounts-{datetime.now():%Y-%m-%d-%H%M}.db.gz"
+    try:
+        copy_database(accounts.data_dir() / "accounts.db", copy)
+        prune_local(folder, datetime.now())
+        if bucket():
+            with httpx.Client() as http:
+                auth = {"Authorization": f"Bearer {_token(http)}"}
+                _check(http.post(f"{GCS}/upload/storage/v1/b/{bucket()}/o", headers=auth, content=copy.read_bytes(), timeout=120,
+                                 params={"uploadType": "media", "name": f"coach-beta-backups/{copy.name}"}), "Uploading the accounts list")
+    except (BackupError, OSError, sqlite3.Error, httpx.HTTPError) as e:
+        failed += 1
+        print(f"The accounts list: FAILED: {e}")
+    return 1 if failed else 0
 
 
 def status(conn: sqlite3.Connection, now: datetime | None = None) -> dict:
@@ -305,6 +338,12 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
 
     try:
+        if accounts.enabled():
+            if args.cmd == "run":
+                return run_everyone(args.reason)
+            if args.cmd != "check":
+                print("With accounts on, use: python -m app.accounts import-db EMAIL FILE", file=sys.stderr)
+                return 1
         if args.cmd == "run":
             res = run(args.reason)
             where = f"uploaded to gs://{res['bucket']}" if res["uploaded"] else f"saved in {backup_dir()}"

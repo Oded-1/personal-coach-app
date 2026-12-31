@@ -110,7 +110,7 @@ def test_the_first_session_is_not_a_pr(conn):
 def test_workout_summary_marks_prs_and_carries_notes(conn):
     add_set(conn, "2026-11-01", "Bench Press (Barbell)", 80, 6)
     add_set(conn, "2026-11-30", "Bench Press (Barbell)", 85, 6, time="18:14:30")
-    conn.execute("INSERT INTO strong_notes VALUES ('2026-11-30 18:14:30', 'Bench Press (Barbell)', 'felt strong')")
+    conn.execute("INSERT INTO strong_notes (workout_start, exercise, note) VALUES ('2026-11-30 18:14:30', 'Bench Press (Barbell)', 'felt strong')")
     conn.commit()
     s = progress.workout_summary(conn, date(2026, 11, 30))
     assert s["exercises"][0]["pr"]["set"] == "85 kg × 6"
@@ -125,7 +125,7 @@ def test_profile_defaults_and_save(conn):
     assert (p.height_cm, p.rest_day, p.gain_max_kg_week) == (176, "Friday", 0.4)
 
 
-@pytest.mark.parametrize("changes", [{"height_cm": 50}, {"rest_day": "Monday"},
+@pytest.mark.parametrize("changes", [{"height_cm": 50}, {"rest_day": "Someday"},
                                      {"gain_min_kg_week": 0.6, "gain_max_kg_week": 0.3}])
 def test_bad_profile_values_are_rejected(conn, changes):
     with pytest.raises(profile.ProfileError):
@@ -159,7 +159,7 @@ def test_a_week_keeps_its_plan_after_the_plan_changes(conn):
 def test_coach_snapshot_has_notes_checkins_prs_and_profile(conn, tmp_path, monkeypatch):
     monkeypatch.setenv("COACH_DB", str(tmp_path / "test.db"))
     add_set(conn, "2026-11-29", "Leg Press", 70, 10)
-    conn.execute("INSERT INTO strong_notes VALUES ('2026-11-29 18:00:00', NULL, 'Feeling - 6')")
+    conn.execute("INSERT INTO strong_notes (workout_start, exercise, note) VALUES ('2026-11-29 18:00:00', NULL, 'Feeling - 6')")
     conn.commit()
     checkins.set_checkin(conn, date(2026, 11, 30), "skipped", "tired", today=WEDNESDAY)
     s = coach.build_snapshot(conn, WEDNESDAY, "ask", "x")

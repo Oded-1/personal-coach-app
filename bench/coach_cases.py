@@ -294,7 +294,7 @@ def _bench_after_incline(conn, today):
     day = (today - timedelta(days=1)).isoformat()
     forget_days(conn, today - timedelta(days=1))
     log_workout(conn, today - timedelta(days=1), [(INCLINE, 3, 30), (OHP, 3, 22.5), (BENCH, 3, 77.5)], reps=8)
-    conn.execute("INSERT INTO strong_notes VALUES (?, ?, 'benches were taken, did it last')", (f"{day} 17:00:00", BENCH))
+    conn.execute("INSERT INTO strong_notes (workout_start, exercise, note) VALUES (?, ?, 'benches were taken, did it last')", (f"{day} 17:00:00", BENCH))
     conn.commit()
 
 

@@ -20,7 +20,6 @@ import os
 import shutil
 import sqlite3
 import subprocess
-import threading
 import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -28,7 +27,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
-from app import (blocks, bodyweight, chats, checkins, db, food, garmin, intervals, notebook, plan, problems, profile,
+from app import (accounts, blocks, bodyweight, chats, checkins, db, devices, exercises, food, garmin, gemini_coach, intervals, notebook, plan, problems, profile,
                  progress, readiness, strong, trends, usage, week, zones)
 from app.notebook import NoteUpdate
 from app.notify_rules import ends_text
@@ -143,6 +142,8 @@ def _plan_waiting(conn: sqlite3.Connection, today: date) -> dict | None:
 
 def freshness(conn: sqlite3.Connection, today: date) -> dict:
     """How up to date each data source is, plus plain-English warnings."""
+    if accounts.enabled():
+        return devices.freshness(conn, today)
     last_sync = conn.execute("SELECT MAX(last_run_at) FROM sync_state").fetchone()[0]
     hours = None
     if last_sync:
@@ -319,10 +320,29 @@ def build_snapshot(conn: sqlite3.Connection, today: date, kind: str, question: s
         snap["plan_waiting_for_apply"] = waiting
     if question:
         snap["question"] = question
+    if accounts.enabled():
+        snap["exercise_names"] = exercises.names_for(prof.equipment)
+        if not prof.track_food:
+            snap["nutrition"] = "They chose not to track food."
     return snap
 
 
 # --- calling Claude --------------------------------------------------------------------------------
+
+def prompts_dir() -> Path:
+    """My own prompts, or the ones that go by each person's profile."""
+    return PROMPTS_DIR / "people" if accounts.enabled() else PROMPTS_DIR
+
+
+def default_runner():
+    if not accounts.enabled():
+        return run_claude
+
+    def run_gemini(task: str, snapshot: dict, schema: dict, timeout: int) -> dict:
+        rules = (prompts_dir() / "coaching_rules.md").read_text(encoding="utf-8")
+        return gemini_coach.run(rules, task, snapshot, schema, timeout)
+    return run_gemini
+
 
 def claude_path() -> str | None:
     """Where the `claude` command is. The native installer puts it in ~/.local/bin,
@@ -339,6 +359,8 @@ _auth_cache: dict = {"at": 0.0, "value": None}
 
 def coach_available() -> dict:
     """Is the coach ready? Installed + logged in (cached for 10 minutes)."""
+    if accounts.enabled():
+        return gemini_coach.available()
     exe = claude_path()
     if not exe:
         return {"ready": False, "problem": "Claude Code isn't installed on this machine. " + INSTALL_HINT}
@@ -456,6 +478,8 @@ def run_claude(task: str, snapshot: dict, schema: dict, timeout: int) -> dict:
 def check_plan(body: PlanBody, week_start: date, rest_day: str = "Saturday") -> tuple[plan.WeekPlan, list[str]]:
     """Turn the coach's plan into a WeekPlan. Hard rules raise; soft rules become warnings."""
     wp = plan.WeekPlan(week_start=week_start, source="coach", notes=body.notes, days=body.days)
+    if accounts.enabled():
+        return wp, []                                    # the rules below are mine; see check_for_person
     for d in wp.days:
         for lift in d.lifts:
             if "deadlift" in lift.exercise.lower():
@@ -476,7 +500,23 @@ def check_plan(body: PlanBody, week_start: date, rest_day: str = "Saturday") -> 
 
 # --- running a coach call ----------------------------------------------------------------------------
 
-_lock = threading.Lock()
+_lock = accounts.PersonLock()          # one call at a time, per person
+
+
+def check_for_person(wp: plan.WeekPlan, p: profile.Profile) -> list[str]:
+    """What the person should know about this plan before pressing Apply. Raises when it breaks
+    a rule that has to do with their health, whatever the AI thought of it."""
+    training = [i for i, d in enumerate(wp.days) if d.lifts or any(r.kind != "easy" for r in d.runs)]
+    if profile.needs_doctor(p) and training:
+        raise CoachError("You marked a health condition, so check with your doctor before you start training. "
+                         "Once that's fine, tick it in Settings → Profile and ask for a plan again.")
+    warnings = []
+    if p.days_per_week and len(training) > p.days_per_week:
+        warnings.append(f"This has {len(training)} training days. You asked for {p.days_per_week}.")
+    rest = wp.days[plan.WEEKDAYS.index(p.rest_day)]
+    if rest.lifts:
+        warnings.append(f"{p.rest_day} was your rest day, and it has a workout.")
+    return warnings
 
 
 def running_run(conn: sqlite3.Connection) -> int | None:
@@ -491,9 +531,13 @@ def running_run(conn: sqlite3.Connection) -> int | None:
     return row["id"] if row else None
 
 
-def start(kind: Literal["review", "ask"], question: str | None = None, today: date | None = None,
+def start(kind: Literal["review", "ask", "first"], question: str | None = None, today: date | None = None,
           runner=None) -> int:
     """Create the run and start it in a background thread. Returns the run id."""
+    try:
+        usage.check_limit()
+    except usage.LimitReached as e:
+        raise CoachError(str(e)) from None
     if not _lock.acquire(blocking=False):
         raise CoachError("The coach is already working on something. Wait for it to finish.")
     conn = db.connect()
@@ -507,8 +551,7 @@ def start(kind: Literal["review", "ask"], question: str | None = None, today: da
         raise
     finally:
         conn.close()
-    threading.Thread(target=_execute, args=(run_id, kind, question, today or date.today(), runner or run_claude),
-                     daemon=True).start()
+    accounts.background(_execute, run_id, kind, question, today or date.today(), runner or default_runner())
     return run_id
 
 
@@ -521,13 +564,20 @@ def _maybe_sync() -> str | None:
         conn.close()
     if last and datetime.now(timezone.utc) - datetime.fromisoformat(last) < SYNC_IF_OLDER_THAN:
         return None
-    if not os.getenv("GARMIN_API_KEY"):
+    if accounts.enabled():
+        if not devices.can_sync():
+            return None                                # no watch, or one that sends by itself
+    elif not os.getenv("GARMIN_API_KEY"):
         return "No Garmin key set, so Garmin wasn't synced."
     try:
-        garmin.run_sync()
+        devices.run_sync()
         return None
     except Exception as e:   # never block the coach on a failed sync; tell it instead
-        return f"Garmin sync before this call failed: {e}"
+        return (f"Your watch didn't sync just now: {e}" if accounts.enabled()
+                else f"Garmin sync before this call failed: {e}")
+
+
+TASKS = {"review": "weekly_review.md", "ask": "ask_coach.md", "first": "first_plan.md"}
 
 
 def _execute(run_id: int, kind: str, question: str | None, today: date, runner) -> None:
@@ -538,7 +588,7 @@ def _execute(run_id: int, kind: str, question: str | None, today: date, runner) 
             snapshot = build_snapshot(conn, today, kind, question)
             if sync_problem:
                 snapshot["data_freshness"]["warnings"].insert(0, sync_problem)
-            task = (PROMPTS_DIR / ("weekly_review.md" if kind == "review" else "ask_coach.md")).read_text(encoding="utf-8")
+            task = (prompts_dir() / TASKS[kind]).read_text(encoding="utf-8")
             model = ReviewOut if kind == "review" else AskOut
             timeout = REVIEW_TIMEOUT_S if kind == "review" else ASK_TIMEOUT_S
             raw = runner(task, snapshot, json_schema(model), timeout)
@@ -554,12 +604,16 @@ def _execute(run_id: int, kind: str, question: str | None, today: date, runner) 
                 body, for_week = answer.next_week_plan, review_plan_week(today)
             elif answer.updated_week_plan:
                 body, for_week = answer.updated_week_plan, plan.week_start(today)
-                if answer.plan_week == "next_week":
+                if kind != "first" and answer.plan_week == "next_week":
                     if not next_week_open(today):
                         raise CoachError("The coach tried to change next week's plan, but that opens on Friday. Ask again then.")
                     for_week += timedelta(days=7)
+            if kind == "first" and not body:
+                raise CoachError("The coach didn't write a plan. Try again.")
             if body and for_week:
                 wp, extras["warnings"] = check_plan(body, for_week, profile.get(conn).rest_day)
+                if accounts.enabled():
+                    extras["warnings"] += check_for_person(wp, profile.get(conn))
                 plan_json, plan_week, plan_status = wp.model_dump_json(), wp.week_start.isoformat(), "proposed"
 
             # Last step before saving: if anything above fails, nothing gets written down either.
@@ -624,6 +678,12 @@ def apply_plan(conn: sqlite3.Connection, run_id: int, today: date) -> dict:
     new = plan.WeekPlan.model_validate_json(row["plan_json"])
     if new.week_start < plan.week_start(today):
         raise CoachError("That plan is for a week that's already over.")
+    if row["kind"] == "first":
+        # Applied on, say, a Thursday, this week only gets its last days. Next week starts with
+        # the whole plan, unless there already is one.
+        following = new.week_start + timedelta(days=7)
+        if not conn.execute("SELECT 1 FROM plans WHERE week_start = ?", (following.isoformat(),)).fetchone():
+            plan.save_plan(conn, new.model_copy(update={"week_start": following}))
     if new.week_start == plan.week_start(today):
         current = plan.get_week(conn, today)
         past = (today - new.week_start).days            # days before today stay as they were

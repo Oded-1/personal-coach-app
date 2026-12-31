@@ -27,6 +27,7 @@ def ends_text(days: int) -> str:
 def due(facts: dict) -> list[dict]:
     msgs = []
     hour = facts["hour"]
+    people = facts.get("accounts", False)            # the app with accounts: other words, no Strong
 
     # Evening: a lift day was planned, and neither Strong nor a check-in says anything about it.
     if (hour >= EVENING_FROM and facts["lift_planned_today"]
@@ -34,16 +35,18 @@ def due(facts: dict) -> list[dict]:
         msgs.append({
             "kind": "evening",
             "title": f"{facts['today_title']}: nothing logged",
-            "body": "Trained? Strong → Share → Send to Coach. Skipped? Mark it, with the reason.",
+            "body": ("Did you do it? Log it in a minute. If not, that's fine: tell your coach why." if people
+                     else "Trained? Strong → Share → Send to Coach. Skipped? Mark it, with the reason."),
             "url": "/",
         })
 
     # Saturday: review day.
-    if facts["weekday"] == "Saturday" and hour >= SATURDAY_FROM:
+    if facts["weekday"] == "Saturday" and hour >= SATURDAY_FROM and facts.get("has_plan", True):
         msgs.append({
             "kind": "saturday",
-            "title": "Review day",
-            "body": "Sync Garmin, send your last Strong workout, then run the weekly review.",
+            "title": "Time for your weekly review" if people else "Review day",
+            "body": ("See how your week went and get next week's plan." if people
+                     else "Sync Garmin, send your last Strong workout, then run the weekly review."),
             "url": "/coach",
         })
 

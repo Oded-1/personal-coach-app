@@ -12,7 +12,7 @@ import sqlite3
 from dataclasses import asdict, dataclass
 from datetime import date, timedelta
 
-from app import db, notebook, plan, progress, readiness, week
+from app import accounts, db, notebook, plan, profile, progress, readiness, week
 
 SHORT_NIGHT_H = 6.0            # under this is a short night
 SHORT_NIGHTS = 2               # this many in a row, last night included
@@ -21,6 +21,7 @@ BAD_DROP = 0.07                # est. 1RM this far below your last sessions: abo
 BAD_LIFTS = 2                  # and on this many lifts, and at least half of them
 FLAT_KG = 0.1                  # two weeks of weigh-ins and no more than this gained
 MIN_WEIGH_INS = 4              # per 7 days; fewer says nothing
+MAX_LOSS = 0.025                # of your bodyweight in two weeks: faster than that isn't healthy
 SNOOZE_DAYS = 7                # after "Not now" or asking the coach
 MAIN_LIFTS = ("bench press (barbell)", "pull up", "curl")      # a stall here comes first
 
@@ -51,7 +52,7 @@ def short_nights(conn: sqlite3.Connection, today: date) -> Problem | None:
         return None
     hours = _list([f"{h:.1f}" for h in reversed(nights[:4])])
     return Problem("short_nights", f"{len(nights)} short nights in a row",
-                   f"You slept {hours} hours. Muscle grows while you sleep.",
+                   f"You slept {hours} hours. " + ("Your body recovers while you sleep." if accounts.enabled() else "Muscle grows while you sleep."),
                    f"I slept under 6 hours {len(nights)} nights in a row. Should I change today or the rest of the week?")
 
 
@@ -95,7 +96,8 @@ def missed_sessions(conn: sqlite3.Connection, today: date) -> Problem | None:
     def is_legs(i: int) -> bool:
         return week.day_kind(week_plan.days[i].title) == "legs"
 
-    legs_gone = any(is_legs(i) for i in gone) and not any(is_legs(i) for i in range(now, 7))
+    # "One leg day a week, always" is my own rule, so only in my own app.
+    legs_gone = not accounts.enabled() and any(is_legs(i) for i in gone) and not any(is_legs(i) for i in range(now, 7))
     if len(gone) < MISSED_SESSIONS and not legs_gone:
         return None
     names = _list([f"{week_plan.days[i].title} ({plan.WEEKDAYS[i]})" for i in gone])
@@ -149,6 +151,8 @@ def experiment_due(conn: sqlite3.Connection, today: date) -> Problem | None:
 
 def flat_weight(conn: sqlite3.Connection, today: date) -> Problem | None:
     """This week's average against the one two weeks ago."""
+    if accounts.enabled():
+        return _weight_off_target(conn, today)
     def week_ending(ago: int):
         return conn.execute("SELECT AVG(weight_kg) AS kg, COUNT(*) AS n FROM bodyweight WHERE date BETWEEN ? AND ?",
                             ((today - timedelta(days=ago + 6)).isoformat(), (today - timedelta(days=ago)).isoformat())).fetchone()
@@ -160,6 +164,30 @@ def flat_weight(conn: sqlite3.Connection, today: date) -> Problem | None:
     return Problem("flat_weight", "You're not gaining weight",
                    f"Your weekly average is {how} after 2 weeks: {now['kg']:.1f} kg. You can't get bigger like that.",
                    "My weight hasn't gone up for 2 weeks. What exactly should I add to my food?")
+
+
+def _weight_off_target(conn: sqlite3.Connection, today: date) -> Problem | None:
+    """The same for any goal: somebody who wants to gain or lose, and isn't. Said calmly."""
+    p = profile.get(conn)
+    wants = 1 if p.gain_min_kg_week >= 0.1 else -1 if p.gain_max_kg_week <= -0.1 else 0
+    if not wants:
+        return None
+
+    def week_ending(ago: int):
+        return conn.execute("SELECT AVG(weight_kg) AS kg, COUNT(*) AS n FROM bodyweight WHERE date BETWEEN ? AND ?",
+                            ((today - timedelta(days=ago + 6)).isoformat(), (today - timedelta(days=ago)).isoformat())).fetchone()
+    now, before = week_ending(0), week_ending(14)
+    if min(now["n"], before["n"]) < 2:
+        return None
+    change = now["kg"] - before["kg"]
+    if change / before["kg"] < -MAX_LOSS:
+        return Problem("fast_loss", "Your weight is dropping fast", f"{-change:.1f} kg less than two weeks ago. Slower is healthier and easier to keep.",
+                       "My weight is going down fast. What should I change?")
+    if change * wants > FLAT_KG:
+        return None
+    return Problem("flat_weight", "Your weight isn't moving yet",
+                   f"Your weekly average is {now['kg']:.1f} kg, about the same as two weeks ago or going the other way.",
+                   "My weight isn't going where I want. What's one thing I could change?")
 
 
 def stalled_lift(conn: sqlite3.Connection, today: date) -> Problem | None:

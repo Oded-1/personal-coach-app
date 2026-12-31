@@ -45,7 +45,7 @@ class FoodAIError(Exception):
 
 # ---------- prompts + schemas ----------
 
-MEAL_PROMPT = """You are a nutrition assistant for a young man in Israel logging his meals.
+MEAL_PROMPT = """You are a nutrition assistant for someone in Israel logging their meals.
 Look at this photo of a meal and list each SEPARATE food you can see.
 For each item give:
 - name: short English name
@@ -120,25 +120,25 @@ BARCODE_SCHEMA = {
 }
 
 
-SPOKEN_PROMPT = """You are a nutrition assistant for a young man in Israel logging what he ate.
-He describes it in his own words (Hebrew, English or a mix), e.g. "two eggs, my usual oats,
-80 grams, and a pita with hummus". List each SEPARATE food he mentions. For each item:
+SPOKEN_PROMPT = """You are a nutrition assistant for someone in Israel logging what they ate.
+They describe it in their own words (Hebrew, English or a mix), e.g. "two eggs, my usual oats,
+80 grams, and a pita with hummus". List each SEPARATE food they mention. For each item:
 - name: short English name of the food only, no amount ("egg", not "2 eggs"; "cottage cheese 5%")
 - name_he: the Hebrew name in the style of Israel's Tzameret nutrient database (food first,
   then preparation after a comma), e.g. "ביצה, מבושלת", "פיתה", "חומוס, ממרח", "קוטג' 5%".
-- my_food_id: if the item is one of HIS FOODS listed below (same food, even said differently,
+- my_food_id: if the item is one of THEIR FOODS listed below (same food, even said differently,
   e.g. "my oats", "the usual yogurt", or a brand name), that food's id. Otherwise 0.
-  Prefer his foods whenever it plausibly is one: he eats the same things all the time.
-- amount_said: true if he gave an amount (grams, a count, "a bowl", "half"), else false.
-- grams: the weight he ate. Use his number when he says grams. Convert counts and household
+  Prefer their foods whenever it plausibly is one: people eat the same things all the time.
+- amount_said: true if they gave an amount (grams, a count, "a bowl", "half"), else false.
+- grams: the weight they ate. Use their number when they say grams. Convert counts and household
   measures (1 egg ~ 55 g, 1 pita ~ 90 g, 1 tbsp tahini ~ 15 g, 1 cup cooked rice ~ 160 g).
-  If he gave no amount and it's one of his foods, use its usual grams; else a normal portion.
+  If they gave no amount and it's one of their foods, use its usual grams; else a normal portion.
 - kcal, protein, carbs, fat: values PER 100 g of that food (not for the portion).
-Only list foods he actually said he ate. Ignore filler words and corrections he took back
+Only list foods they actually said they ate. Ignore filler words and corrections they took back
 ("no wait, one pita, not two" = one pita).
-Also return transcript: what he said, written out in the language he spoke, and meal:
-"breakfast", "lunch", "dinner" or "snack" if he named the meal, else "".
-If he didn't mention any food, return an empty list."""
+Also return transcript: what they said, written out in the language they spoke, and meal:
+"breakfast", "lunch", "dinner" or "snack" if they named the meal, else "".
+If they didn't mention any food, return an empty list."""
 
 SPOKEN_SCHEMA = {
     "type": "object",
@@ -275,6 +275,10 @@ def last_error() -> str | None:
 
 def _call(parts: list[dict], schema: dict) -> dict:
     key, model = _key_and_model()
+    try:
+        usage.check_limit()
+    except usage.LimitReached as e:
+        raise FoodAIError(str(e)) from None
     body = {
         "contents": [{"parts": parts}],
         "generationConfig": {"responseMimeType": "application/json",

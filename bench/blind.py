@@ -241,7 +241,7 @@ def _apply(conn, c, today: date) -> None:
                      (9000 + c.days_ago, iso, f"{day} 19:00:00", c.km * 1000, c.minutes * 60,
                       c.km * 1000 / (c.minutes * 60), c.avg_hr, c.avg_hr + 10, db.now_iso()))
     elif isinstance(c, WorkoutNote):
-        conn.execute("INSERT INTO strong_notes VALUES (?, ?, ?)", (f"{day} 17:00:00", c.exercise, c.text))
+        conn.execute("INSERT INTO strong_notes (workout_start, exercise, note) VALUES (?, ?, ?)", (f"{day} 17:00:00", c.exercise, c.text))
     elif isinstance(c, Remembered):
         notebook.add(conn, c.kind, c.text, day)
     elif isinstance(c, EarlierChat):

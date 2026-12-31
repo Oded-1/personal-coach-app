@@ -23,10 +23,21 @@ from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 
-from app import db
+from app import accounts, db
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-NAMES = {"ask": "Questions", "review": "Weekly reviews", "food": "Food photos and voice", "test": "Coach tests"}
+NAMES = {"ask": "Questions", "review": "Weekly reviews", "first": "First plans", "food": "Food photos and voice", "test": "Coach tests"}
+# Google's prices in dollars per million tokens (from 1 Jan 2027): fresh input, cached input, output.
+# Only used with accounts on, where the key is a paid one.
+GEMINI_PRICES = {"gemini-3.8-flash": (1.50, 0.15, 7.50), "gemini-3.5-flash-lite": (0.30, 0.03, 2.50)}
+DEAREST = (1.50, 0.15, 7.50)             # a model that isn't in the list counts as this: too much beats too little
+DEFAULT_LIMIT_USD = 2.0                  # per person per month; AI_LIMIT_USD changes it
+
+
+class LimitReached(Exception):
+    """This month's AI budget is used up; str(e) is fit to show."""
+
+
 log = logging.getLogger(__name__)
 
 
@@ -76,8 +87,39 @@ def record_gemini(kind: str, model: str, reply: dict) -> None:
     u = reply.get("usageMetadata") or {}
     if u:
         cached = u.get("cachedContentTokenCount") or 0
-        _save(kind, model, ((u.get("promptTokenCount") or 0) - cached, cached,
-                            (u.get("candidatesTokenCount") or 0) + (u.get("thoughtsTokenCount") or 0)), None, None)
+        tokens = ((u.get("promptTokenCount") or 0) - cached, cached,
+                  (u.get("candidatesTokenCount") or 0) + (u.get("thoughtsTokenCount") or 0))
+        _save(kind, model, tokens, gemini_cost(model, tokens) if accounts.enabled() else None, None)
+
+
+def gemini_cost(model: str, tokens: tuple) -> float:
+    if "flash-lite" in model:
+        prices = GEMINI_PRICES["gemini-3.5-flash-lite"]
+    else:
+        prices = GEMINI_PRICES.get(model, DEAREST)
+    return sum(n * price for n, price in zip(tokens, prices)) / 1e6
+
+
+def limit_usd() -> float:
+    try:
+        return float(os.getenv("AI_LIMIT_USD") or DEFAULT_LIMIT_USD)
+    except ValueError:
+        return DEFAULT_LIMIT_USD
+
+
+def check_limit(today: date | None = None) -> None:
+    """With accounts on everybody shares one paid key, so nobody can run up the bill."""
+    if not accounts.enabled():
+        return
+    first = (today or date.today()).replace(day=1)
+    conn = db.connect()
+    try:
+        spent = conn.execute("SELECT SUM(cost_usd) FROM ai_usage WHERE created_at >= ?", (first.isoformat(),)).fetchone()[0] or 0
+    finally:
+        conn.close()
+    if spent >= limit_usd():
+        raise LimitReached("You've used up this month's coach and photo budget. It starts again on the 1st. "
+                           "Everything else keeps working.")
 
 
 # --- reading it back -----------------------------------------------------------------------------
