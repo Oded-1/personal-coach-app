@@ -232,6 +232,8 @@ class Index:
             score += 0.08
         if n.raw and typed and all(HEBREW.search(w) for w in typed):
             score -= 0.3 * len(typed - n.raw) / len(typed)              # חלב is milk, חלבה is halva
+        if "bolognese" in typed or "bolognaise" in typed:                    # it's the tomato kind
+            score += 0.15 if "tomato" in words else 0
         if home and words & home:
             score += 0.5
         return score, in_head
