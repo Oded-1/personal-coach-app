@@ -1,4 +1,4 @@
-// Coach tab: ask anytime, weekly review (Saturday = review day + next week's plan),
+// Coach tab: ask anytime, weekly review (Saturday = review day; Friday to Sunday it also writes a plan),
 // data freshness, and proposed plans you Apply or Dismiss.
 
 let status = null;          // last /api/coach/status
@@ -44,11 +44,15 @@ function drawStatus(s, runs) {
 
   // the review button
   const btn = $("review-btn");
-  btn.innerHTML = s.is_saturday ? "Run weekly review + plan next week" : "Check in on my week so far";
+  const plansWeek = s.review_plans_week;                 // the week a review today would plan, or null
+  const plansThisWeek = plansWeek && plansWeek <= today;  // Sunday: the week that starts today
+  btn.innerHTML = !plansWeek ? "Check in on my week so far"
+    : plansThisWeek ? "Review last week + plan this week" : "Run weekly review + plan next week";
   btn.disabled = !s.ready || !!s.running;
   $("review-footer").textContent = !s.ready ? s.problem
-    : s.is_saturday ? "Saturday review: covers Sunday → today and writes next week's plan for you to approve."
-    : "Mid-week check-ins review the week so far. Only Saturday reviews write next week's plan.";
+    : plansThisWeek ? "Missed Saturday? This reviews last week and writes the plan for this week, for you to approve."
+    : plansWeek ? "Covers Sunday → today and writes next week's plan for you to approve."
+    : "Mid-week check-ins review the week so far. From Friday to Sunday, a review also writes your next plan.";
   $("send").disabled = !s.ready || !!s.running || !$("question").value.trim();
 
   // freshness rows
@@ -129,7 +133,7 @@ function reviewHtml(run, latest = false) {
     ? `<details class="rfold ${cls}"${open ? " open" : ""}><summary><span>${title}</span>${count ? `<span class="n">${count}</span>` : ""}${icon("right", 14)}</summary><div class="rbody">${html}</div></details>` : "");
   const pending = run.plan && run.plan_status !== "applied" && run.plan_status !== "dismissed";
   const list = (items) => (items && items.length ? `<ul>${items.map((x) => `<li>${richText(x).replace(/^<p>|<\/p>$/g, "")}</li>`).join("")}</ul>` : "");
-  const isPlanWeek = run.plan_week ? `next week's plan (from ${niceDate(run.plan_week, { day: "numeric", month: "short" })})` : "";
+  const isPlanWeek = run.plan_week ? `the plan for the week of ${niceDate(run.plan_week, { day: "numeric", month: "short" })}` : "";
   return `<div class="card">
     <div class="review-head">
       <div class="review-headline">${esc(r.headline)}</div>
@@ -157,10 +161,12 @@ function bubbleHtml(run) {
   if (run.status === "running") answer = `<div class="bubble coach"><span class="typing" role="status" aria-label="Your coach is thinking"><i></i><i></i><i></i></span></div>`;
   else if (run.status === "error") answer = `<div class="bubble coach error">${esc(run.error)}</div>`;
   else {
+    // plan_week is a Sunday: later than the day you asked = the plan is for next week
+    const which = run.plan_week && run.plan_week > isoDate(new Date(run.created_at)) ? "next week" : "this week";
     const changes = run.response.plan_changes.length
-      ? `<p style="margin-top: 8px"><strong>Changes to this week:</strong></p>${changesHtml(run.response.plan_changes)}` : "";
+      ? `<p style="margin-top: 8px"><strong>Changes to ${which}:</strong></p>${changesHtml(run.response.plan_changes)}` : "";
     answer = `<div class="bubble coach">${richText(run.response.answer)}${changes}<span class="when">${when}</span></div>`;
-    if (run.plan) answer += `<div class="card" style="box-shadow: none; border: 0.5px solid var(--separator)">${proposalHtml(run, "Proposed change to this week")}</div>`;
+    if (run.plan) answer += `<div class="card" style="box-shadow: none; border: 0.5px solid var(--separator)">${proposalHtml(run, `Proposed change to ${which}`)}</div>`;
   }
   return `<div class="bubble me">${esc(run.question)}</div>${answer}`;
 }

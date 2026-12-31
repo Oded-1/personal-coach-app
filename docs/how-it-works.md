@@ -527,7 +527,7 @@ All thresholds are named constants at the top of the file. Change one and run `u
 
 ### Lift progress (`app/progress.py`)
 - **`best_sets`:** for each session, the set with the best estimated 1RM, using **your `estimate_1rm`**. Warm-ups are ignored; bodyweight-only sets are skipped (no weight → no estimate).
-- **`stalled_lifts`:** for lifts you trained in the last 2 weeks with 3+ sessions in the last 90 days, it walks the sessions in order and remembers when the last new best happened. 21+ days ago means stalled. That's the `CLAUDE.md` rule the coach will act on.
+- **`stalled_lifts`:** for lifts you trained in the last 2 weeks with 3+ sessions in the last 90 days, it walks the sessions in order and remembers when the last new best happened. 21+ days ago means stalled. That's the `CLAUDE.md` rule the coach will act on. Progress = a better top set, **or the same top set with more total reps at that weight**: going from 50×8, 6, 5 to 50×8, 8, 7 is double progression working, not a stall. (Before that rule it called 12 lifts stalled; 5 really were.)
 - **Start date ("Progress counts from", Settings → Strong workouts):** saved in the `kv` table as `progress_from`. Every query in `progress.py` goes through `_floor()`, which takes the later of "the window this caller asked for" and the start date. So one setting covers the charts, the exercise picker, PRs, stalled lifts and the coach's lift progress. Older sets aren't deleted, only ignored (clear the date to see all history again). Why: early, messy months (testing heavy singles, different exercises) made old bests that new training was measured against.
 
 ### Scrub charts (`static/charts.js`)
@@ -554,6 +554,8 @@ This is the "building with AI agents" part of the project. The interesting bit i
 button click ─► sync Garmin if >30 min old ─► build snapshot ─► claude -p ─► validate ─► save ─► you Apply / Dismiss
 ```
 
+**0. Which week gets planned?** `review_plan_week(today)` answers it: Friday and Saturday → next week, Sunday → the week that starts today (you missed Saturday, so last week gets reviewed), other days → none, just a check-in. Questions can change this week any day, and next week on Friday and Saturday (`plan_week` in the answer). A proposed plan you haven't applied yet goes into the snapshot too, so "also put bench first" builds on it instead of losing it.
+
 **1. The snapshot: give the model everything, and only real data.** `build_snapshot()` gathers about 8,600 tokens of JSON: today's plan and readiness, this week's planned vs done, last week, every set from the last 28 days, best-set history per lift, stalled lifts, bodyweight trend, 14 nights of recovery, runs, **data freshness**, and **the coach's own previous answers** (so it remembers what it told you last time). An AI can only be as good as its context. It can't know you skipped legs unless that's in the data.
 
 **2. The prompt files: the coach's rules and personality live in text.** In `prompts/`:
@@ -574,7 +576,7 @@ claude -p "Do the task…"  --output-format json  --json-schema {…}
 
 **4. Never trust the output blindly.** Even with a schema, the answer is validated again with Pydantic. A plan must pass the same `WeekPlan` model as the seed plan (7 days, Sunday start, valid efforts…) **plus coaching checks in code**:
 - **Hard rule:** any exercise containing "deadlift" rejects the whole answer. Your lower back isn't up to a language model's judgment.
-- **Soft rules → warnings shown on the preview:** a run next to a leg day, **no leg day at all** (one hard leg day a week is the non-negotiable; Legs B is optional), Saturday not a rest day.
+- **Soft rules → warnings shown on the preview:** a run next to a leg day, **no leg day at all** (one hard leg day a week is the non-negotiable), training on your rest day (from Settings).
 
 **5. A human approves every change.** Plans are stored as `proposed` and only become real when you press **Apply**. When applying this week's plan, days already past are kept as they were: the coach can't rewrite history.
 
@@ -586,7 +588,7 @@ The `claude` command's failures are translated: not installed → the install co
 
 ### Testing something that costs money and changes every time
 The real `claude` never runs in tests (`tests/test_coach.py`):
-- a **fake runner** (a Python function returning a canned answer) tests everything around the call: plans proposed only on Saturdays, deadlifts rejected, Apply keeping past days, only one call at a time;
+- a **fake runner** (a Python function returning a canned answer) tests everything around the call: plans proposed only from Friday to Sunday, deadlifts rejected, Apply keeping past days, only one call at a time;
 - a **fake `claude` program** (a 4-line shell script that prints canned JSON) tests how real CLI output is read: success, usage limit, not logged in, missing answer.
 For the browser check, a slightly bigger stand-in printed a realistic blunt review after a 4-second pause, so the spinner, chat, review card and Apply button could all be clicked through for real.
 

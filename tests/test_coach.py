@@ -18,6 +18,8 @@ from app import coach, db, plan
 
 SATURDAY = date(2026, 12, 5)
 WEDNESDAY = date(2026, 12, 2)
+FRIDAY = date(2026, 12, 4)
+SUNDAY = date(2026, 12, 6)
 
 
 @pytest.fixture(autouse=True)
@@ -73,7 +75,8 @@ def test_snapshot_builds_on_an_empty_database():
     for key in ("data_freshness", "today", "this_week", "training_log_last_28_days", "lift_progress",
                 "stalled_lifts", "bodyweight", "recovery_last_14_days", "coach_history", "next_week_current_plan"):
         assert key in s
-    assert s["review"]["is_saturday_review"] is True
+    assert s["review"]["writes_plan"] is True
+    assert (s["review"]["week_reviewed"], s["review"]["plan_week_start"]) == ("2026-11-29", "2026-12-06")
 
 
 def test_snapshot_mid_week_has_no_next_week_plan():
@@ -106,6 +109,28 @@ def test_mid_week_review_never_writes_a_plan():
     row = run_and_wait("review", review_answer(plan_body()), WEDNESDAY)
     assert row["status"] == "done"
     assert row["plan_status"] is None
+
+
+def test_friday_review_plans_next_week():
+    row = run_and_wait("review", review_answer(plan_body()), FRIDAY)
+    assert (row["plan_status"], row["plan_week"]) == ("proposed", "2026-12-06")
+
+
+def test_sunday_review_plans_the_week_that_starts_today():
+    s = coach.build_snapshot(db.connect(), SUNDAY, "review")
+    assert (s["review"]["week_reviewed"], s["review"]["plan_week_start"]) == ("2026-11-29", "2026-12-06")
+    assert s["next_week_current_plan"]["week_start"] == "2026-12-06"
+    row = run_and_wait("review", review_answer(plan_body()), SUNDAY)
+    assert (row["plan_status"], row["plan_week"]) == ("proposed", "2026-12-06")
+    conn = db.connect()
+    coach.apply_plan(conn, row["id"], SUNDAY)
+    assert plan.get_week(conn, SUNDAY).source == "coach"
+
+
+def test_your_rest_day_from_settings_is_the_one_checked():
+    body = coach.PlanBody.model_validate(plan_body())                  # the seed plan rests on Saturday
+    assert not any("rest day" in w for w in coach.check_plan(body, SUNDAY)[1])
+    assert "Friday isn't a rest day." in coach.check_plan(body, SUNDAY, "Friday")[1]
 
 
 def test_plan_with_a_deadlift_is_rejected():
@@ -154,6 +179,25 @@ def test_only_one_coach_call_at_a_time():
 
 def ask_answer(updated=None):
     return {"answer": "Swap today for Pull B.", "plan_changes": [], "updated_week_plan": updated}
+
+
+def test_ask_on_saturday_can_change_next_week():
+    """26 Dec 2026: "bench first on Push B next week" had nowhere to go and was lost."""
+    conn = db.connect()
+    assert "next_week_current_plan" in coach.build_snapshot(conn, SATURDAY, "ask", "x")
+    row = run_and_wait("ask", {**ask_answer(plan_body(title="Bench first")), "plan_week": "next_week"}, SATURDAY, "x")
+    assert (row["plan_status"], row["plan_week"]) == ("proposed", "2026-12-06")
+    # until it's applied, the next question sees it and can build on it
+    waiting = coach.build_snapshot(conn, SATURDAY, "ask", "y")["plan_waiting_for_apply"]
+    assert (waiting["week_start"], waiting["plan"]["days"][0]["title"]) == ("2026-12-06", "Bench first")
+    coach.apply_plan(conn, row["id"], SATURDAY)
+    assert plan.get_week(conn, SUNDAY).days[0].title == "Bench first"
+    assert plan.get_week(conn, SATURDAY).days[0].title != "Bench first"       # this week untouched
+
+
+def test_ask_mid_week_cannot_change_next_week():
+    row = run_and_wait("ask", {**ask_answer(plan_body()), "plan_week": "next_week"}, WEDNESDAY, "x")
+    assert row["status"] == "error" and "Friday" in row["error"]
 
 
 def test_ask_without_changes_has_no_plan():

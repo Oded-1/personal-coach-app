@@ -79,6 +79,7 @@ class AskOut(BaseModel):
     answer: str
     plan_changes: list[Change]
     updated_week_plan: PlanBody | None
+    plan_week: Literal["this_week", "next_week"] = "this_week"     # which week the plan is for
 
 
 def json_schema(model: type[BaseModel]) -> dict:
@@ -96,6 +97,37 @@ def json_schema(model: type[BaseModel]) -> dict:
         return node
 
     return inline(schema)
+
+
+# --- which week a review plans ------------------------------------------------------------------
+
+def review_plan_week(today: date) -> date | None:
+    """The Sunday of the week a review run today writes a plan for (None = just a check-in).
+
+    Saturday is review day, but life happens: Friday works too (early), and so does Sunday
+    (you missed Saturday). On Sunday the new week has already started, so the plan is for the
+    week that begins today, and the week being reviewed is the one that just ended.
+    """
+    this_sunday = plan.week_start(today)
+    days_in = (today - this_sunday).days          # 0 = Sunday … 5 = Friday, 6 = Saturday
+    if days_in == 0:
+        return this_sunday
+    return this_sunday + timedelta(days=7) if days_in >= 5 else None
+
+
+def next_week_open(today: date) -> bool:
+    """Friday and Saturday: a question may change next week's plan too."""
+    return (today - plan.week_start(today)).days >= 5
+
+
+def _plan_waiting(conn: sqlite3.Connection, today: date) -> dict | None:
+    """A plan the coach proposed that you haven't applied or dismissed yet."""
+    row = conn.execute("SELECT plan_week, plan_json FROM coach_runs WHERE plan_status = 'proposed' AND plan_week >= ? "
+                       "ORDER BY id DESC LIMIT 1", (plan.week_start(today).isoformat(),)).fetchone()
+    if not row:
+        return None
+    return {"week_start": row["plan_week"],
+            "plan": plan.week_view(plan.WeekPlan.model_validate_json(row["plan_json"]), today)}
 
 
 # --- data freshness ---------------------------------------------------------------------------
@@ -229,13 +261,19 @@ def _coach_history(conn) -> dict:
 
 def build_snapshot(conn: sqlite3.Connection, today: date, kind: str, question: str | None = None) -> dict:
     """Everything the coach needs to know, as one JSON-able dict."""
-    is_saturday = today.weekday() == 5
+    plan_week = review_plan_week(today)
+    this_sunday = plan.week_start(today)
+    prof = profile.get(conn)
     this_plan = plan.get_week(conn, today)
     today_plan = plan.today_view(conn, today)
     rest_day = not today_plan["day"]["lifts"] and not today_plan["day"]["runs"]
     snap = {
-        "review": {"today": today.isoformat(), "weekday": today_plan["weekday"], "is_saturday_review": is_saturday,
-                   "kind": kind},
+        "review": {"today": today.isoformat(), "weekday": today_plan["weekday"], "kind": kind,
+                   "writes_plan": kind == "review" and plan_week is not None,
+                   "plan_week_start": plan_week.isoformat() if plan_week else None,
+                   # On Sunday the plan is for the week starting today, so last week gets reviewed.
+                   "week_reviewed": (this_sunday - timedelta(days=7) if plan_week == this_sunday else this_sunday).isoformat(),
+                   "next_week_open": next_week_open(today)},
         "data_freshness": freshness(conn, today),
         "today": {"planned": today_plan["day"],
                   "readiness": readiness.today_readiness(conn, today, rest_day=rest_day)},
@@ -253,7 +291,7 @@ def build_snapshot(conn: sqlite3.Connection, today: date, kind: str, question: s
         "days_since_last_leg_day": _days_since_leg_day(conn, today),
         "lift_progress": _lift_progress(conn, today),
         "stalled_lifts": progress.stalled_lifts(conn, today),
-        "bodyweight": {**bodyweight.recent(conn, days=28, today=today), "target_gain_per_week_kg": "0.25-0.4"},
+        "bodyweight": {**bodyweight.recent(conn, days=28, today=today), "target_gain_per_week_kg": f"{prof.gain_min_kg_week:g}-{prof.gain_max_kg_week:g}"},
         "nutrition": food.for_coach(conn, today),       # what he actually logged eating (Food tab)
         "recovery_last_14_days": _recovery(conn, today),
         "runs_last_28_days": week.run_details(conn, today - timedelta(days=27), today),
@@ -261,8 +299,13 @@ def build_snapshot(conn: sqlite3.Connection, today: date, kind: str, question: s
                              "max_hr": intervals.max_hr(conn), "zones": zones.table(zones.lthr(conn))},
         "coach_history": _coach_history(conn),
     }
-    if is_saturday and kind == "review":
-        snap["next_week_current_plan"] = plan.week_view(plan.get_week(conn, today + timedelta(days=1)), today)
+    if next_week_open(today):
+        snap["next_week_current_plan"] = plan.week_view(plan.get_week(conn, this_sunday + timedelta(days=7)), today)
+    elif kind == "review" and plan_week:                 # Sunday: the week to plan is this one
+        snap["next_week_current_plan"] = plan.week_view(this_plan, today)
+    waiting = _plan_waiting(conn, today)
+    if waiting:
+        snap["plan_waiting_for_apply"] = waiting
     if question:
         snap["question"] = question
     return snap
@@ -398,7 +441,7 @@ def run_claude(task: str, snapshot: dict, schema: dict, timeout: int) -> dict:
 
 # --- checking a proposed plan ------------------------------------------------------------------------
 
-def check_plan(body: PlanBody, week_start: date) -> tuple[plan.WeekPlan, list[str]]:
+def check_plan(body: PlanBody, week_start: date, rest_day: str = "Saturday") -> tuple[plan.WeekPlan, list[str]]:
     """Turn the coach's plan into a WeekPlan. Hard rules raise; soft rules become warnings."""
     wp = plan.WeekPlan(week_start=week_start, source="coach", notes=body.notes, days=body.days)
     for d in wp.days:
@@ -411,10 +454,11 @@ def check_plan(body: PlanBody, week_start: date) -> tuple[plan.WeekPlan, list[st
         if d.runs and (is_legs[i] or is_legs[(i - 1) % 7] or is_legs[(i + 1) % 7]):
             warnings.append(f"{plan.WEEKDAYS[i]} has a run on or next to a leg day.")
     if sum(is_legs) == 0:
-        # The one non-negotiable: at least one hard leg day a week (Legs B is optional).
-        warnings.append("No leg day this week. At least one hard leg day is non-negotiable.")
-    if wp.days[6].lifts or wp.days[6].runs:
-        warnings.append("Saturday isn't a rest day.")
+        # The one non-negotiable: one hard leg day a week.
+        warnings.append("No leg day this week. One hard leg day is non-negotiable.")
+    rest = wp.days[plan.WEEKDAYS.index(rest_day)]        # your rest day from Settings
+    if rest.lifts or rest.runs:
+        warnings.append(f"{rest_day} isn't a rest day.")
     return wp, warnings
 
 
@@ -493,12 +537,17 @@ def _execute(run_id: int, kind: str, question: str | None, today: date, runner) 
 
             plan_json = plan_week = plan_status = None
             extras: dict = {"warnings": []}
-            this_sunday = plan.week_start(today)
-            if kind == "review" and answer.next_week_plan and today.weekday() == 5:
-                wp, extras["warnings"] = check_plan(answer.next_week_plan, this_sunday + timedelta(days=7))
-                plan_json, plan_week, plan_status = wp.model_dump_json(), wp.week_start.isoformat(), "proposed"
-            elif kind == "ask" and answer.updated_week_plan:
-                wp, extras["warnings"] = check_plan(answer.updated_week_plan, this_sunday)
+            body = for_week = None
+            if kind == "review":
+                body, for_week = answer.next_week_plan, review_plan_week(today)
+            elif answer.updated_week_plan:
+                body, for_week = answer.updated_week_plan, plan.week_start(today)
+                if answer.plan_week == "next_week":
+                    if not next_week_open(today):
+                        raise CoachError("The coach tried to change next week's plan, but that opens on Friday. Ask again then.")
+                    for_week += timedelta(days=7)
+            if body and for_week:
+                wp, extras["warnings"] = check_plan(body, for_week, profile.get(conn).rest_day)
                 plan_json, plan_week, plan_status = wp.model_dump_json(), wp.week_start.isoformat(), "proposed"
 
             response = {**answer.model_dump(mode="json"), **extras,

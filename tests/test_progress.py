@@ -65,6 +65,21 @@ def test_lift_with_a_recent_best_is_not_stalled(conn):
     assert progress.stalled_lifts(conn, TODAY) == []
 
 
+def test_more_reps_at_the_same_top_weight_is_progress(conn):
+    # 50x8,6,5 → 50x8,8,7: same best set, but that's double progression working
+    for day, reps in (("2026-11-01", (8, 6, 5)), ("2026-11-12", (8, 6, 5)), ("2026-11-25", (8, 8, 7))):
+        for i, r in enumerate(reps, 1):
+            add_set(conn, day, "Curl", 50, r, order=str(i))
+    assert progress.stalled_lifts(conn, TODAY) == []
+
+
+def test_repeating_the_same_session_is_stalled(conn):
+    for day in ("2026-11-01", "2026-11-12", "2026-11-25"):
+        for i, r in enumerate((8, 6, 5), 1):
+            add_set(conn, day, "Curl", 50, r, order=str(i))
+    assert [s["days_since_best"] for s in progress.stalled_lifts(conn, TODAY)] == [28]
+
+
 def test_lifts_you_stopped_doing_are_not_listed(conn):
     for d in ("2026-10-01", "2026-10-08", "2026-10-15"):
         add_set(conn, d, "Old Lift", 50, 8)

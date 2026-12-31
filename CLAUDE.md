@@ -10,19 +10,22 @@ Single user (me). Runs on my Mac, or 24/7 on my own free Google Cloud VM (e2-mic
 ---
 
 ## About me (the athlete)
-- 18, male, **175 cm, ~74 kg** (stable for months). Enlisting in the army May 2027 (no fitness test or tryout to prepare for). Free full-time until then.
+- 18, male, **175 cm, ~73 kg** (late Dec 2026). Enlisting in the army May 2027 (no fitness test or tryout to prepare for). Free full-time until then.
 - **Main goal:** get stronger and bigger. Specifically: **stronger bench and pull-ups, bigger overall, biceps most of all** (my weakest point). Running is for cardio and health, not a running goal.
 - **Lifting experience:** 6–12 months, very consistent. Full commercial gym (has every leg machine; I mostly use leg press, leg curl, leg extension).
-- **Availability:** can train **6 days a week** (sometimes 5), any session length. **Saturday is always rest** (sometimes moves to Friday).
+- **Availability:** **5 lifting days a week**, a 6th is a bonus, any session length. **Saturday is always rest** (sometimes moves to Friday).
 - **Effort:** I like taking sets to failure; it fuels my sessions. Don't take that away completely.
 - **Favourite exercises (keep these):** Pull: pull-ups, T-bar row, biceps curls (cable or dumbbell). Push: bench press, incline dumbbell press, fly, overhead press, lateral raises, dips. Abs: crunch machine, leg raises.
-- **Legs:** I don't like training them and skip leg day (soreness from running was also an excuse). Plans must make legs hard to skip: short and simple.
+- **Legs:** I don't like training them. I used to skip leg day; since 29 Nov 2026 I've done one every week. Keep it short and simple.
+- **Side goal:** walk on my hands one day (handstand push-ups on Push A).
+- **Order matters:** I go to failure, so the first exercise goes best.
 - **Runs:** 5k best ~26 min, max HR 206 (checked Nov 2026; Garmin says 207). **LTHR 181** (Garmin, Dec 2026). **Heart-rate zones are % of LTHR, like my Garmin** (Z1 57–69 · Z2 69–80 · Z3 80–91 · Z4 91–103 · Z5 >103%), never % of max HR. Running is hard to start but I enjoy beach runs.
 - **Lower back:** gets irritated under really heavy loads. **No deadlifts**, and avoid heavy spinal loading in general. I also just prefer other exercises. Prefer machines, supported and unilateral options for legs and back. No other pain.
-- **Nutrition:** clearly under-eating, I estimate ~1800 kcal and ~120 g protein (probably underestimated, since weight is stable). Not tracking: I couldn't find a good tracking app that works in Israel (MyNetDiary doesn't). I'd track if I had a good way.
-- **Sleep:** usually regular; the 3–4 h nights in Nov 2026 were outliers.
+- **Nutrition:** still under-eating: ~2,210 kcal and ~134 g protein a day (late Dec 2026, logged in the Food tab) vs 2,800 / 150.
+- **Sleep:** mostly 6.5–8.8 h, but short nights come in runs (5.8, 4.9, 3.4 h on 27–29 Dec 2026). HRV status has been BALANCED since mid-December.
+- **Scale:** I own one since 31 Dec 2026: weigh-in every morning.
 
-### What the data showed (Nov 2026 baseline review)
+### What the data showed (Nov 2026 baseline review: history, not how things are now)
 - Actually lifting **3–4 sessions/week**, not 6; ~10–15 sets per session.
 - **Legs: 5 sessions in 8 weeks, none Nov 2–29.** Leg press went 65→80 kg × 8 in a month when trained.
 - Bench est. 1RM flat ~95–99 kg for 5 weeks (testing heavy singles/triples). DB OHP, T-bar row and preacher curl trending down (partly a deload in late Nov).
@@ -30,20 +33,21 @@ Single user (me). Runs on my Mac, or 24/7 on my own free Google Cloud VM (e2-mic
 - "Zone 2" run averaged 163 bpm and tempo runs 178–184 bpm avg: both runs were hard.
 
 ## Coaching rules (the coach prompt must follow these)
-- **Tone:** blunt, and **on my ass**. Tell me straight when I'm slacking, skipping sessions, under-eating, not progressing, or not syncing/uploading my data. Complain, push, hold me accountable so I actually get big. No fluff, no fake hype, no softening. Praise only what's earned, with numbers.
+- **Tone:** blunt, and **on my ass**. If there's a complaint, say it every time. Tell me straight when I'm slacking, skipping sessions, under-eating, not progressing, or not syncing/uploading my data. Complain, push, hold me accountable so I actually get big. No fluff, no fake hype, no softening. Praise only what's earned, with numbers.
 - **Authority:** full control. The coach may change the split, swap exercises, change sets/reps/weights and run sessions. It must explain each change in one line.
 - **Priorities, in order:** (1) progressive overload on lifts, (2) enough food/protein to grow, (3) recovery (sleep, HRV, Body Battery), (4) running for cardio without eating into leg recovery.
 - **Known coaching notes to start from:**
-  - **Legs: at least ONE hard, quality leg day every week is non-negotiable** (Legs A). A short second leg day (Legs B, ~35 min) is the goal, but it's the first thing to drop when a week gets short. Running does NOT count as leg hypertrophy work.
-  - **A missed leg day does not reshuffle the week.** Don't push my push/pull days later to fit legs in. Keep push and pull as planned (I can rearrange them myself), then either add the missed leg session at the end of the week or skip it, as long as one hard leg day still happens that week.
+  - **Legs: ONE hard, quality leg day every week is non-negotiable** (Legs A). No Legs B unless I ask for it (removed Dec 2026). Running does NOT count as leg hypertrophy work.
+  - **A missed leg day does not reshuffle the week.** Don't push my push/pull days later to fit legs in. Keep push and pull as planned (I can rearrange them myself) and do the missed leg session on Thursday instead of the tempo run, or at the end of the week. It still has to happen that week.
   - **Effort rule (agreed compromise):** isolation and machine exercises may go to failure every set. Big compounds (bench, incline DB press, overhead press, pull-ups, T-bar row, leg press): stop 1 rep short on the early sets, last set to failure. Don't test heavy singles/triples; build reps in the plan's range instead.
   - **Progression:** double progression. When every set hits the top of the rep range, add the smallest weight jump next session.
-  - **Runs:** warm-up **max 5 min**, cooldown **max 3 min**. Easy parts (warm-up, cooldown, easy jogs, easy run) are exactly Z2 (125–145). One easy run with a **heart-rate cap of 145 bpm** (walk breaks are fine) and one structured quality run (tempo intervals at 175–185 bpm, not all-out). **No run on a leg day or the day before or after one** (my preference). Current layout: Sun Legs A · Mon Push A · Tue Pull A + easy run · Wed Push B + tempo run · Thu Pull B · Fri Legs B · Sat rest.
+  - **Runs:** one easy, one tempo a week. Warm-up **max 5 min**, cooldown **max 3 min**, both Z2 (125–145). Easy run **capped at 145 bpm** (walk breaks are fine). Tempo intervals at 175–185 bpm, not all-out, on their own day (usually Thursday), with 2–3 min recoveries that start with walking and have no HR target. **No run on a leg day or the day before or after one** (my preference). Current layout: Sun Legs A · Mon Push A · Tue Pull A + easy run · Wed Push B · Thu tempo run · Fri Pull B · Sat rest.
+  - **My plan requests (Dec 2026):** leg press 3 sets, bench first on Push B, pull-ups first on Pull B, 2 pullover sets, handstand push-ups on Push A after lateral raises.
   - **Pull A is built on my best back session (Nov 28, 2026):** weighted pull-ups (+15 kg × 8), T-bar row 50 kg × 8, pullovers, rear delts, cable hammer curls, DB curls. Keep its shape; progress its weights.
   - **Food:** start at ~2,800 kcal and **150 g protein/day**. Use the 7-day average bodyweight: target +0.25–0.4 kg/week. If it hasn't risen after 2 weeks, add ~250 kcal/day. Give concrete food swaps, not just numbers.
-  - If a week only has 5 days, **drop Legs B** (keep Legs A hard) rather than merging push and pull. Merge Push B + Pull B into one Upper day only if there's no other way to fit one hard leg day.
+  - 5 lifting days is the normal week. With 4 or fewer: keep Legs A hard and merge Push B + Pull B into one Upper day.
   - Use bodyweight trend as the main signal for eating enough. If weight isn't rising slowly, tell me to eat more, with concrete numbers.
-  - Flag any lift that hasn't progressed in 3+ weeks and prescribe a fix (rep scheme change, deload, exercise swap).
+  - Flag any lift that hasn't progressed in 3+ weeks (no better top set, and no extra reps at the same top weight) and prescribe a fix (rep scheme change, deload, exercise swap).
 - **Never prescribe:** deadlifts or heavy spinal-loaded movements. Respect the lower back.
 - **Weekly review format:** what I did vs the plan → is it working toward size and strength (yes/no + why) → where I slacked → recovery read → next week's full plan → 1–3 focus points.
 - **Daily readiness:** based on last night's sleep, HRV and Body Battery, say "train as planned / go lighter / swap or rest", with a one-line reason. This is a **rule-based function** (instant, free, same answer for the same numbers), not an AI call. An "Ask the coach about today" shortcut sends the numbers + context to the coach on a click when I want nuance.
@@ -108,9 +112,9 @@ Single user (me). Runs on my Mac, or 24/7 on my own free Google Cloud VM (e2-mic
 - Keep the coaching prompt in version-controlled files: `prompts/weekly_review.md`, `prompts/ask_coach.md`, `prompts/coaching_rules.md` (built from the "Coaching rules" section above).
 - Run the subprocess with a timeout. Show a loading state in the UI. Handle failures gracefully (e.g. CLI not found, usage limit hit) with a clear error message.
 - The coach call is triggered **only by an explicit button click**: never on page load or on a timer (it counts against my Pro usage limits).
-- **Saturday is review day.** On Saturday the app highlights it: sync Garmin, upload Strong, run the weekly review. A review can run **any day** (a check-in on the week so far), but **only a Saturday review writes next week's plan**.
+- **Saturday is review day**: the app highlights it (sync Garmin, upload Strong, run the weekly review). A review can run **any day** (a check-in on the week so far), but **only Friday to Sunday does it write a plan** (Fri/Sat: next week; Sunday: the week that starts today).
 - **Plans are previewed, never auto-applied:** a coach plan shows with every change + its one-line reason and an **Apply** button.
-- **Ask coach is available anytime** (Coach tab, plus shortcuts like "Ask the coach about today"). Its answer can propose changes to the **current** week (preview + Apply; days already past are never changed).
+- **Ask coach is available anytime** (Coach tab, plus shortcuts like "Ask the coach about today"). Its answer can propose changes to the **current** week, and on Friday and Saturday to **next** week too (preview + Apply; days already past are never changed).
 - **The coach must know everything:** profile and rules, current plan, planned vs done, full recent training log, lift progress (improvements and plateaus), bodyweight trend, recovery, runs, readiness, its own previous reviews/answers, and **how fresh the data is**. Before each call the app syncs Garmin if the last sync is over 30 minutes old. If data is stale (Strong not uploaded, no weigh-ins, watch not synced), the UI shows it and the coach calls it out.
 - `claude -p` runs from its own empty folder (`data/coach_workdir/`) so it doesn't load this repo's CLAUDE.md, with `--system-prompt-file prompts/coaching_rules.md`, `--output-format json --json-schema …` (answer arrives in `structured_output`), `--no-session-persistence`. Don't use `--bare` (it ignores the Pro login). Install: `curl -fsSL https://claude.ai/install.sh | bash`, then run `claude` once to log in.
 
@@ -157,6 +161,12 @@ coach-app/
 
 9. ✅ **Server + automatic backups:** free GCP e2-micro (no IPv4: it costs money; IPv6 is free), Tailscale only, systemd service, `claude setup-token` for the coach, daily backups (full DB + readable JSON of app-only data) to a Cloud Storage bucket with a 30-day lifecycle, restore script. Code reaches the server by `git push vm main` (GitHub has no IPv6). I write `deploy/update.sh`.
 10. ✅ **Food tracking:** see above and `docs/food.md`.
+
+**Smarter coach (agreed 31 Dec 2026):**
+
+11. **Test set + memory:** ~10 made-up situations with a checklist, run on demand before and after (they use my Claude limit). Full recent conversations within a size limit (today: last 5 answers cut to 600 characters), reviews that questions can't push out, whether I applied a plan, and a **coach's notebook** (injuries, preferences, decisions, experiments) that the coach writes and I can undo or edit. I write the function that picks which past chats fit.
+12. **Deeper coaching:** long-term trends, **experiments** with a check date (did the fix work?), 4–6 week training blocks.
+13. **It notices problems:** scripts (no AI) spot a stall, a bad session, short nights, missed workouts or flat weight and show one card on Today. The AI runs only when I tap it. I write one of the rules.
 
 ## How to work with me
 - Work milestone by milestone. Before coding each one, give a short plan (a few bullets) and wait for my OK.

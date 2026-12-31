@@ -15,7 +15,7 @@ from datetime import date, timedelta
 from app import db
 from app.lifts import estimate_1rm
 
-STALL_DAYS = 21        # no new best for 3+ weeks = stalled (CLAUDE.md rule)
+STALL_DAYS = 21        # no progress for 3+ weeks = stalled (CLAUDE.md rule)
 LOOKBACK_DAYS = 90     # what counts as "recent" when looking for bests
 MIN_SESSIONS = 3       # need at least this many sessions before calling anything stalled
 
@@ -66,7 +66,7 @@ def best_sets(conn: sqlite3.Connection, exercise: str, since: date | None = None
             continue
         current = best.get(r["workout_start"])
         if current is None or e1rm > current["e1rm"]:
-            best[r["workout_start"]] = {"date": r["date"], "weight_kg": r["weight_kg"],
+            best[r["workout_start"]] = {"workout_start": r["workout_start"], "date": r["date"], "weight_kg": r["weight_kg"],
                                         "reps": r["reps"], "e1rm": round(e1rm, 1)}
     return list(best.values())
 
@@ -118,12 +118,24 @@ def workout_summary(conn: sqlite3.Connection, day: date, prs: list[dict] | None 
             "exercises": list(exs.values()), "prs": list(prs.values()), "notes": notes}
 
 
+def _reps_at_weight(conn: sqlite3.Connection, exercise: str, since: date) -> dict[tuple, int]:
+    """Total reps per (workout, weight), warm-ups left out."""
+    return {(r["workout_start"], r["weight_kg"]): r["reps"] for r in conn.execute(
+        "SELECT workout_start, weight_kg, SUM(reps) AS reps FROM strong_sets "
+        "WHERE exercise = ? AND set_order != 'W' AND date >= ? GROUP BY workout_start, weight_kg",
+        (exercise, _floor(conn, since)))}
+
+
 def stalled_lifts(conn: sqlite3.Connection, today: date) -> list[dict]:
     """Lifts you're still training whose best est. 1RM hasn't improved in STALL_DAYS+.
 
     For each exercise trained in the last 2 weeks: walk through the last 90 days of
-    sessions in order and remember the date of the most recent new best. If that
-    date is 21+ days ago, the lift is stalled.
+    sessions in order and remember the date of the last progress. If that date is
+    21+ days ago, the lift is stalled.
+
+    Progress = a better top set, OR the same top set with more total reps at that weight.
+    The second one matters because of double progression: going from 50×8, 6, 5 to
+    50×8, 8, 7 is exactly the plan, even though the best set didn't change.
     """
     since = today - timedelta(days=LOOKBACK_DAYS)
     recent_cutoff = (today - timedelta(days=14)).isoformat()
@@ -134,10 +146,12 @@ def stalled_lifts(conn: sqlite3.Connection, today: date) -> list[dict]:
         sessions = best_sets(conn, ex["exercise"], since)
         if len(sessions) < MIN_SESSIONS:
             continue
-        best, best_date = 0.0, None
+        reps_at = _reps_at_weight(conn, ex["exercise"], since)
+        best, best_reps, best_date = 0.0, 0, None
         for s in sessions:
-            if s["e1rm"] > best:
-                best, best_date = s["e1rm"], s["date"]
+            reps = reps_at[(s["workout_start"], s["weight_kg"])]
+            if s["e1rm"] > best or (s["e1rm"] == best and reps > best_reps):
+                best, best_reps, best_date = s["e1rm"], reps, s["date"]
         days_since = (today - date.fromisoformat(best_date)).days
         if days_since >= STALL_DAYS:
             out.append({"exercise": ex["exercise"], "best_e1rm": best, "best_date": best_date,

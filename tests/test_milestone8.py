@@ -133,7 +133,8 @@ def test_bad_profile_values_are_rejected(conn, changes):
 
 
 def test_coach_gets_age_from_birth_year(conn):
-    assert profile.for_coach(conn, date(2026, 11, 30))["age"] == 18
+    # Only the birth year is known: on 1 January you don't suddenly turn 19.
+    assert profile.for_coach(conn, date(2027, 1, 1))["age"] == "18 or 19 (turns 19 in 2027)"
 
 
 # --- remembering each week's plan ------------------------------------------------------------------------
@@ -157,7 +158,7 @@ def test_coach_snapshot_has_notes_checkins_prs_and_profile(conn, tmp_path, monke
     s = coach.build_snapshot(conn, WEDNESDAY, "ask", "x")
     assert s["training_log_last_28_days"][0]["notes"] == ["Feeling - 6"]
     assert s["checkins_last_14_days"][0]["reason"] == "tired"
-    assert s["profile"]["age"] == 18
+    assert "18" in s["profile"]["age"]
     assert s["days_since_last_leg_day"] == 3
     assert "personal_records_last_28_days" in s
 

@@ -57,7 +57,7 @@ Open http://127.0.0.1:8000. Five tabs at the bottom:
 - **Today:** today's workout (or what you logged, with PRs and notes) whether it's uploaded yet, "Not training today?" (skip + why), weigh-in + Sync, the readiness call (train / go lighter / rest) from last night's sleep, HRV, Body Battery and resting HR, and this week's progress.
 - **Week:** the plan for Sunday → Saturday next to what you actually did (from Strong and Garmin).
 - **Progress:** recent PRs, lift charts (best set per session as est. 1RM), stalled lifts, bodyweight, sleep, HRV and resting HR. Drag across any chart to see the exact value and date.
-- **Coach:** ask your AI coach anything, run the weekly review (Saturday = review day + next week's plan), and approve or dismiss its plan changes.
+- **Coach:** ask your AI coach anything, run the weekly review (Saturday = review day; Friday to Sunday it also writes your next plan), and approve or dismiss its plan changes.
 - **Settings:** a setup checklist, theme (System / Light / Dark), your profile (height, birth year, weight-gain target, rest day, goal, max HR, LTHR), coach login status, watch, Strong upload, Garmin sync, the phone link and a database backup.
 
 Stop the server with `Ctrl+C`.
@@ -125,7 +125,7 @@ curl -fsSL https://claude.ai/install.sh | bash
 Open a new Terminal window, then run `claude` once and log in with your Pro account. Check with `claude --version`. The Coach tab shows "Ready" once it's set up.
 
 - **Ask your coach** (Coach tab, or "Ask the coach about today" on Today): it sees all your data and its earlier answers, and can change this week's plan. Changes are shown first; nothing applies until you press **Apply plan**.
-- **Weekly review:** any day as a check-in. **On Saturday** it's review day: sync Garmin, upload Strong, run the review, and it writes next week's plan for you to approve.
+- **Weekly review:** any day as a check-in. **Saturday** is review day: sync Garmin, upload Strong, run the review, and it writes next week's plan for you to approve. Friday works too, and on Sunday it reviews last week and plans the week that starts today.
 - Before every coach call the app syncs Garmin if the last sync is over 30 minutes old. The coach is told how fresh every data source is, and will call you out for stale data.
 - Its rules and voice live in [prompts/](prompts/): `coaching_rules.md` (who you are, the rules, the tone), `weekly_review.md`, `ask_coach.md`. Edit them to change how the coach behaves.
 - Optional `.env` settings: `COACH_MODEL` (e.g. `opus`), `COACH_REVIEW_TIMEOUT` / `COACH_ASK_TIMEOUT` in seconds.

@@ -52,5 +52,7 @@ def for_coach(conn: sqlite3.Connection, today: date) -> dict:
     p = get(conn)
     out = p.model_dump(exclude={"auto_send_garmin"})
     if p.birth_year:
-        out["age"] = today.year - p.birth_year
+        # Only the year is known, so until your birthday you're still the younger number.
+        turning = today.year - p.birth_year
+        out["age"] = f"{turning - 1} or {turning} (turns {turning} in {today.year})"
     return out

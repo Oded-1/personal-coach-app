@@ -487,7 +487,7 @@ def _coach_error(e: coach.CoachError, status: int = 400) -> JSONResponse:
 
 @app.get("/api/coach/status")
 def coach_status():
-    """Is the coach ready, how fresh is the data, is it Saturday, is something running."""
+    """Is the coach ready, how fresh is the data, does a review write a plan today, is something running."""
     conn = db.connect()
     try:
         today = date.today()
@@ -497,6 +497,7 @@ def coach_status():
             **coach.coach_available(),
             "freshness": coach.freshness(conn, today),
             "is_saturday": today.weekday() == 5,
+            "review_plans_week": plans.isoformat() if (plans := coach.review_plan_week(today)) else None,
             "running": coach.running_run(conn),
             "pending_plan": dict(pending) if pending else None,
         }
