@@ -122,6 +122,16 @@ async function loadCoach() {
   }
 }
 
+// Tokens = how much text the AI read and wrote. The price is what the coach would cost if it
+// were paid per answer; on your own Claude plan it isn't.
+async function loadUsage() {
+  try {
+    const u = await api("/api/usage");
+    const big = u.tokens >= 1e6 ? `${(u.tokens / 1e6).toFixed(1)}M` : `${Math.round(u.tokens / 1000)}k`;
+    $("ai-usage").textContent = u.calls ? `${u.calls} answers · ${big} tokens · ≈ $${u.cost_usd.toFixed(2)}` : "Nothing yet";
+  } catch { $("ai-usage").textContent = "Couldn't load"; }
+}
+
 // --- watch ---------------------------------------------------------------------------------
 
 async function testConnection() {
@@ -542,6 +552,7 @@ $("iv-test").addEventListener("click", testConnection);
 loadProfile();
 loadNotes();
 loadCoach();
+loadUsage();
 loadStrong();
 loadSync();
 loadNetwork();

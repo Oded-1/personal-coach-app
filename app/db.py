@@ -174,6 +174,20 @@ CREATE TABLE IF NOT EXISTS coach_notes (
     undo_json   TEXT                   -- how it was before the last change, for Undo
 );
 
+-- Tokens of every AI call (app/usage.py). Counts only, never what was asked or answered.
+CREATE TABLE IF NOT EXISTS ai_usage (
+    id            INTEGER PRIMARY KEY,
+    created_at    TEXT NOT NULL,
+    kind          TEXT NOT NULL,       -- ask / review / food / test
+    model         TEXT NOT NULL,
+    input_tokens  INTEGER NOT NULL,    -- full price
+    cached_tokens INTEGER NOT NULL,    -- input the AI had already seen: much cheaper
+    output_tokens INTEGER NOT NULL,    -- thinking included
+    cost_usd      REAL,                -- at API prices; NULL = not reported (Gemini)
+    seconds       REAL,
+    version       TEXT NOT NULL        -- the commit that was running
+);
+
 CREATE TABLE IF NOT EXISTS bodyweight (
     date        TEXT PRIMARY KEY,   -- YYYY-MM-DD
     weight_kg   REAL NOT NULL,

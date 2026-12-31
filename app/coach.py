@@ -28,7 +28,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
-from app import bodyweight, checkins, db, food, garmin, intervals, notebook, plan, profile, progress, readiness, strong, week, zones
+from app import bodyweight, checkins, db, food, garmin, intervals, notebook, plan, profile, progress, readiness, strong, usage, week, zones
 from app.notebook import NoteUpdate
 from app.notify_rules import ends_text
 
@@ -454,6 +454,7 @@ def run_claude(task: str, snapshot: dict, schema: dict, timeout: int) -> dict:
         out = json.loads(r.stdout)
     except json.JSONDecodeError:
         raise CoachError(_explain_failure(r.stderr or r.stdout))
+    usage.record_claude((snapshot.get("review") or {}).get("kind", "other"), out)
     if r.returncode != 0 or out.get("is_error"):
         raise CoachError(_explain_failure(str(out.get("result") or r.stderr)))
     structured = out.get("structured_output")

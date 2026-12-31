@@ -23,7 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
 from app import (backup, bodyweight, checkins, coach, db, food, food_health, fooddb, garmin, intervals,
-                 notebook, notify, plan, profile, progress, zones, readiness, strong, week)
+                 notebook, notify, plan, profile, progress, zones, readiness, strong, week, usage)
 
 # Read settings/secrets from .env into environment variables.
 # Existing environment variables win, so .env never overrides something set on purpose.
@@ -570,6 +570,16 @@ def coach_dismiss(run_id: int):
     try:
         coach.dismiss_plan(conn, run_id)
         return {"ok": True}
+    finally:
+        conn.close()
+
+
+@app.get("/api/usage")
+def get_usage():
+    """AI tokens used this month (Settings)."""
+    conn = db.connect()
+    try:
+        return usage.totals(conn, date.today().replace(day=1))
     finally:
         conn.close()
 

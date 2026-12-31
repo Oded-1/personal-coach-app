@@ -940,3 +940,24 @@ pyproject.toml   dependencies; uv.lock pins them
 **Read the answers, not just the score.** The first run scored 58/60, but reading it showed three mistakes no check looked for: a wrong weekday, weight added too early, and answers that were too long. Each became a check, then a fix.
 
 **One check up or down can be luck**: the same prompt gives different answers. Two or more in the same case is a signal.
+
+## Tests written by someone else (31 Dec 2026)
+
+**Why.** The test set above has one author for the coach's rules, the situations and the checks, so it mostly shows that the coach follows its rules, not that the advice is good. `bench/blind.py` fixes that in four ways:
+
+- **Another AI writes the situations.** `bench/blind-prompt.md` is what you send it. It describes the made-up athlete and the file format, never the coach's rules. The answer goes in `data/bench/blind-cases.json` (not in git).
+- **Another AI grades.** Gemini marks the statements, not Claude.
+- **Half is hidden.** The report shows details for one half and only a total for the other. If the open half goes up after a fix and the hidden half doesn't, the coach learned the test instead of getting better.
+- **Claude without our rules** (`--plain`) answers the same questions. If the rules don't beat that, they do nothing.
+
+Commands: `bash deploy/coach-test.sh blind check` (free), `… blind run first`, `… blind run plain --plain`, `… blind compare first plain`. One run = one Claude call per situation.
+
+## What the AI costs (31 Dec 2026)
+
+`app/usage.py` saves one row per AI call in `ai_usage`: tokens in and out, the price at API rates and which version of the app was running. Never the question or the answer. Test runs count separately (kind `test`), and live in the test folder's own database.
+
+- `bash deploy/usage.sh`: this month, and the average per call for every version, so an expensive change shows.
+- `bash deploy/usage.sh parts`: which parts of what the coach reads are the biggest.
+- `bash deploy/coach-test.sh usage`: what the test runs used. `compare` shows tokens per answer too, so you see better *and* more expensive side by side.
+
+A **token** is about ¾ of a word. The price isn't what you pay: your Claude plan covers it. It's what it would cost if every answer were billed, which is what counts once other people use the app. Gemini doesn't report a price, so its cost is left out.

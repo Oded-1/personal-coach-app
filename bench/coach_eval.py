@@ -29,7 +29,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from app import coach, db
+from app import coach, db, usage
 from bench.coach_cases import CASES, Answer, Case, perfect_athlete, wrong_dates
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -88,12 +88,28 @@ def ask(case: Case, runner=None) -> dict:
                 # The lock is let go last, after the thread is done with the database.
                 if run["status"] != "running" and not coach._lock.locked():
                     break
+            conn = db.connect()
+            used = [dict(r) for r in conn.execute("SELECT * FROM ai_usage")]
+            conn.close()
         finally:
             if old is None:
                 del os.environ["COACH_DB"]
             else:
                 os.environ["COACH_DB"] = old
-    return {"raw": seen.get("raw"), "error": run["error"]}
+    # That database is gone now, so count the tokens again in the one that stays.
+    for u in used:
+        usage._save("test", u["model"], (u["input_tokens"], u["cached_tokens"], u["output_tokens"]), u["cost_usd"], u["seconds"])
+    return {"raw": seen.get("raw"), "error": run["error"], "usage": used}
+
+
+def average_use(run: dict) -> str:
+    """Tokens and price of the average answer in a run."""
+    used = [u for r in run["cases"].values() for u in r.get("usage", [])]
+    if not used:
+        return "tokens not measured"
+    n = len(used)
+    return (f"{sum(u['input_tokens'] + u['cached_tokens'] for u in used) / n:,.0f} tokens in, "
+            f"{sum(u['output_tokens'] for u in used) / n:,.0f} out, ${sum(u['cost_usd'] or 0 for u in used) / n:.3f} per answer")
 
 
 def check(case: Case, result: dict) -> dict[str, bool]:
@@ -118,7 +134,7 @@ def judge(results: dict[str, dict], runner=None) -> dict[str, dict]:
              for c in CASES if c.judge and results.get(c.name, {}).get("raw")]
     if not items:
         return {}
-    out = (runner or coach.run_claude)(JUDGE_TASK, {"situations": items}, JUDGE_SCHEMA, 300)
+    out = (runner or coach.run_claude)(JUDGE_TASK, {"review": {"kind": "test"}, "situations": items}, JUDGE_SCHEMA, 300)
     return {v["id"]: {"true": v["true"], "evidence": v["evidence"]} for v in out["verdicts"]}
 
 
@@ -168,7 +184,7 @@ def report(run: dict) -> None:
                 n = i - (len(marks) - len(next(c for c in CASES if c.name == name).judge))
                 why = run["verdicts"].get(f"{name} #{n}", {}).get("evidence") if n >= 0 else None
                 print(f"   {'✗' if ok is False else '?'} {what}" + (f"\n     → {why}" if why else ""))
-    print(f"\nTotal: {passed}/{total}")
+    print(f"\nTotal: {passed}/{total}\nAverage: {average_use(run)}")
 
 
 def compare(a: str, b: str) -> None:
@@ -181,7 +197,7 @@ def compare(a: str, b: str) -> None:
                 print(f"{'better' if new[name][what] else 'WORSE '}  {name}: {what}")
     for label, s in ((a, old), (b, new)):
         marks = [m for case in s.values() for m in case.values()]
-        print(f"{label}: {sum(m is True for m in marks)}/{len(marks)}")
+        print(f"{label}: {sum(m is True for m in marks)}/{len(marks)} · {average_use(load(label))}")
     print("One check either way can be luck: the same prompt doesn't always give the same answer."
           if changed else "Nothing changed.")
 

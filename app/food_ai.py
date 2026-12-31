@@ -24,6 +24,8 @@ import time
 
 import httpx
 
+from app import usage
+
 API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 DEFAULT_MODEL = "gemini-flash-lite-latest"
 TIMEOUT_S = 25        # a phone is waiting; Flash-Lite usually answers in 2-5 s
@@ -302,9 +304,11 @@ def _call(parts: list[dict], schema: dict) -> dict:
     _check_status(r.status_code, model)
 
     try:
-        text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+        reply = r.json()
+        usage.record_gemini("food", model, reply)
+        text = reply["candidates"][0]["content"]["parts"][0]["text"]
         return json.loads(text)
-    except (ValueError, KeyError, IndexError, TypeError):
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError):
         # Also covers a blocked answer (no "content") or cut-off JSON.
         raise FoodAIError("Gemini's answer didn't make sense. Try again.") from None
 
