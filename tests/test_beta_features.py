@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta
 import httpx
 import pytest
 
-from app import accounts, apple_health, bodyweight, coach, db, devices, exercises, fitbit, food, gemini_coach, plan, problems, profile, readiness, strong, tracker
+from app import accounts, apple_health, bodyweight, coach, db, devices, exercises, fitbit, food, gemini_coach, plan, problems, profile, readiness, strong, tracker, week
 
 TODAY = date(2026, 12, 31)
 ANSWERS = {"sex": "female", "birth_date": "1974-05-02", "height_cm": 163, "weight_kg": 70, "goal_kind": "health", "experience": "new",
@@ -196,6 +196,18 @@ def test_swaps_work_the_same_muscles():
     assert exercises.alternatives("Something odd") == []
     names = [n for items in exercises.LIST.values() for n, _ in items]
     assert len(names) == len({n.lower() for n in names})
+
+
+def test_the_planned_workout_counts_even_with_everything_swapped(conn):
+    profile.finish_setup(conn, ANSWERS, TODAY)
+    days = answer_with(["Thursday"])
+    days["updated_week_plan"]["days"][4]["title"] = "Full body C"
+    coach.apply_plan(conn, run_first(conn, days)["id"], TODAY)
+    swapped = [{"name": "Odd Machine", "sets": [{"weight_kg": 8, "reps": 10}]}]
+    tracker.save(conn, workout(name="Workout", exercises=swapped), NOW)
+    assert week.week_summary(conn, TODAY, TODAY)["lifts"]["done"] == 0        # something else
+    tracker.save(conn, workout(name="Full body C", exercises=swapped), NOW)
+    assert week.week_summary(conn, TODAY, TODAY)["lifts"]["done"] == 1
 
 
 # --- Fitbit ---------------------------------------------------------------------------------------------------------------------

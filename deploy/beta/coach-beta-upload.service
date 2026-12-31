@@ -1,0 +1,13 @@
+# Runs apart from the beta, so the beta itself never needs access to the backup bucket.
+[Unit]
+Description=Copy the beta's backups to Cloud Storage
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/coach-beta-upload.env
+ExecStart=/usr/local/lib/coach-beta/upload.sh
+ProtectHome=true
+ProtectSystem=strict
+StateDirectory=coach-beta-upload
+PrivateTmp=true
+NoNewPrivileges=true

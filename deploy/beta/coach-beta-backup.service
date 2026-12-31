@@ -1,0 +1,21 @@
+# Every person's backup, in their own folder; then upload.sh copies them to the bucket.
+[Unit]
+Description=Back up the beta's databases
+OnSuccess=coach-beta-upload.service
+
+[Service]
+Type=oneshot
+User=coachbeta
+WorkingDirectory=/srv/coach-beta/app
+EnvironmentFile=/srv/coach-beta/.env
+# Walls around the beta: it can't see /home (the real app and its data), can write only in its
+# own data folder, and can't ask Google for the server's token (which opens the backup bucket).
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/srv/coach-beta/data
+IPAddressDeny=169.254.169.254
+PrivateTmp=true
+NoNewPrivileges=true
+UMask=0077
+MemoryMax=200M
+ExecStart=/srv/coach-beta/app/.venv/bin/python -m app.backup run --reason daily

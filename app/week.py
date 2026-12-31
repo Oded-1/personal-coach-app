@@ -60,6 +60,13 @@ def matches_plan(planned_title: str, planned_names: set[str], logged_names: list
     return sum(k == kind for k in known) / len(known) >= 0.5
 
 
+def _started_from_plan(conn: sqlite3.Connection, iso: str, planned_title: str) -> bool:
+    """Tracked in the app with "Use this workout": it's the planned one, even if every machine
+    was taken and all of it got swapped. (static/track.js names it after the plan's short title.)"""
+    names = [r[0] for r in conn.execute("SELECT DISTINCT workout_name FROM strong_sets WHERE date = ? AND source = 'app'", (iso,))]
+    return any(n and n != "Workout" and planned_title.lower().startswith(n.lower()) for n in names)
+
+
 def pace(avg_speed_mps: float | None) -> str | None:
     """Meters per second → "5:29" min/km."""
     if not avg_speed_mps:
@@ -109,7 +116,8 @@ def week_summary(conn: sqlite3.Connection, day: date, today: date) -> dict:
         # A workout only counts as the planned one if it matches it: bench + fly on a
         # Legs day is a different workout, not Legs done.
         planned_names = {lift.exercise.lower() for lift in d.lifts}
-        is_match = did_lift and matches_plan(d.title, planned_names, lifted[iso]["names"])
+        is_match = did_lift and (matches_plan(d.title, planned_names, lifted[iso]["names"])
+                                 or _started_from_plan(conn, iso, d.title))
 
         if planned_lift and did_lift and not is_match:
             status = "swapped"            # trained, but not the planned session

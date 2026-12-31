@@ -1,0 +1,10 @@
+[Unit]
+Description=Beta: check for due push notifications
+
+[Timer]
+# 7 minutes off the real app's quarter hours: the small server does one thing at a time.
+OnCalendar=*:7/15
+Persistent=false
+
+[Install]
+WantedBy=timers.target

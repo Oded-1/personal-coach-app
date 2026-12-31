@@ -34,10 +34,10 @@ function newExercise(e) {
   const sets = Array.from({ length: count }, (_, i) => {
     const l = last[Math.min(i, last.length - 1)];
     const kg = e.weight_kg ?? l?.weight_kg ?? "";
-    return { kg: kg === 0 ? "" : kg, reps: e.first_reps ?? l?.reps ?? "", done: false };
+    return { kg: kg === 0 ? "" : kg, reps: e.first_reps ?? l?.reps ?? 10, done: false };
   });
-  const plan = e.sets ? `Plan ${e.sets} × ${range(e.reps)}${e.weight_kg != null ? ` · ${e.weight_kg} kg` : ""}` : "";
-  return { name: e.name, plan, notes: e.notes || "", last: lastText(last), swaps: e.swaps || [], sets };
+  const plan = e.sets ? `Plan ${doseText(e)}${e.weight_kg != null ? ` · ${e.weight_kg} kg` : ""}` : "";
+  return { name: e.name, plan, notes: e.notes || "", last: lastText(last), swaps: e.swaps || [], reps: e.first_reps, sets };
 }
 
 // --- starting --------------------------------------------------------------------------------------
@@ -71,7 +71,7 @@ function drawStart() {
   const sheet = openSheet({
     title: p.length ? shortTitle(trackData.title) : "Track workout",
     body: p.length ? `<p class="footnote secondary">Today's plan. You can swap, add or remove anything after you start.</p>
-      <ul class="tk-plan">${p.map((e) => `<li><span>${esc(e.name)}</span><span class="secondary">${e.sets} × ${esc(range(e.reps))}</span></li>`).join("")}</ul>`
+      <ul class="tk-plan">${p.map((e) => `<li><span>${esc(e.name)}</span><span class="secondary">${doseText(e)}</span></li>`).join("")}</ul>`
       : `<p>No exercises planned for today. Start empty and add what you do.</p>`,
     foot: `${p.length ? `<button class="button filled large" type="button" data-use>Use this workout</button>` : ""}
       <button class="button large${p.length ? "" : " filled"}" type="button" data-empty>${p.length ? "Do something else" : "Start"}</button>
@@ -264,7 +264,7 @@ function pickExercise(index) {
   });
   const q = sheet.querySelector("#tk-q"), list = sheet.querySelector("#tk-list");
   const choose = (name) => {
-    const e = newExercise(all.find((x) => x.name.toLowerCase() === name.toLowerCase()) || { name });
+    const e = newExercise({ ...(all.find((x) => x.name.toLowerCase() === name.toLowerCase()) || { name }), first_reps: swapping?.reps });
     if (swapping) {
       // Same number of sets as planned; what you already ticked on the old one stays, on the old one.
       const done = swapping.sets.filter((s) => s.done);

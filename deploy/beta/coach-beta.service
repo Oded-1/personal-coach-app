@@ -1,0 +1,31 @@
+# The friends-and-family version (https://coachbeta.oded.app). Separate from coach.service in
+# everything: Linux user, folder, port, keys, databases. Installed by deploy/beta/server.sh.
+[Unit]
+Description=Personal coach app, beta with accounts
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=coachbeta
+WorkingDirectory=/srv/coach-beta/app
+EnvironmentFile=/srv/coach-beta/.env
+# Walls around the beta: it can't see /home (the real app and its data), can write only in its
+# own data folder, and can't ask Google for the server's token (which opens the backup bucket).
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/srv/coach-beta/data
+IPAddressDeny=169.254.169.254
+PrivateTmp=true
+NoNewPrivileges=true
+UMask=0077
+ExecStart=/srv/coach-beta/app/.venv/bin/python -m app.main
+Restart=always
+RestartSec=10
+SuccessExitStatus=143
+# If memory gets short, the beta goes first; the real app keeps running.
+MemoryMax=300M
+OOMScoreAdjust=500
+CPUWeight=50
+
+[Install]
+WantedBy=multi-user.target

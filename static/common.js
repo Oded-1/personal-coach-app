@@ -338,6 +338,9 @@ function metaHtml(day) {
   return parts.length ? `<div class="meta">${parts.join("")}</div>` : "";
 }
 
+// "3 × 10–12". A hold (plank) is written as 1 rep with the seconds in the note: "2 sets".
+const doseText = (l) => (ACCOUNTS && String(l.reps) === "1" ? `${l.sets} set${l.sets === 1 ? "" : "s"}` : `${l.sets} × ${esc(range(l.reps))}`);
+
 // "under 145" is a heart rate; "easy, you can talk" (for people without a watch) isn't.
 const heartText = (t) => (/\d/.test(t) ? `HR ${esc(t)}` : esc(t));
 
@@ -356,7 +359,7 @@ function dayHtml(day) {
           ${sub.length ? `<div class="ex-sub">${sub.join(" · ")}</div>` : ""}
         </div>
         <div class="ex-dose">
-          <div class="sets">${l.sets} × ${esc(range(l.reps))}</div>
+          <div class="sets">${doseText(l)}</div>
           ${l.weight_kg != null ? `<div class="kg">${l.weight_kg} kg</div>` : ""}
         </div>
       </li>`;

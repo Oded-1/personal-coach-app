@@ -1160,6 +1160,7 @@ textarea.note-input { height: auto; padding: 12px 14px; line-height: 1.4; resize
 .flow-h small { font-size: 13px; font-weight: 400; color: var(--secondary); }
 .flow-note { margin: 12px 4px 0; font-size: 14px; line-height: 1.4; color: var(--secondary); }
 .flow-gap { margin-top: 12px; }
+#plan { margin-top: 20px; }
 .flow-foot { margin-top: 28px; }
 .points { list-style: none; margin: 28px 0 0; padding: 0; display: grid; gap: 22px; }
 .points li { display: flex; gap: 14px; }

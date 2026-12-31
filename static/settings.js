@@ -399,6 +399,7 @@ async function loadBackup() {
     $("backup-downloaded").textContent = whenText(b.downloaded_at);
     $("backup-footer").textContent = b.automatic
       ? "Everything is backed up every night at 04:00 and before every update, and kept for 30 days. Download your own copy now and then too."
+      : ACCOUNTS ? "Everything is backed up every night and kept for 30 days. You can download your own copy too."
       : "Each backup has everything. On your Mac, backups only happen when you press the button; on the server they run every night.";
   } catch { /* optional */ }
 }
@@ -552,7 +553,7 @@ async function loadAccounts() {
 
 function drawPeople(r) {
   $("people").innerHTML = r.people.map((p) => `<div class="row${p.active ? "" : " person-off"}"><div><div>${esc(p.name)}</div>
-      <div class="footnote secondary">${esc(p.email)}<br>${p.last_seen ? timeAgo(p.last_seen, "Here ") : "Hasn't logged in yet"} · AI $${p.ai_cost_usd.toFixed(2)} this month</div></div>
+      <div class="footnote secondary">${esc(p.email)}<br>${p.last_seen ? `Last here ${niceDate(p.last_seen.slice(0, 10))}` : "Hasn't logged in yet"} · AI $${p.ai_cost_usd.toFixed(2)} this month</div></div>
       ${p.owner ? "" : `<button class="button" type="button" data-person="${p.id}" data-on="${p.active}">${p.active ? "Switch off" : "Switch on"}</button>`}</div>`).join("")
     + '<button class="row row-button" type="button" id="person-add">Add somebody…</button>';
   $("people-footer").textContent = `Everyone has their own data; you only see this list. Budget: $${r.limit_usd.toFixed(2)} of AI per person a month. A new person also has to be let in at Cloudflare.`
