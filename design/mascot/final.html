@@ -35,16 +35,17 @@ float bulge(float l){return 1.+PA.z*max(0.,1.-l*l/.72);}
 float head(vec3 p){float l=length(p.yz),f=bulge(l),e=hex2(p.zy,.85,PA.x),x=p.x/f;
  vec2 d=vec2(e,abs(x)-PA.w)+PA.y;float v=min(max(d.x,d.y),0.)+length(max(d,0.))-PA.y;
  float an=atan(p.y,p.z);float side=sign(p.x)*.7;
- // small ripples right at the seam
- v+=PB.w*(sin(an*19.+2.*sin(an*3.))*.6+.4*sin(an*31.+1.))*smoothstep(.24,.03,abs(p.x))*smoothstep(.55,.8,l);
- // long soft creases that run from the seam out over the balloon, each one a different length; the face stays smooth
- float w1=an*7.+1.2*sin(an*3.+side)+side,w2=an*17.+1.3*sin(an*2.-side)+2.*side,far=.62+.10*sin(an*5.+side*3.)+.06*sin(an*7.+1.);
- float c1=pow(1.-abs(sin(w1)),2.2)*(.35+.65*smoothstep(-.6,.7,sin(an*4.+side*2.))),c2=pow(1.-abs(sin(w2*.5+an*.5)),3.)*smoothstep(.1,.9,sin(an*3.-side));
- v+=PB.w*(1.25*c1+.4*c2)*smoothstep(far-.1,far+.2,l)*(1.-.35*smoothstep(.25,.03,abs(p.x)));
+ // Puffy folds: the skin is pinched along a crease and swells between two of them. Big folds reach far out,
+ // and split in two close to the seam. The spacing, length and depth are uneven, like on a real balloon.
+ float th=an+.15*sin(an*2.+side*2.)+.10*sin(an*3.-side*3.+1.)+.03*sin(an*5.+side)+.035*sin(l*9.+an*2.);
+ float A=sqrt(pow(sin(th*7.),2.)+.02),B=sqrt(pow(sin(th*14.),2.)+.05);
+ float far=.50+.10*sin(an*2.+side*4.)+.09*sin(an*5.+side);
+ float tA=smoothstep(far,.9,l),tB=smoothstep(.74,.92,l),D=clamp(.62+.30*sin(an*3.+side*3.)+.22*sin(an*7.-side*2.+.6),.18,1.);
+ v+=PB.w*((1.-A)*tA*D+(1.-B)*tB*.38);
  if(PB.z>0.){vec2 m=vec2(max(e-.035,0.),max(abs(p.x)-.004,0.));v=sm(v,length(m)-.014,.03);}
- return v/mix(1.,f,.6);}
+ return .85*v/mix(1.,f,.6);}
 V map(vec3 p){V s=V(9.,vec3(1),.4,0.);p=ry(p,.93);float C=.98+PA.w*(1.+PA.z)*.12;
- float an=atan(p.y,p.z);add(s,cap(p,vec3(-.7,0,0),vec3(.7,0,0),PB.x)+PB.w*.5*sin(an*16.)*smoothstep(.1,.35,abs(p.x)),GRIP,.01,PB.y);
+ float an=atan(p.y,p.z);add(s,cap(p,vec3(-.7,0,0),vec3(.7,0,0),PB.x)+.016*(1.-sqrt(pow(sin(an*6.+.4*sin(an*2.)),2.)+.03))*smoothstep(.0,.4,abs(p.x)),GRIP,.01,PB.y);
  vec3 a=vec3(abs(p.x)-(C-PA.w*(1.+PA.z)-.01),p.yz);vec2 w=vec2(length(a.yz)-PB.x-.13,abs(a.x)-.09)+.07;add(s,min(max(w.x,w.y),0.)+length(max(w,0.))-.07,GRIP,.03,PB.y);
  add(s,head(p+vec3(C,0,0)),FRONT,.015,PB.y);add(s,head(p-vec3(C,0,0)),BACK,.015,PB.y);
  if(p.x<-C-.2){vec2 m=vec2(p.z,p.y+.09);float v=abs(length(m)-.17),e=length(vec2(abs(m.x)-.17,m.y))-.028;v=m.y>0.?e:v-.028;s.c=mix(s.c,FACE,smoothstep(.005,-.005,v));}
@@ -87,10 +88,10 @@ vec3 trace(vec3 o,vec3 d){vec3 T=vec3(1),C=vec3(0),bg=BG*BG;bool mir=true;
 void main(){vec3 S=vec3(0);ivec2 ip=ivec2(gl_FragCoord.xy);sd=uint(ip.x)*1973u+uint(ip.y)*9277u+77u+uint(PASS)*26699u;
  vec3 ro=vec3(0,2.9,8.1),ta=vec3(0,-.05,0),f=normalize(ta-ro),r=normalize(cross(f,vec3(0,1,0))),up=cross(r,f);
  for(int i=0;i<SPP;i++){vec2 u=(gl_FragCoord.xy+vec2(rnd(),rnd())-.5-.5*R)/R.y;S+=min(trace(ro,normalize(f*2.22+r*u.x+up*u.y)),vec3(6));}
- S/=float(SPP);S*=.8;float l=max(S.x,max(S.y,S.z));S=mix(S,S*(1.+.0*l),1.);
+ S/=float(SPP);S*=.735;float l=max(S.x,max(S.y,S.z));S=mix(S,S*(1.+.0*l),1.);
  vec3 k=S;k=mix(k,1.-exp(-(k-.6)/.4)*.4*1.,step(.6,k));      // bright parts roll off softly instead of clipping
  k=mix(S,k,step(.6,S));O=vec4(pow(clamp(k,0.,1.),vec3(1./2.05)),1);}`;
-const Q0=new URLSearchParams(location.search);const hx=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255),K=["#7cc6ff","#7cc6ff","#ffffff","#12305c"],L=[["Final","",[.235,.3,.21,.42],[.305,.82,1,.0125]]],W=L.map(l=>[l[0],l[1],...K]),
+const Q0=new URLSearchParams(location.search);const hx=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255),K=["#7cc6ff","#7cc6ff","#ffffff","#12305c"],L=[["Final","",[.235,.33,.24,.42],[.305,.82,1,.05]]],W=L.map(l=>[l[0],l[1],...K]),
  NAMES=W.map(w=>w[0]),BGS=[Q0.get('dark')?[.13,.135,.15]:[.95,.965,.99]],Q=new URLSearchParams(location.search),N=+Q.get("n")||900,SPP=+Q.get("spp")||48,TILE=100;
 const gl=Object.assign(document.createElement("canvas"),{width:N,height:N}),g=gl.getContext("webgl2",{preserveDrawingBuffer:true});
 async function look(i){const sh=(t,s)=>{const x=g.createShader(t);g.shaderSource(x,s);g.compileShader(x);if(!g.getShaderParameter(x,g.COMPILE_STATUS))throw Error(g.getShaderInfoLog(x));return x},p=g.createProgram();
