@@ -114,7 +114,7 @@ def check_limit(today: date | None = None) -> None:
     first = (today or date.today()).replace(day=1)
     conn = db.connect()
     try:
-        spent = conn.execute("SELECT SUM(cost_usd) FROM ai_usage WHERE created_at >= ?", (first.isoformat(),)).fetchone()[0] or 0
+        spent = conn.execute("SELECT SUM(cost_usd) FROM ai_usage WHERE created_at >= ?", (_start_of(first),)).fetchone()[0] or 0
     finally:
         conn.close()
     if spent >= limit_usd():
@@ -128,11 +128,16 @@ _SUMS = ("COUNT(*) AS calls, SUM(input_tokens + cached_tokens) AS input, SUM(out
          "SUM(cost_usd) AS cost, AVG(seconds) AS seconds")
 
 
+def _start_of(day: date) -> str:
+    """Midnight here, the way created_at is saved (UTC): a call at 00:30 on the 1st is this month's."""
+    return datetime.combine(day, datetime.min.time()).astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
 def totals(conn: sqlite3.Connection, since: date) -> dict:
     """Everything since a day: in all, and per kind."""
     start = since.isoformat()
     kinds = [dict(r) for r in conn.execute(
-        f"SELECT kind, {_SUMS} FROM ai_usage WHERE created_at >= ? GROUP BY kind ORDER BY SUM(input_tokens + cached_tokens) DESC", (start,))]
+        f"SELECT kind, {_SUMS} FROM ai_usage WHERE created_at >= ? GROUP BY kind ORDER BY SUM(input_tokens + cached_tokens) DESC", (_start_of(since),))]
     return {"since": start, "calls": sum(k["calls"] for k in kinds),
             "tokens": sum(k["input"] + k["output"] for k in kinds),
             "cost_usd": round(sum(k["cost"] or 0 for k in kinds), 2), "kinds": kinds}

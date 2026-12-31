@@ -271,7 +271,7 @@ def _leave_behind() -> None:
 
 
 def _make_database(person_id: str) -> None:
-    from app import db                                      # here, because db.py imports this file
+    from app import db, usda                                # here, because db.py imports this file
     folder = person_dir(person_id)
     folder.mkdir(parents=True, exist_ok=True)
     folder.chmod(0o700)
@@ -279,6 +279,7 @@ def _make_database(person_id: str) -> None:
         conn = db.connect()
         try:
             _copy_foods(conn)
+            usda.ensure(conn)
         finally:
             conn.close()
 

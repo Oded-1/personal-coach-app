@@ -317,6 +317,8 @@ body.selecting .page { padding-bottom: calc(var(--tabbar) + 130px + env(safe-are
 .hint-row .button { height: 44px; }
 .copy-meal .copy-link, .pi-when .copy-link { min-height: 44px; }
 
+/* Two lines for a food's name in the search: "Shnitzel, chicken breast, baked" and "…, fried" have to look different. */
+.res .res-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow: hidden; }
 /* ---------- friends and family ---------- */
 #week-section[hidden], .g-tip[hidden], .e-again[hidden] { display: none; }
 /* the message itself is a button (go to that food), Undo stays next to it */

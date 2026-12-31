@@ -268,7 +268,7 @@ def test_food_table_is_shared_but_nothing_personal(tmp_path, monkeypatch):
     p = accounts.add(DANA, "Dana")
     with accounts.as_person(p["id"]):
         conn = db.connect()
-        assert [tuple(r) for r in conn.execute("SELECT name, serving_g FROM foods")] == [("אורז", None)]
+        assert [tuple(r) for r in conn.execute("SELECT name, serving_g FROM foods WHERE source != 'usda'")] == [("אורז", None)]
         conn.close()
 
 

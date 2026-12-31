@@ -46,7 +46,7 @@ const remembered = (k) => { try { return localStorage.getItem(k) === "1"; } catc
 const readsHebrew = () => remembered("reads-hebrew") || (navigator.languages || []).some((l) => /^(he|iw)\b/i.test(l));
 const noticeHebrew = (text) => { if (ACCOUNTS && HEBREW.test(text || "")) remember("reads-hebrew"); };
 const foodName = (f) => (ACCOUNTS && f.name_en && HEBREW.test(f.name) && !readsHebrew() ? f.name_en : f.name);
-const otherName = (f) => (ACCOUNTS && f.name_en && f.name_en !== f.name ? (foodName(f) === f.name ? f.name_en : f.name) : "");
+const otherName = (f, typed = "") => (ACCOUNTS && f.name_en && f.name_en !== f.name ? (nameFor(f, typed) === f.name ? f.name_en : f.name) : "");
 
 // Portions come in Hebrew only ("פרוסה", "ביצה בינונית"): say the common words in English.
 const UNIT_WORDS = { "כוס": "cup", "כף": "tablespoon", "כפית": "teaspoon", "פרוסה": "slice", "גביע": "tub", "קופסה": "can", "קופסא": "can",
@@ -675,12 +675,15 @@ function wireStepper(root, onChange) {
   return set;
 }
 
+// Most foods have a Hebrew and an English name: show the one in the language I'm typing.
+const nameFor = (f, typed) => (HEBREW.test(typed) ? f.name : f.name_en && /[a-z]/i.test(typed) ? f.name_en : foodName(f));
+
 const badge = (source) => {
   if (ACCOUNTS) {                                // only what changes how far you'd trust the number
     const text = { label: "Yours", custom: "Yours", mine: "Yours", ai: "Estimate" }[source];
     return text ? `<span class="badge ${source === "ai" ? "ai" : ""}">${text}</span>` : "";
   }
-  const map = { tzameret: "IL DB", off: "OFF", label: "Label", custom: "Mine", mine: "Mine", db: "DB", ai: "AI" };
+  const map = { tzameret: "IL DB", usda: "US DB", off: "OFF", label: "Label", custom: "Mine", mine: "Mine", db: "DB", ai: "AI" };
   return `<span class="badge ${source === "ai" ? "ai" : ""}">${map[source] || esc(source || "")}</span>`;
 };
 
@@ -698,7 +701,7 @@ function openGrams({ food, source, from, onBack }) {
     onDismiss: onBack,
     body: `
       <div class="g-food">
-        <div class="g-name" dir="auto">${esc(foodName(food))}</div>
+        <div class="g-name" dir="auto">${esc(food.shown || foodName(food))}</div>
         <div class="g-sub">${sub.map(esc).join(" · ")}</div>
       </div>
       ${stepperHtml(g)}
@@ -759,9 +762,9 @@ function openGrams({ food, source, from, onBack }) {
   }
   sheet.querySelector("#g-add").onclick = (e) => busy(e.currentTarget, async () => {
     const entry = food.id
-      ? { food_id: food.id, grams: g, source, ...(ACCOUNTS ? { name: foodName(food) } : {}) }
+      ? { food_id: food.id, grams: g, source, ...(ACCOUNTS ? { name: food.shown || foodName(food) } : {}) }
       : { name: food.name, grams: g, ...forGrams(food, g), source };
-    await logEntries([entry], `Logged ${iso(ACCOUNTS ? shorten(foodName(food)) : food.name)} · ${r0(g)} g`, meal);
+    await logEntries([entry], `Logged ${iso(ACCOUNTS ? shorten(food.shown || foodName(food)) : food.name)} · ${r0(g)} g`, meal);
     closeSheet(sheet);
   }).catch(() => {});                             // logEntries already said what went wrong
 }
@@ -928,8 +931,8 @@ function openSearch({ onPick = null, onBack = null, initial = "", title = "Swap 
         <button class="row res" type="button" data-i="${i}">
           ${foodIcon(f.name)}
           <div class="res-main">
-            <div class="res-name" dir="auto">${esc(foodName(f))}</div>
-            <div class="res-sub">${f.brand ? `<span dir="auto">${esc(f.brand)}</span>${badge(f.source) ? " · " : ""}` : otherName(f) ? `<span dir="auto">${esc(otherName(f))}</span>` : ""}${badge(f.source)}</div>
+            <div class="res-name" dir="auto">${esc(nameFor(f, text))}</div>
+            <div class="res-sub">${f.brand ? `<span dir="auto">${esc(f.brand)}</span>${badge(f.source) ? " · " : ""}` : otherName(f, text) ? `<span dir="auto">${esc(otherName(f, text))}</span>` : ""}${badge(f.source)}</div>
           </div>
           <div class="res-nums"><div>${r0(f.kcal)}<small> kcal</small></div><div class="res-p">${Math.round(f.protein * 10) / 10} ${PROTEIN}</div></div>
         </button>`).join("")}</div><p class="results-hint footnote secondary">Per 100 g.</p>`
@@ -940,7 +943,7 @@ function openSearch({ onPick = null, onBack = null, initial = "", title = "Swap 
         b.onclick = () => {
           const f = foods[+b.dataset.i];
           if (onPick) onPick(f);
-          else openGrams({ food: f, source: "search", onBack: () => openSearch({ initial: text }) });
+          else openGrams({ food: { ...f, shown: nameFor(f, text) }, source: "search", onBack: () => openSearch({ initial: text }) });
         };
       });
     } catch (err) {

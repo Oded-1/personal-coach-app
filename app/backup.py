@@ -43,9 +43,9 @@ from app import accounts, db
 # Tables that only this app has. Garmin/Strong tables are in the .db.gz copy, but they
 # can also be pulled from Garmin or re-exported from Strong, so the JSON skips them.
 PERSONAL_TABLES = ["coach_runs", "plans", "checkins", "bodyweight", "coach_notes", "training_blocks", "food_entries", "foods"]
-# Rows to skip in the readable JSON: the ~4,600 Tzameret foods can be imported again any
-# time (python -m app.fooddb import-tzameret); my own foods (label, custom, barcode hits) can't.
-ROW_FILTERS = {"foods": "WHERE source != 'tzameret'"}
+# Rows to skip in the readable JSON: the public lists can be imported again any time
+# (python -m app.fooddb import-tzameret; app/usda.py does it by itself); my own foods (label, custom, barcode hits) can't.
+ROW_FILTERS = {"foods": "WHERE source NOT IN ('tzameret', 'usda')"}
 # Columns that hold JSON text: decoded in the JSON backup so it's readable, not "{\"a\":..."
 JSON_COLUMNS = {"response_json", "plan_json", "units"}
 # Never write secrets into the readable file. (The Garmin token is short-lived anyway.)
