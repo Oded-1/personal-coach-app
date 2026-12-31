@@ -22,7 +22,7 @@
     </header>
 
     <!-- First-run checklist: only shown until everything is set up -->
-    <section class="section reveal" id="setup-section" hidden style="--i: 1">
+    <section class="section reveal solo" id="setup-section" hidden style="--i: 1">
       <h2 class="section-header">Set up</h2>
       <div class="card" id="setup"></div>
       <p class="section-footer">This list disappears once everything's done.</p>
@@ -34,7 +34,31 @@
       <p class="section-footer">What your coach remembers. Every plan follows it. Your coach adds notes when you tell it something that matters; tap a note to change or remove it.</p>
     </section>
 
-    <section class="section reveal" style="--i: 2">
+    <!-- With accounts only: your watch, your answers from the setup, and (for the owner) who has an account -->
+    <section class="section reveal for-accounts" style="--i: 2" id="watch">
+      <h2 class="section-header">Your watch</h2>
+      <div class="card" id="watches"><div class="padded"><span class="skeleton"></span></div></div>
+      <p class="section-footer">One watch at a time. It brings in sleep, heart rate, steps and runs, and this app can only read them.</p>
+    </section>
+
+    <section class="section reveal for-accounts" style="--i: 2">
+      <h2 class="section-header">About you</h2>
+      <div class="card">
+        <a class="row row-button" href="/welcome?edit=1"><span>Change my goal, days, equipment…</span><span class="value">›</span></a>
+        <label class="row" id="doctor-row" hidden><span>My doctor said training is fine</span><input type="checkbox" class="toggle" data-pref="doctor_ok"></label>
+        <label class="row"><span>Track what I eat</span><input type="checkbox" class="toggle" data-pref="track_food"></label>
+        <label class="row"><span>I log workouts in the Strong app</span><input type="checkbox" class="toggle" data-pref="uses_strong"></label>
+      </div>
+      <p class="section-footer">Your coach plans from these answers. Tell it in the Coach tab when something changes for a short time.</p>
+    </section>
+
+    <section class="section reveal for-owner" style="--i: 2" id="people-section">
+      <h2 class="section-header">People</h2>
+      <div class="card" id="people"><div class="padded"><span class="skeleton"></span></div></div>
+      <p class="section-footer" id="people-footer"></p>
+    </section>
+
+    <section class="section reveal strong-only" style="--i: 2">
       <h2 class="section-header">Strong workouts</h2>
       <div class="card">
         <div class="stats">
@@ -54,7 +78,7 @@
       <p class="section-footer" id="strong-caption">In Strong: Settings → Export Data (turn on notes so your coach can read them). Re-uploading is always safe: the newest export replaces the old one. Progress (charts, PRs, stalled lifts, the coach) ignores sets before the "counts from" date; they stay saved.</p>
     </section>
 
-    <section class="section reveal" style="--i: 3">
+    <section class="section reveal solo" style="--i: 3">
       <h2 class="section-header">Garmin</h2>
       <div class="card">
         <div class="row">
@@ -66,7 +90,7 @@
       <p class="section-footer">Syncs by itself when you open the app, if the last sync is over 2 hours old.</p>
     </section>
 
-    <section class="section reveal" style="--i: 4">
+    <section class="section reveal solo" style="--i: 4">
       <h2 class="section-header">Watch</h2>
       <div class="card">
         <div class="row"><span>intervals.icu</span><span class="value" id="iv-key">–</span></div>
@@ -80,7 +104,7 @@
       <p class="section-footer">Your plan goes to intervals.icu, which passes it on to Garmin and your watch. Send it from the Week page, or turn on the switch.</p>
     </section>
 
-    <section class="section reveal" style="--i: 5">
+    <section class="section reveal solo" style="--i: 5">
       <h2 class="section-header">Profile</h2>
       <form class="card" id="profile-form">
         <div class="field-grid">
@@ -132,11 +156,12 @@
     <section class="section reveal" style="--i: 5">
       <h2 class="section-header">Coach</h2>
       <div class="card">
-        <div class="row"><span>Claude</span><span class="value" id="coach-state">–</span></div>
-        <div class="row"><span>Login ends</span><span class="value" id="coach-expiry">–</span></div>
+        <div class="row"><span class="solo">Claude</span><span class="for-accounts">AI coach</span><span class="value" id="coach-state">–</span></div>
+        <div class="row solo"><span>Login ends</span><span class="value" id="coach-expiry">–</span></div>
         <div class="row"><span>AI used this month</span><span class="value" id="ai-usage">–</span></div>
       </div>
-      <p class="section-footer" id="coach-footer">The coach uses your own Claude plan, only when you ask it something. The price is what it would cost if every answer were billed; on your plan it isn't.</p>
+      <p class="section-footer for-accounts">There's a monthly budget per person, so nobody gets a surprise bill.</p>
+      <p class="section-footer solo" id="coach-footer">The coach uses your own Claude plan, only when you ask it something. The price is what it would cost if every answer were billed; on your plan it isn't.</p>
     </section>
 
     <section class="section reveal" style="--i: 5">
@@ -148,10 +173,10 @@
         <button class="row row-button" id="backup-btn" type="button">Back up now</button>
         <a class="row row-button" href="/api/backup" download>Download a backup of all your data</a>
       </div>
-      <p class="section-footer" id="backup-footer">Each backup has everything: plans and their history, coach answers, check-ins, weigh-ins, your profile, Garmin and Strong data.</p>
+      <p class="section-footer" id="backup-footer">Each backup has everything: plans and their history, coach answers, check-ins, weigh-ins, your profile, watch and workout data.</p>
     </section>
 
-    <section class="section reveal" style="--i: 5" id="phone-section">
+    <section class="section reveal solo" style="--i: 5" id="phone-section">
       <h2 class="section-header">On your phone</h2>
       <div class="card">
         <div class="row"><span>Address</span><span class="value" id="lan-url">–</span></div>
@@ -159,10 +184,12 @@
       <p class="section-footer" id="lan-footer"></p>
     </section>
 
-    <footer>Your data stays on your own server. Only what a feature needs is sent out: to Claude, Gemini and intervals.icu.</footer>
+    <footer class="solo">Your data stays on your own server. Only what a feature needs is sent out: to Claude, Gemini and intervals.icu.</footer>
+    <footer class="for-accounts">Your data is kept apart from everyone else's. Only what the coach and food photos need is sent to Google's AI. <a href="/cdn-cgi/access/logout">Log out</a></footer>
   </main>
 
   <script src="/static/common.js"></script>
+  <script src="/static/devices.js"></script>
   <script src="/static/settings.js"></script>
 </body>
 </html>

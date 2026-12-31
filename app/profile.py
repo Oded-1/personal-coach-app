@@ -77,7 +77,8 @@ def get(conn: sqlite3.Connection) -> Profile:
     return blank() if accounts.enabled() else Profile()
 
 
-def save(conn: sqlite3.Connection, changes: dict) -> Profile:
+def check(conn: sqlite3.Connection, changes: dict) -> Profile:
+    """The profile with these changes, or a ProfileError. Saves nothing."""
     try:
         known = {k: v for k, v in changes.items() if k in Profile.model_fields}
         p = Profile.model_validate({**get(conn).model_dump(), **known})
@@ -86,6 +87,11 @@ def save(conn: sqlite3.Connection, changes: dict) -> Profile:
         raise ProfileError(problems)
     if p.gain_min_kg_week > p.gain_max_kg_week:
         raise ProfileError("The minimum weekly gain can't be bigger than the maximum.")
+    return p
+
+
+def save(conn: sqlite3.Connection, changes: dict) -> Profile:
+    p = check(conn, changes)
     db.kv_set(conn, KEY, p.model_dump_json())
     return p
 
@@ -180,6 +186,8 @@ def finish_setup(conn: sqlite3.Connection, answers: dict, today: date) -> Profil
         weight = float(answers.get("weight_kg"))
     except (TypeError, ValueError):
         raise ProfileError("Fill in your weight.")
+    if not 30 <= weight <= 250:                              # also refuses "nan"
+        raise ProfileError("Check your weight, in kg.")
     try:                                                     # checked before anything gets saved
         s = suggest(changes.get("sex"), years, float(changes["height_cm"]), weight, changes["goal_kind"],
                     int(changes["days_per_week"]), changes["activity"])
@@ -188,7 +196,8 @@ def finish_setup(conn: sqlite3.Connection, answers: dict, today: date) -> Profil
         raise ProfileError("One of the answers isn't right. Go back and check them.")
     food.check_targets(kcal, protein)
     changes |= {"gain_min_kg_week": s["gain_min_kg_week"], "gain_max_kg_week": s["gain_max_kg_week"], "setup_done": True}
-    bodyweight.log_weight(conn, weight, today)               # raises on a typo like 7 or 700
+    check(conn, changes)
+    bodyweight.log_weight(conn, weight, today)
     p = save(conn, changes)
     food.set_targets(conn, kcal, protein)
     hr = suggest_heart_rates(years)

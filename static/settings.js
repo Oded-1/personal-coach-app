@@ -526,6 +526,60 @@ async function loadSetup() {
   } catch { /* the checklist is optional */ }
 }
 
+// --- with accounts: watch, answers, people ----------------------------------------------------------
+
+async function loadAccounts() {
+  try {
+    const [watch, p] = await Promise.all([api("/api/devices"), api("/api/profile")]);
+    drawWatches($("watches"), watch, () => {});
+    $("doctor-row").hidden = !p.health.length;
+    document.querySelectorAll("[data-pref]").forEach((box) => {
+      box.checked = p[box.dataset.pref];
+      box.onchange = async () => {
+        try {
+          await api("/api/profile", postJson({ [box.dataset.pref]: box.checked }));
+          if (box.dataset.pref === "doctor_ok") toast(box.checked ? "Good. Ask your coach for a new plan." : "Saved");
+          else location.reload();                          // tabs and sections come and go with these
+        } catch (err) { box.checked = !box.checked; toast(err.message, "bad"); }
+      };
+    });
+    if (location.hash === "#watch") $("watch").scrollIntoView({ block: "start" });
+  } catch (err) {
+    $("watches").innerHTML = `<button class="row row-button" type="button">Couldn't load. Tap to try again</button>`;
+    $("watches").firstChild.onclick = loadAccounts;
+  }
+}
+
+function drawPeople(r) {
+  $("people").innerHTML = r.people.map((p) => `<div class="row${p.active ? "" : " person-off"}"><div><div>${esc(p.name)}</div>
+      <div class="footnote secondary">${esc(p.email)}<br>${p.last_seen ? timeAgo(p.last_seen, "Here ") : "Hasn't logged in yet"} · AI $${p.ai_cost_usd.toFixed(2)} this month</div></div>
+      ${p.owner ? "" : `<button class="button" type="button" data-person="${p.id}" data-on="${p.active}">${p.active ? "Switch off" : "Switch on"}</button>`}</div>`).join("")
+    + '<button class="row row-button" type="button" id="person-add">Add somebody…</button>';
+  $("people-footer").textContent = `Everyone has their own data; you only see this list. Budget: $${r.limit_usd.toFixed(2)} of AI per person a month. A new person also has to be let in at Cloudflare.`
+    + (r.ai_paid ? "" : " Before you add anyone: the AI key is still on Google's free version, where people at Google may read what's sent.");
+  $("people").querySelectorAll("[data-person]").forEach((b) => {
+    b.onclick = () => {
+      const on = b.dataset.on === "true";
+      if (on && !confirm("Switch this person off? They can't get in any more. Their data stays.")) return;
+      busy(b, async () => drawPeople(await api(`/api/people/${b.dataset.person}`, postJson({ active: !on })))).catch((err) => toast(err.message, "bad"));
+    };
+  });
+  $("person-add").onclick = () => {
+    const sheet = openSheet({ title: "Add somebody", guard: true,
+      body: `<input class="note-input" id="np-name" placeholder="First name" aria-label="First name" maxlength="40">
+        <input class="note-input" id="np-email" type="email" placeholder="Their email" aria-label="Their email" autocapitalize="off" autocomplete="off">
+        <p class="footnote secondary">They log in with a code sent to this email, so there's no password. Also add the email in Cloudflare.</p>`,
+      foot: `<button class="button filled large" type="button" id="np-save">Add</button>` });
+    sheet.querySelector("#np-save").onclick = (e) => busy(e.currentTarget, async () => {
+      drawPeople(await api("/api/people", postJson({ name: sheet.querySelector("#np-name").value, email: sheet.querySelector("#np-email").value })));
+      closeSheet(sheet);
+      toast("Added");
+    }).catch((err) => toast(err.message, "bad"));
+  };
+}
+
+const loadPeople = () => api("/api/people").then(drawPeople).catch((err) => { $("people").innerHTML = `<div class="row"><span class="secondary">${esc(err.message)}</span></div>`; });
+
 // --- start-up -----------------------------------------------------------------------------
 
 tabbar("settings");
@@ -549,14 +603,19 @@ $("import-download").addEventListener("click", importDownload);
 $("log-workout").addEventListener("click", () => openLogWorkout(() => { loadStrong(); loadSetup(); }));
 $("sync-btn").addEventListener("click", syncNow);
 $("iv-test").addEventListener("click", testConnection);
-loadProfile();
+if (ACCOUNTS) {
+  loadAccounts();
+  watchResult();
+  if (document.body.classList.contains("owner")) loadPeople();
+}
+if (!ACCOUNTS) loadProfile();
 loadNotes();
 loadCoach();
 loadUsage();
 loadStrong();
 loadSync();
-loadNetwork();
+if (!ACCOUNTS) loadNetwork();
 loadBackup();
 loadPush();
-loadSetup();
+if (!ACCOUNTS) loadSetup();
 onReturn(() => { loadCoach(); loadStrong(); loadSync(); loadBackup(); loadPush(); });

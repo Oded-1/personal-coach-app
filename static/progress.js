@@ -167,9 +167,14 @@ async function loadBodyweight() {
   if (data.change_7d != null) {
     const c = data.change_7d;
     const verdict = c > 0.4 ? "Faster than planned: more of it will be fat." : c >= 0.25 ? "On track." : c > 0 ? "Gaining, but slowly. Eat a bit more." : "Not gaining. Eat more.";
+    if (ACCOUNTS) { $("bw-footer").textContent = `Your weekly average changed ${c > 0 ? "+" : ""}${c.toFixed(1)} kg from last week. Days go up and down; the trend over weeks is what counts.`; return drawWeighins(data); }
     $("bw-footer").textContent = `${c > 0 ? "+" : ""}${c.toFixed(2)} kg vs last week. ${verdict} Goal: +0.25–0.4 kg a week.`;
   }
 
+  drawWeighins(data);
+}
+
+function drawWeighins(data) {
   const list = $("bw-list");
   list.innerHTML = "";
   for (const e of data.entries.slice(0, 30)) {

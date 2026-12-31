@@ -390,7 +390,7 @@ def _find_person(path: str, headers) -> tuple[dict | None, str | None]:
         return None, "That login can only send Apple Health data."
     person = by_email(email)
     if not person and email == owner_email():
-        person = add(email, email.split("@")[0].split(".")[0].title(), owner=True)
+        person = add(email, os.getenv("OWNER_NAME") or email.split("@")[0].split(".")[0].title(), owner=True)
     if not person or not person["active"]:
         return None, "You're logged in, but you don't have an account here yet. Ask the person who invited you."
     _seen(person["id"])

@@ -2,6 +2,12 @@
 
 const $ = (id) => document.getElementById(id);
 
+// The version with accounts (friends and family). The server marks <body>; without it every page
+// is the single-person app, word for word.
+const ACCOUNTS = document.body.classList.contains("accounts");
+const HAS = (what) => !document.body.classList.contains(`no-${what}`);      // "food", "strong", "watch"
+const WATCH = { garmin: "Garmin", fitbit: "Fitbit", apple: "Apple Watch" }[document.body.dataset.watch] || null;
+
 // --- icons: simple line icons as inline SVG (they take the text color) -------------
 
 const ICON_PATHS = {
@@ -54,7 +60,7 @@ document.addEventListener("gesturestart", (e) => e.preventDefault(), { passive: 
 function tabbar(current) {
   // Food took Week's spot (logging food is daily; the week plan is one tap away from Today).
   const tabs = [["today", "/", "Today"], ["food", "/food", "Food"], ["progress", "/progress", "Progress"],
-                ["coach", "/coach", "Coach"], ["settings", "/settings", "Settings"]];
+                ["coach", "/coach", "Coach"], ["settings", "/settings", "Settings"]].filter(([key]) => key !== "food" || HAS("food"));
   const nav = document.createElement("nav");
   nav.className = "tabbar";
   nav.setAttribute("aria-label", "Main");
@@ -328,9 +334,12 @@ function metaHtml(day) {
                `<span class="pill">${s.sets} sets</span>`,
                `<span class="pill">~${s.minutes} min</span>`);
   }
-  for (const r of s.runs) parts.push(`<span class="pill blue">${r.kind === "easy" ? "Easy run" : "Tempo run"}</span>`);
+  for (const r of s.runs) parts.push(`<span class="pill blue">${ACCOUNTS ? esc(r.title) : r.kind === "easy" ? "Easy run" : "Tempo run"}</span>`);
   return parts.length ? `<div class="meta">${parts.join("")}</div>` : "";
 }
+
+// "under 145" is a heart rate; "easy, you can talk" (for people without a watch) isn't.
+const heartText = (t) => (/\d/.test(t) ? `HR ${esc(t)}` : esc(t));
 
 // The day's body: exercise table, runs and notes. The Today page and every day on
 // the Week page use this, so a workout always looks the same everywhere.
@@ -339,7 +348,7 @@ function dayHtml(day) {
   if (day.lifts.length) {
     parts.push('<ul class="exercises">' + day.lifts.map((l) => {
       const sub = [];
-      if (l.effort === "last_set_failure") sub.push('<span class="effort">Last set to failure</span>');
+      if (l.effort === "last_set_failure" && !ACCOUNTS) sub.push('<span class="effort">Last set to failure</span>');
       if (l.notes) sub.push(esc(l.notes));
       return `<li>
         <div>
@@ -352,13 +361,14 @@ function dayHtml(day) {
         </div>
       </li>`;
     }).join("") + "</ul>");
+    if (ACCOUNTS) parts.push(`<p class="day-note">${document.body.classList.contains("experienced") ? "Make the last set of each exercise a hard one." : "Stop each set while you could still do 2 or 3 more."}</p>`);
   }
   day.runs.forEach((r, n) => {
     parts.push(`<div class="run" data-run="${n}">
       <div class="run-icon">${icon("run", 20)}</div>
       <div>
         <div class="run-title">${esc(r.title)}</div>
-        <div class="run-specs">${r.duration_min} min · HR ${esc(r.heart_rate)}</div>
+        <div class="run-specs">${r.duration_min} min · ${heartText(r.heart_rate)}</div>
         ${r.blocks && r.blocks.length ? runStepsHtml(r.blocks) : `<div class="run-details">${esc(r.details)}</div>`}
       </div>
     </div>`);

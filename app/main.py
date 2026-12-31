@@ -22,7 +22,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
-from app import (accounts, apple_health, backup, blocks, bodyweight, checkins, coach, db, devices, fitbit, food, food_health, fooddb, garmin, intervals,
+from app import (accounts, apple_health, backup, blocks, bodyweight, checkins, coach, db, devices, fitbit, food, gemini_coach, food_health, fooddb, garmin, intervals,
                  notebook, notify, plan, problems, profile, progress, readiness, strong, tracker, usage, week, zones)
 
 # Read settings/secrets from .env into environment variables.
@@ -77,7 +77,22 @@ def page(name: str) -> HTMLResponse | RedirectResponse:
         f = STATIC_DIR / m.group(1)
         return f'"/static/{m.group(1)}?v={f.stat().st_mtime_ns:x}"' if f.exists() else m.group(0)
     html = re.sub(r'"/static/([\w.-]+\.(?:js|css))"', stamp, (STATIC_DIR / name).read_text(encoding="utf-8"))
+    if accounts.enabled():
+        html = html.replace("<body>", _body_tag(), 1)
     return HTMLResponse(html, headers={"Cache-Control": "no-cache"})     # always ask for the newest page
+
+
+def _body_tag() -> str:
+    """What the pages have to know before they draw, as classes: style.css and the scripts show
+    or hide things by them. No personal details, only an id and which parts are in use."""
+    conn = db.connect()
+    try:
+        p, device = profile.get(conn), devices.connected(conn)
+    finally:
+        conn.close()
+    names = ["accounts"] + ["no-food"] * (not p.track_food) + ["no-strong"] * (not p.uses_strong) + ["no-watch"] * (not device)
+    names += ["owner"] * accounts.current_person()["owner"] + ["experienced"] * (p.experience == "experienced")
+    return f'<body class="{" ".join(names)}" data-me="{accounts.current_id()}" data-watch="{device or ""}">'
 
 
 def _setup_done() -> bool:
@@ -1523,7 +1538,9 @@ def get_setup():
     conn = db.connect()
     try:
         return {"name": accounts.current_person()["name"], "draft": profile.draft(conn), "goals": profile.GOALS,
-                "health": profile.HEALTH, "watch": devices.status(conn), "setup_done": profile.get(conn).setup_done}
+                "health": profile.HEALTH, "watch": devices.status(conn), "setup_done": profile.get(conn).setup_done,
+                "ai_paid": gemini_coach.paid(), "ai_ready": gemini_coach.available()["ready"], "owner_name": next((p["name"] for p in accounts.people() if p["owner"]), "the owner"),
+                "has_plan": conn.execute("SELECT 1 FROM plans LIMIT 1").fetchone() is not None}
     finally:
         conn.close()
 
@@ -1619,7 +1636,7 @@ def _people() -> dict:
             finally:
                 conn.close()
         out.append({**p, "ai_cost_usd": cost})
-    return {"people": out, "limit_usd": usage.limit_usd()}
+    return {"people": out, "limit_usd": usage.limit_usd(), "ai_paid": gemini_coach.paid()}
 
 
 @app.get("/api/people")
@@ -1708,7 +1725,8 @@ def fitbit_callback(code: str | None = None, state: str | None = None):
         return refused
     conn = db.connect()
     try:
-        back = "/settings" if profile.get(conn).setup_done else "/welcome"
+        has_plan = conn.execute("SELECT 1 FROM plans LIMIT 1").fetchone()
+        back = "/settings" if has_plan else "/welcome"           # still in the setup, or later
         try:
             fitbit.finish(conn, code, state)
         except fitbit.FitbitError as e:

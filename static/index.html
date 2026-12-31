@@ -74,18 +74,18 @@
           <span class="unit">kg</span>
           <button class="button filled" type="submit">Save</button>
         </form>
-        <div class="row">
-          <span>Garmin</span>
+        <div class="row watch-only">
+          <span id="watch-name">Garmin</span>
           <span class="value footnote" id="sync-status">&nbsp;</span>
           <button id="sync-btn" class="button" type="button"></button>
         </div>
-        <button class="row row-button" id="log-workout" type="button">Add a workout from Strong…</button>
+        <button class="row row-button strong-only" id="log-workout" type="button">Add a workout from Strong…</button>
       </div>
       <p class="section-footer" id="weigh-footer">Weigh in each morning, before eating.</p>
     </section>
 
     <!-- 2b. Food today: kcal + protein vs target. Tapping the card opens the Food tab. -->
-    <section class="section reveal" style="--i: 2">
+    <section class="section reveal food-only" style="--i: 2">
       <h2 class="section-header">Food</h2>
       <div class="card food-today" id="food-card" role="link" tabindex="0" aria-label="Open Food">
         <div class="progress-rows" id="food-rows"><span class="skeleton"></span></div>
@@ -126,6 +126,7 @@
   </main>
 
   <script src="/static/common.js"></script>
+  <script src="/static/track.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

@@ -14,6 +14,9 @@ const QUICK = [
   "What should I focus on this week?",
 ];
 
+if (ACCOUNTS) QUICK.splice(0, QUICK.length, "I only have 20 minutes today", "Something hurts", "How am I doing?",
+  "A machine is always taken, what else?", ...(HAS("food") ? ["Am I eating enough?"] : []), "Move my workouts to other days");
+
 const VERDICT = { on_track: "On track", mixed: "Mixed", off_track: "Off track" };
 
 // --- status: review day, freshness, the review button --------------------------------------------
@@ -30,11 +33,13 @@ function drawStatus(s, runs) {
 
   // Saturday checklist
   const reviewedToday = runs.some((r) => r.kind === "review" && r.status === "done" && r.created_at.slice(0, 10) === today);
+  const last = f.last_logged_workout;
   const synced = f.hours_since_garmin_sync != null && f.hours_since_garmin_sync < 3 && f.last_night_synced;
   const uploaded = f.days_since_strong_import === 0;
   $("review-day-section").hidden = !s.is_saturday;
   if (s.is_saturday) {
-    $("review-steps").innerHTML =
+    $("review-steps").innerHTML = ACCOUNTS ? step(!!last, last ? `Last workout in the app: ${niceDate(last)}` : 'Log your workouts on <a href="/">Today</a>') +
+      step(reviewedToday, reviewedToday ? "Weekly review done" : "Run your weekly review below") :
       step(synced, synced ? "Garmin synced" : `Sync Garmin <a href="#" id="step-sync">Sync now</a>`) +
       step(uploaded, uploaded ? "Strong uploaded today" : `Upload today's Strong export in <a href="/settings">Settings</a>`) +
       step(reviewedToday, reviewedToday ? "Weekly review done" : "Run your weekly review below");
@@ -60,14 +65,19 @@ function drawStatus(s, runs) {
     `<div class="row"><span class="label-col"><span class="dotmark ${level}"></span>${label}</span><span class="value">${value}</span></div>`;
   const gh = f.hours_since_garmin_sync;
   const strongDays = f.strong_last_workout ? Math.round((Date.now() - new Date(f.strong_last_workout + "T12:00:00")) / 86400000) : null;
-  $("fresh").innerHTML =
+  const ago = last ? Math.round((Date.now() - new Date(last + "T12:00:00")) / 86400000) : null;
+  $("fresh").innerHTML = ACCOUNTS ? row(s.ready ? "" : "bad", "Coach", s.ready ? "Ready" : "Not ready") +
+    (f.watch ? row(f.last_night_synced ? "" : "warn", f.watch, f.last_night_synced ? "Last night is in" : f.latest_night ? `Latest night: ${niceDate(f.latest_night)}` : "Nothing yet")
+      : row("warn", "Watch", '<a href="/settings#watch">Connect one</a>')) +
+    row(ago == null || ago > 7 ? "warn" : "", "Workouts", last ? `Latest ${niceDate(last)}` : "None yet") +
+    row(f.weighins_last_7_days >= 2 ? "" : "warn", "Weigh-ins", `${f.weighins_last_7_days} in the last 7 days`) :
     row(s.ready ? "" : "bad", "Coach", s.ready ? "Ready" : "Not set up") +
     row(gh == null || gh > 24 ? "bad" : gh > 6 ? "warn" : "", "Garmin", f.garmin_last_sync ? timeAgo(f.garmin_last_sync, "Synced ") + ` · <a href="#" id="fresh-sync">Sync</a>` : `Never · <a href="#" id="fresh-sync">Sync</a>`) +
     row(f.last_night_synced ? "" : "warn", "Last night's sleep", f.last_night_synced ? "In Garmin" : "Not uploaded yet") +
     row(strongDays == null ? "bad" : strongDays >= 3 ? "warn" : "", "Strong workouts",
         f.strong_last_workout ? `Latest ${niceDate(f.strong_last_workout)} · <a href="/settings">Upload</a>` : `None · <a href="/settings">Upload</a>`) +
     row(f.weighins_last_7_days >= 5 ? "" : f.weighins_last_7_days >= 3 ? "warn" : "bad", "Weigh-ins", `${f.weighins_last_7_days} of the last 7 days`);
-  $("fresh-sync").onclick = (e) => { e.preventDefault(); syncNow(); };
+  if ($("fresh-sync")) $("fresh-sync").onclick = (e) => { e.preventDefault(); syncNow(); };
 
   if (!s.ready) {
     $("fresh").insertAdjacentHTML("beforeend", `<div class="row"><span class="footnote secondary">${esc(s.problem)}</span></div>`);
@@ -172,7 +182,7 @@ function reviewHtml(run, latest = false) {
     ${blockHtml(r)}
     ${proposalHtml(run, `Your coach wrote ${isPlanWeek}`)}
     ${sec("In your coach's notebook", notedHtml(run))}
-    ${fold("Where you slacked", list(r.slacking), { open: latest, count: r.slacking?.length, cls: "slack" })}
+    ${fold(ACCOUNTS ? "What got in the way" : "Where you slacked", list(r.slacking), { open: latest, count: r.slacking?.length, cls: "slack" })}
     ${fold("What you did vs the plan", richText(r.did_vs_plan))}
     ${fold("Is it working?", richText(r.working.why))}
     ${fold("Food", richText(r.food))}
@@ -194,7 +204,7 @@ function bubbleHtml(run) {
     answer = `<div class="bubble coach">${richText(run.response.answer)}${changes}${notedHtml(run)}<span class="when">${when}</span></div>`;
     if (run.plan) answer += `<div class="card" style="box-shadow: none; border: 0.5px solid var(--separator)">${proposalHtml(run, `Proposed change to ${which}`)}</div>`;
   }
-  return `<div class="bubble me">${esc(run.question)}</div>${answer}`;
+  return `<div class="bubble me">${esc(run.kind === "first" ? "Write my first plan" : run.question)}</div>${answer}`;
 }
 
 // The chat box scrolls on its own. Show its newest end: the bottom, or with startOfAnswer the
@@ -214,20 +224,20 @@ async function load() {
     drawStatus(s, runs);
     // Only a review gets the big "working" card; a question shows typing dots in the chat.
     const running = runs.find((r) => r.id === s.running);
-    $("working-section").hidden = !s.running || running?.kind === "ask";
+    $("working-section").hidden = !s.running || !!running && running.kind !== "review";
     if (s.running && !polling) wait(s.running, running?.kind);
     const now = JSON.stringify(runs);
     if (now === drawnRuns) return;                       // nothing new: keep what you folded open
     drawnRuns = now;
 
-    const asks = runs.filter((r) => r.kind === "ask").slice(0, 8).reverse();     // oldest → newest
+    const asks = runs.filter((r) => r.kind !== "review").slice(0, 8).reverse();     // oldest → newest
     $("thread").innerHTML = asks.length ? asks.map(bubbleHtml).join("")
       : `<p class="empty">Ask anything: a swap, food, a lift that's stuck, how you're doing.</p>`;
     showNewest(asks.length > 0 && asks[asks.length - 1].status !== "running");
 
     const reviews = runs.filter((r) => r.kind === "review" && r.status !== "running");
     $("review-latest").innerHTML = reviews.length ? reviewHtml(reviews[0], true)
-      : `<div class="card padded secondary">No review yet. Your first one takes 1–2 minutes.</div>`;
+      : `<div class="card padded secondary">No review yet. ${ACCOUNTS ? "Come back on Saturday, or check in whenever you like." : "Your first one takes 1–2 minutes."}</div>`;
     $("older-section").hidden = reviews.length < 2;
     $("older").innerHTML = reviews.slice(1, 10).map((r) => `
       <details class="older-review"><summary>${niceDate(r.created_at.slice(0, 10))} · ${esc(r.response ? r.response.headline : r.error)}</summary>
@@ -248,7 +258,7 @@ function wireButtons() {
         const r = await api(`/api/coach/runs/${b.dataset.apply}/apply`, { method: "POST" });
         if (r.garmin && r.garmin.error) toast(`Plan applied, but sending to Garmin failed: ${r.garmin.error}`, "bad");
         else if (r.garmin) toast(`Plan applied and sent to your watch (${r.garmin.sent} workouts).`);
-        else toast("Plan applied. Send it to your watch from the Week page.");
+        else toast(ACCOUNTS ? "Your plan is updated." : "Plan applied. Send it to your watch from the Week page.");
         haptic("success");
       } catch (err) {
         toast(err.message, "bad");
@@ -279,7 +289,7 @@ function wireButtons() {
 
 function wait(runId, kind) {
   polling = runId;
-  $("working-section").hidden = kind === "ask";
+  $("working-section").hidden = kind !== "review";
   $("review-btn").disabled = true;
   const tick = async () => {
     try {

@@ -13,10 +13,12 @@ $("date-line").textContent = new Date().toLocaleDateString("en-GB", {
 function stateHtml(day, log) {
   if (log.workout) return loggedBanner(log.workout);
   if (!day.lifts.length) return "";                   // rest or a run: Garmin marks runs by itself
+  if (ACCOUNTS && log.checkin?.status === "done") return `<div class="state-line done">${icon("check", 16)}<span><strong>Done</strong></span><button class="button small" type="button" data-undo>Undo</button></div>`;
   if (log.checkin?.status === "skipped") {
     const why = [REASON_LABEL[log.checkin.reason], log.checkin.note].filter(Boolean).map(esc).join(" · ");
     return `<div class="state-line skip"><span><strong>Skipped</strong>${why ? ` · ${why}` : ""}</span><button class="button small" type="button" data-undo>Undo</button></div>`;
   }
+  if (ACCOUNTS) return "";                            // the Track button says it already
   return `<div class="state-line"><span class="ring"></span><span>Not uploaded yet</span><button class="button small" type="button" data-add>Add</button></div>`;
 }
 
@@ -32,9 +34,30 @@ function markRunsDone(card, runs = []) {
   });
 }
 
+// With accounts: the button that starts (or goes on with) a workout, above today's plan.
+function trackHtml(day, log) {
+  if (!ACCOUNTS) return "";
+  if (trackingNow()) return '<div class="tk-start"><button class="button filled large" type="button" data-track>Continue your workout</button></div>';
+  if (log.workout) return '<div class="tk-start"><button class="button" type="button" data-edit>Change it</button> <button class="button" type="button" data-track>Track another</button></div>';
+  if (log.checkin) return "";
+  return day.lifts.length ? '<div class="tk-start"><button class="button filled large" type="button" data-track>Track workout</button></div>'
+    : '<div class="tk-start"><button class="button" type="button" data-track>Track a workout anyway</button></div>';
+}
+
+// Set up, but no plan yet (closed the app too early).
+async function noPlanYet(card) {
+  if (!ACCOUNTS) return false;
+  const me = await api("/api/me");
+  if (me.has_plan) return false;
+  card.innerHTML = `<div class="workout-head"><h2 class="workout-title">No plan yet</h2><p class="workout-focus">Your coach can write your first week now. It takes up to a minute.</p></div>
+    <div class="tk-start"><a class="button filled large" href="/welcome?plan=1">Write my first plan</a></div>`;
+  return true;
+}
+
 async function loadToday() {
   const card = $("workout");
   try {
+    if (await noPlanYet(card)) return;
     const [t, log] = await Promise.all([api("/api/today"), api("/api/today/log"), zonesReady]);
     const rest = !t.day.lifts.length && !t.day.runs.length;
     const planned = dayHtml(t.day);
@@ -47,12 +70,14 @@ async function loadToday() {
       if (same) body += dayHtml({ ...t.day, lifts: [], notes: "" });      // a run planned for the same day
       else if (planned) body += `<details><summary>Show the plan</summary>${planned}</details>`;
     } else {
-      body = (rest ? '<p class="rest-message">Nothing to lift today. Eat well and sleep early.</p>' : "") + planned;
+      body = (rest ? '<p class="rest-message">' + (ACCOUNTS ? "A rest day. Your body gets stronger while you rest." : "Nothing to lift today. Eat well and sleep early.") + "</p>" : "") + planned;
       if (t.day.lifts.length && !log.checkin) body += '<button class="row row-button quiet" type="button" data-skip>Not training today?</button>';
     }
-    card.innerHTML = workoutHeadHtml(t.day) + stateHtml(t.day, log) + body;
+    card.innerHTML = workoutHeadHtml(t.day) + stateHtml(t.day, log) + trackHtml(t.day, log) + body;
     markRunsDone(card, log.runs);
     const again = () => { loadToday(); loadWeek(); };
+    card.querySelector("[data-track]")?.addEventListener("click", () => openTrack(again));
+    card.querySelector("[data-edit]")?.addEventListener("click", () => editTracked(again));
     card.querySelector("[data-add]")?.addEventListener("click", () => openLogWorkout(again));
     card.querySelector("[data-skip]")?.addEventListener("click", () => openSkipSheet(t.date, shortTitle(t.day.title), again));
     card.querySelector("[data-undo]")?.addEventListener("click", async (e) => {
@@ -74,10 +99,10 @@ async function loadNudges() {
   const items = [];
   try {
     const [bw, st, bk, book] = await Promise.all([api("/api/bodyweight?days=1"), api("/api/strong"), api("/api/backup/status"), api("/api/notes")]);
-    if (bk.stale) {
+    if (bk.stale && (!ACCOUNTS || document.body.classList.contains("owner"))) {
       items.push(`<div class="nudge"><span>⚠️ No backup has worked for 2+ days.</span><a class="button" href="/settings">Check</a></div>`);
     }
-    if (!bw.entries.some((e) => e.date === isoDate(new Date()))) {
+    if (!ACCOUNTS && !bw.entries.some((e) => e.date === isoDate(new Date()))) {
       items.push(`<div class="nudge"><span>⚖️ You haven't weighed in today.</span><a class="button" href="#weigh-form" id="nudge-weigh">Weigh in</a></div>`);
     }
     if (st.auto_imported) toast(`Imported your new Strong export: ${st.auto_imported.sets} sets`);
@@ -145,7 +170,7 @@ function drawWeighFooter(data) {
   const latest = data.entries[0];
   const parts = [];
   if (latest && latest.date === today) parts.push(`Today: ${latest.weight_kg.toFixed(1)} kg ✓`);
-  else parts.push("Weigh in each morning, before eating.");
+  else parts.push(ACCOUNTS ? "Best in the morning, before eating. Twice a week is enough." : "Weigh in each morning, before eating.");
   if (data.avg_7d != null) {
     let s = `7-day average ${data.avg_7d.toFixed(1)} kg`;
     if (data.change_7d != null) s += ` (${data.change_7d > 0 ? "+" : ""}${data.change_7d.toFixed(2)} vs last week)`;
@@ -231,8 +256,9 @@ async function loadReadiness() {
           <p class="ready-advice">${esc(r.advice)}</p>
         </div>
       </div>${metrics}`;
-    $("readiness-footer").textContent = r.call === "unknown" && r.latest_night
-      ? `Latest night in Garmin: ${niceDate(r.latest_night, { weekday: "long", day: "numeric", month: "short" })} morning.`
+    if (ACCOUNTS && !r.metrics.length) $("readiness-footer").innerHTML = WATCH ? "" : 'Got a watch? <a href="/settings#watch">Connect it</a>, and this looks at how you slept.';
+    else $("readiness-footer").textContent = r.call === "unknown" && r.latest_night
+      ? `Latest night in ${WATCH || "Garmin"}: ${niceDate(r.latest_night, { weekday: "long", day: "numeric", month: "short" })} morning.`
       : "Compared with your own last 30 days. Green = normal, orange = a bit off, red = well off.";
   } catch (err) {
     card.innerHTML = `<div class="ready-head"><p class="secondary">${esc(err.message)}</p></div>`;
@@ -246,6 +272,7 @@ async function loadWeek() {
     const w = await api("/api/week-summary");
     $("week-rows").innerHTML = progressRow("Lifting sessions", w.lifts.done, w.lifts.planned) +
                                (w.runs.planned || w.runs.done ? progressRow("Runs", w.runs.done, w.runs.planned) : "");
+    if (ACCOUNTS) { $("week-footer").textContent = ""; return; }
     $("week-footer").textContent = w.maybe_not_uploaded
       ? "Some days look missed. If you trained, upload your Strong export in Settings."
       : w.last_strong_workout
@@ -267,7 +294,7 @@ async function loadCoachBanner() {
       text = "Review the changes and apply them.";
     } else if (s.is_saturday) {
       title = "It's review day";
-      text = "Sync Garmin, upload Strong, then run your weekly review.";
+      text = ACCOUNTS ? "See how your week went and get your next plan." : "Sync Garmin, upload Strong, then run your weekly review.";
     }
     $("coach-banner").hidden = !title;
     if (title) {
@@ -329,6 +356,8 @@ async function autoSync() {
 }
 
 tabbar("today");
+if (WATCH) $("watch-name").textContent = WATCH;
+if (document.body.dataset.watch === "apple") $("sync-btn").hidden = true;      // the iPhone sends it by itself
 drawSyncButton(false);
 $("sync-btn").addEventListener("click", syncNow);
 $("weigh-form").addEventListener("submit", saveWeight);

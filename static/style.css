@@ -1137,3 +1137,94 @@ details[open] > summary ~ * { animation: enter-soft 0.25s var(--ease); }
 .noted.undone { color: var(--secondary); }
 textarea.note-input { height: auto; padding: 12px 14px; line-height: 1.4; resize: none; }
 .fs-body .segmented + textarea { margin-top: 12px; }
+
+/* ---------- accounts (friends & family version) ----------------------------------------------------- */
+/* The server puts these classes on <body> (main.py _body_tag). */
+
+.for-accounts, .for-owner, .for-strong { display: none !important; }
+.accounts .for-accounts, .owner .for-owner { display: revert !important; }
+.accounts:not(.no-strong) .for-strong { display: revert !important; }
+.accounts .solo { display: none !important; }
+.accounts.no-strong .strong-only, .no-food .food-only, .accounts.no-watch .watch-only { display: none !important; }
+.no-food .tabbar { grid-template-columns: repeat(4, 1fr); }
+
+/* intro + setup */
+.flow { padding-bottom: 40px; }
+.flow-top { display: flex; align-items: center; gap: 8px; height: 44px; margin-bottom: 12px; }
+.flow-back { width: 44px; height: 44px; margin-left: -12px; display: grid; place-items: center; border: 0; background: none; color: var(--blue); }
+.flow-bar { flex: 1; height: 6px; border-radius: 3px; background: var(--fill); overflow: hidden; }
+.flow-bar span { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--blue); transition: width 0.4s var(--ease); }
+.flow-title { font-family: var(--font-display); font-size: 30px; line-height: 1.15; font-weight: 700; letter-spacing: -0.025em; }
+.flow-sub { margin-top: 8px; font-size: 17px; line-height: 1.4; color: var(--secondary); }
+.flow-h { margin: 28px 0 10px; font-size: 17px; font-weight: 600; }
+.flow-h small { font-size: 13px; font-weight: 400; color: var(--secondary); }
+.flow-note { margin: 12px 4px 0; font-size: 14px; line-height: 1.4; color: var(--secondary); }
+.flow-gap { margin-top: 12px; }
+.flow-foot { margin-top: 28px; }
+.points { list-style: none; margin: 28px 0 0; padding: 0; display: grid; gap: 22px; }
+.points li { display: flex; gap: 14px; }
+.points .pt { font-size: 26px; line-height: 1.2; width: 34px; text-align: center; flex: none; }
+.points p { margin-top: 2px; font-size: 15px; line-height: 1.4; color: var(--secondary); }
+.points p strong { color: var(--label); }
+.choices { display: grid; gap: 8px; margin-top: 16px; }
+.flow-h + .choices { margin-top: 0; }
+.choice { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 10px 16px; border: 2px solid transparent; border-radius: 14px; background: var(--cell); color: var(--label); text-align: start; transition: border-color 0.15s var(--ease); }
+.choice strong { display: block; font-weight: 600; }
+.choice small { display: block; margin-top: 1px; font-size: 14px; color: var(--secondary); }
+.choice i { flex: none; color: var(--blue); opacity: 0; }
+.choice[aria-pressed="true"] { border-color: var(--blue); }
+.choice[aria-pressed="true"] i { opacity: 1; }
+.pick { display: flex; gap: 6px; }
+.pick button { flex: 1; min-width: 0; height: 48px; padding: 0; border: 2px solid transparent; border-radius: 12px; background: var(--cell); color: var(--label); font-size: 15px; font-weight: 500; }
+.pick button[aria-pressed="true"] { border-color: var(--blue); color: var(--blue); font-weight: 600; }
+.flow-card { margin-top: 16px; border-radius: 14px; background: var(--cell); }
+.flow-field { display: block; padding: 12px 16px; }
+.flow-field + .flow-field, .flow-field + .flow-two { border-top: 0.5px solid var(--separator); }
+.flow-field span { font-size: 13px; color: var(--secondary); }
+.flow-field input, .flow-field textarea { display: block; width: 100%; min-height: 32px; margin-top: 2px; padding: 0; border: 0; outline: none; background: none; color: var(--label); font: inherit; font-size: 17px; resize: none; -webkit-appearance: none; }
+.flow-two { display: grid; grid-template-columns: 1fr 1fr; }
+.flow-two .flow-field + .flow-field { border-top: 0; border-left: 0.5px solid var(--separator); }
+.flow-check { display: flex; align-items: center; gap: 12px; margin-top: 16px; padding: 10px 16px; min-height: 52px; border-radius: 14px; background: var(--cell); }
+.flow-check .toggle { flex: none; }
+.fday + .fday { border-top: 0.5px solid var(--separator); }
+.fday summary { display: flex; gap: 12px; border-top: 0; color: var(--label); min-height: 48px; }
+.fday summary span { width: 92px; color: var(--secondary); flex: none; }
+
+/* connecting a watch */
+.how { margin: 0; padding-left: 22px; display: grid; gap: 10px; font-size: 16px; line-height: 1.4; }
+.flow .how { margin-top: 24px; }
+.copy-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-radius: 10px; background: var(--fill); }
+.copy-row > div { min-width: 0; }
+.mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; -webkit-user-select: text; }
+
+/* tracking a workout */
+.tk { display: grid; gap: 14px; }
+.tk-start { padding: 0 20px 16px; }
+.tk-plan { list-style: none; margin: 0; padding: 0; }
+.tk-plan li { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; }
+.tk-plan li + li { border-top: 0.5px solid var(--separator); }
+.tk-plan li span:last-child { white-space: nowrap; }
+.tk-quiet { display: block; width: 100%; min-height: 44px; padding: 12px; border: 0; background: none; color: var(--blue); font-size: 15px; text-align: center; }
+.tk-quiet.negative { color: var(--red); }
+.tk-ex { padding: 14px 14px 4px; border-radius: 14px; background: var(--bg); }
+:root[data-theme="dark"] .tk-ex { background: #2c2c2e; }
+.tk-ex h3 { font-size: 17px; font-weight: 600; }
+.tk-sub { margin-top: 1px; font-size: 13px; color: var(--secondary); }
+.tk-sets { display: grid; gap: 6px; margin-top: 10px; }
+.tk-set { display: grid; grid-template-columns: 20px 1fr 1fr 48px; align-items: center; gap: 8px; }
+.tk-n { color: var(--secondary); font-size: 14px; text-align: center; }
+.tk-set label { display: flex; align-items: center; gap: 4px; height: 46px; padding: 0 10px; border-radius: 10px; background: var(--cell); min-width: 0; }
+.tk-set label span { font-size: 13px; color: var(--secondary); }
+.tk-set input { flex: 1; width: 100%; min-width: 0; border: 0; outline: none; background: none; color: var(--label); font: inherit; font-size: 18px; font-weight: 600; -moz-appearance: textfield; }
+.tk-set input::-webkit-inner-spin-button { -webkit-appearance: none; }
+.tk-tick { width: 48px; height: 46px; display: grid; place-items: center; border: 0; border-radius: 10px; background: var(--fill); color: var(--tertiary); transition: background-color 0.15s, transform 0.15s; }
+.tk-tick:active { transform: scale(0.92); }
+.tk-set.done .tk-tick { background: var(--green); color: #fff; }
+.tk-set.done label { opacity: 0.65; }
+.tk-actions { display: flex; margin: 4px -6px 0; }
+.tk-actions button { min-height: 44px; padding: 0 10px; border: 0; background: none; color: var(--blue); font-size: 15px; }
+.tk-actions .negative { margin-left: auto; color: var(--red); }
+.tk-stats { padding: 12px 0; }
+.tk-stats.two { grid-template-columns: 1fr 1fr; }
+.fs-foot .button.large + .button.large { margin-top: 8px; }
+.person-off { opacity: 0.5; }

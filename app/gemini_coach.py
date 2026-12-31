@@ -16,12 +16,25 @@ import httpx
 from app import usage
 
 API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-DEFAULT_MODEL = "gemini-3.8-flash"
+# Tried with made-up people (31 Dec 2026): Flash-Lite that thinks longer wrote plans as sensible as
+# 3.8 Flash's, in 10 seconds instead of 2 minutes, for about 1 cent instead of 3.
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_THINKING = "high"
 RETRY_STATUS = {500, 502, 503, 504}
 
 
 def model() -> str:
     return os.getenv("COACH_GEMINI_MODEL") or DEFAULT_MODEL
+
+
+def thinking() -> str:
+    return os.getenv("COACH_GEMINI_THINKING") or DEFAULT_THINKING
+
+
+def paid() -> bool:
+    """Whether the key is a paid one. Only the owner knows, so it's a line in .env. Until it's
+    there, the app tells everybody that Google may read what's sent."""
+    return (os.getenv("GEMINI_PAID") or "").lower() in ("1", "true", "yes")
 
 
 def available() -> dict:
@@ -53,7 +66,8 @@ def run(rules: str, task: str, snapshot: dict, schema: dict, timeout: int) -> di
     body = {
         "systemInstruction": {"parts": [{"text": rules}]},
         "contents": [{"role": "user", "parts": [{"text": f"{task}\n\n## Data snapshot\n\n```json\n{data}\n```\n"}]}],
-        "generationConfig": {"responseMimeType": "application/json", "responseJsonSchema": for_gemini(schema)},
+        "generationConfig": {"responseMimeType": "application/json", "responseJsonSchema": for_gemini(schema),
+                             "thinkingConfig": {"thinkingLevel": thinking()}},
     }
     headers = {"x-goog-api-key": os.environ["GEMINI_API_KEY"]}        # a header, never the URL: URLs get logged
     name = model()
