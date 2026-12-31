@@ -10,7 +10,7 @@ from app import accounts, apple_health, bodyweight, coach, db, devices, exercise
 
 TODAY = date(2026, 12, 31)
 ANSWERS = {"sex": "female", "birth_date": "1974-05-02", "height_cm": 163, "weight_kg": 70, "goal_kind": "health", "experience": "new",
-           "days_per_week": 3, "session_minutes": 40, "equipment": "gym", "activity": "sitting", "tone": "gentle", "adult": True}
+           "days_per_week": 3, "session_minutes": 40, "equipment": "gym", "activity": "sitting", "tone": "gentle"}
 
 
 @pytest.fixture(autouse=True)
@@ -31,6 +31,20 @@ def conn():
         c.close()
 
 
+@pytest.fixture
+def client_for(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import main
+
+    def make(name):
+        email = f"{name}@example.com"
+        accounts.by_email(email) or accounts.add(email, name.title())
+        monkeypatch.delenv("PUBLIC_URL", raising=False)
+        monkeypatch.setenv("ACCOUNTS_DEV_EMAIL", email)
+        return TestClient(main.app)
+    return make
+
+
 # --- the setup ----------------------------------------------------------------------------------------
 
 def test_finishing_the_setup_saves_everything(conn):
@@ -42,7 +56,8 @@ def test_finishing_the_setup_saves_everything(conn):
     assert told["name"] == "Ruth" and told["age"] == 52 and "birth_date" not in told
 
 
-@pytest.mark.parametrize("change", [{"adult": False}, {"birth_date": "2009-01-01"}, {"birth_date": "x"}, {"weight_kg": 7}, {"weight_kg": None},
+@pytest.mark.parametrize("change", [{"birth_date": "2015-01-01"}, {"birth_date": "2026-12-31"}, {"birth_date": "x"}, {"rest_days": ["Someday"]},
+                                    {"rest_days": ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday"]}, {"weight_kg": 7}, {"weight_kg": None},
                                     {"height_cm": None}, {"goal_kind": "abs"}, {"days_per_week": 9}, {"activity": "flying"}, {"kcal": 300}])
 def test_a_wrong_answer_saves_nothing(conn, change):
     with pytest.raises((profile.ProfileError, food.FoodError)):
@@ -58,6 +73,56 @@ def test_the_suggestion_is_careful():
     assert small["kcal"] >= 1400
     heavy, normal = profile.suggest("male", 40, 175, 130, "fat_loss"), profile.suggest("male", 40, 175, 76, "fat_loss")
     assert heavy["protein"] - normal["protein"] <= 5
+
+
+def test_any_birthday_gets_a_clear_answer_and_never_a_crash(client_for):
+    ask = {k: ANSWERS[k] for k in ("sex", "height_cm", "weight_kg", "goal_kind", "days_per_week", "activity")}
+    today = date.today()
+    for born in (today, today - timedelta(days=11 * 365), today + timedelta(days=400), date(1900, 1, 1)):     # today: this used to crash
+        r = client_for("ruth").post("/api/setup/suggest", json={**ask, "birth_date": born.isoformat()})
+        assert r.status_code == 400 and "date of birth" in r.json()["error"]
+    assert client_for("ruth").post("/api/setup/suggest", json={**ask, "birth_date": f"{today.year - 14}-01-01"}).status_code == 200
+
+
+def test_the_minimum_age_can_be_changed(monkeypatch):
+    assert profile.check_age(date(2014, 12, 31), TODAY) == 12                  # turns 12 today
+    with pytest.raises(profile.ProfileError, match="at least 12"):
+        profile.check_age(date(2015, 1, 1), TODAY)
+    monkeypatch.setenv("MIN_AGE", "18")
+    with pytest.raises(profile.ProfileError, match="at least 18"):
+        profile.check_age(date(2010, 1, 1), TODAY)
+
+
+@pytest.mark.parametrize("sex", ["female", "male", None])
+def test_nobody_who_is_growing_gets_a_diet(conn, sex):
+    s = profile.suggest(sex, 14, 162, 70, "fat_loss")
+    assert s["kcal"] == s["maintenance_kcal"] and s["gain_min_kg_week"] > -0.2 and "growing" in s["note"]
+    teen = {**ANSWERS, "sex": sex, "birth_date": "2012-05-02", "goal_kind": "fat_loss"}
+    with pytest.raises(profile.ProfileError, match="too little"):
+        profile.finish_setup(conn, {**teen, "kcal": 1200}, TODAY)
+    profile.finish_setup(conn, teen, TODAY)
+    with pytest.raises(profile.ProfileError, match="too little"):
+        profile.check_food_target(conn, 1200, TODAY)
+    profile.check_food_target(conn, s["kcal"], TODAY)
+
+
+def test_an_adult_can_still_pick_their_own_calories(conn):
+    profile.finish_setup(conn, {**ANSWERS, "kcal": 1300}, TODAY)
+    profile.check_food_target(conn, 1200, TODAY)
+
+
+def test_rest_days_are_a_wish(conn):
+    profile.finish_setup(conn, {**ANSWERS, "rest_days": ["Friday", "Saturday"]}, TODAY)
+    p = profile.get(conn)
+    assert profile.for_coach(conn, TODAY)["preferred_rest_days"] == ["Friday", "Saturday"]
+    wp = lambda *d: plan.WeekPlan(week_start=date(2026, 12, 27), source="coach", days=answer_with(d)["updated_week_plan"]["days"])
+    assert coach.check_for_person(wp("Sunday", "Tuesday"), p) == []
+    assert "Saturday" in coach.check_for_person(wp("Sunday", "Saturday"), p)[0]
+
+
+def test_a_profile_from_before_keeps_its_rest_day(conn):
+    db.kv_set(conn, profile.KEY, json.dumps({"rest_day": "Friday", "adult": True, "setup_done": True}))
+    assert profile.get(conn).rest_days == ["Friday"]
 
 
 # --- the coach ------------------------------------------------------------------------------------------------
@@ -82,6 +147,23 @@ def run_first(conn, answer):
     rid = conn.execute("SELECT MAX(id) FROM coach_runs").fetchone()[0]
     coach._execute(rid, "first", None, TODAY, lambda *a: answer)
     return coach.get_run(conn, rid, TODAY)
+
+
+def test_changing_the_first_plan_starts_from_the_one_they_saw(conn, monkeypatch):
+    profile.finish_setup(conn, ANSWERS, TODAY)
+    before = run_first(conn, answer_with(["Monday", "Wednesday"]))
+    seen = {}
+
+    def runner(task, snapshot, schema, timeout):
+        seen.update(snapshot, task=task)
+        return {**answer_with(["Sunday", "Wednesday"]), "plan_changes": [{"change": "Monday moved to Sunday", "why": "You asked"}]}
+    monkeypatch.setattr(accounts, "background", lambda fn, *args: fn(*args))
+    after = coach.get_run(conn, coach.start("first", "Sunday instead of Monday", TODAY, runner), TODAY)
+    assert seen["question"] == "Sunday instead of Monday" and "snapshot.question" in seen["task"]
+    assert [d["weekday"] for d in seen["plan_waiting_for_apply"]["plan"]["days"] if d["lifts"]] == ["Monday", "Wednesday"]
+    assert after["question"] and after["response"]["plan_changes"]
+    coach.apply_plan(conn, after["id"], TODAY)
+    assert coach.get_run(conn, before["id"], TODAY)["plan_status"] == "dismissed"
 
 
 def test_first_plan_is_used_this_week_and_next(conn):

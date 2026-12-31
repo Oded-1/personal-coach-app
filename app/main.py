@@ -1540,7 +1540,7 @@ def get_setup():
     conn = db.connect()
     try:
         return {"name": accounts.current_person()["name"], "draft": profile.draft(conn), "goals": profile.GOALS,
-                "health": profile.HEALTH, "watch": devices.status(conn), "setup_done": profile.get(conn).setup_done,
+                "health": profile.HEALTH, "min_age": profile.min_age(), "watch": devices.status(conn), "setup_done": profile.get(conn).setup_done,
                 "ai_paid": gemini_coach.paid(), "ai_ready": gemini_coach.available()["ready"], "owner_name": next((p["name"] for p in accounts.people() if p["owner"]), "the owner"),
                 "has_plan": conn.execute("SELECT 1 FROM plans LIMIT 1").fetchone() is not None}
     finally:
@@ -1574,9 +1574,10 @@ class Body(BaseModel):
 
 @app.post("/api/setup/suggest")
 def suggest_targets(b: Body):
-    years = profile.age(profile.Profile(birth_date=b.birth_date), date.today()) if b.birth_date.year >= 1930 else 0
-    if years < 18:
-        return JSONResponse({"error": "This app is for people of 18 and older. Check the date of birth."}, status_code=400)
+    try:
+        years = profile.check_age(b.birth_date, date.today())
+    except profile.ProfileError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
     return profile.suggest(b.sex, years, b.height_cm, b.weight_kg, b.goal_kind, b.days_per_week, b.activity)
 
 
@@ -1593,15 +1594,20 @@ def finish_setup(body: dict):
         conn.close()
 
 
+class FirstPlan(BaseModel):
+    change: str = Field(default="", max_length=500)        # what should be different from the one they just got
+
+
 @app.post("/api/coach/first-plan")
-def first_plan():
-    """The coach writes somebody's first week, right after the setup. A button, like every coach call."""
+def first_plan(body: FirstPlan | None = None):
+    """The coach writes somebody's first week, right after the setup, or changes the one it just
+    wrote. A button, like every coach call."""
     if refused := _accounts_only():
         return refused
     if not _setup_done():
         return JSONResponse({"error": "Finish the setup first."}, status_code=400)
     try:
-        return {"id": coach.start("first")}
+        return {"id": coach.start("first", (body.change.strip() if body else "") or None)}
     except coach.CoachError as e:
         return _coach_error(e, 409)
 
@@ -1615,7 +1621,11 @@ class Targets(BaseModel):
 def save_targets(t: Targets):
     conn = db.connect()
     try:
+        if accounts.enabled():
+            profile.check_food_target(conn, t.kcal, date.today())
         return food.set_targets(conn, t.kcal, t.protein)
+    except profile.ProfileError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
     except food.FoodError as e:
         return _food_error(e)
     finally:

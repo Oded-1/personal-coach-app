@@ -8,3 +8,9 @@ They just finished the setup. Write their first week, from `snapshot.profile` on
 - `answer`: 3 to 6 short sentences in their tone. Welcome them by name, say what the week looks like and why it fits what they told you (their goal, days, equipment, limits), and the one thing that matters most in the first two weeks. Say that they can ask you to change anything. If they must see a doctor first, start with that.
 - `plan_changes`: an empty list. It's all new.
 - `notebook`: only a note for something in their own words that must last and isn't clear from the profile. Usually an empty list.
+
+**When `snapshot.question` is there,** they already got a first plan (`plan_waiting_for_apply.plan`) and this is what they want different:
+- Start from that plan and change what they asked for. Keep the rest the same. Still give the full week.
+- `plan_changes`: each change in a few plain words, with a one-line `why`.
+- `answer`: 1 to 3 short sentences on what's different now. No new welcome.
+- If what they ask isn't safe for them, do the closest safe thing and say so.

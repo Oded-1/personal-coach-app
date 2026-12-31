@@ -1004,3 +1004,7 @@ The card's button only fills in a question for the coach. You press send.
 **On the server** (`deploy/beta.sh`): other Linux user, folder (`/srv/coach-beta`), port (8001), keys and memory limit. That user can't read `/home`, and can't ask Google for the token that opens the backup bucket (every program on the machine could); a small root-owned script uploads its backups instead.
 
 **Trying the sign-up yourself** (Settings → People, only for the owner): a pretend person with their own empty database (`demo = 1` in the people list). A cookie says "show me the demo"; it only means something together with the owner's login. The demo gets no backups or notifications, and "Start over" deletes just that one folder. The bar on top of every page is drawn by `common.js`.
+
+**Age:** the youngest is 12 (`MIN_AGE` in `.env` changes it; the server checks it, not just the page). Under 18 the calories come from a formula for growing bodies, and a diet isn't possible: the goal can't go more than 10% under what they use (`profile._enough`). The coach has its own rules for them in `prompts/people/coaching_rules.md`. Note that Google's Gemini API terms say 18+, both for the person with the key and for the app's users.
+
+**Changing the first plan** (`askChange` in `welcome.js`): the wish goes along as the question, and the coach gets the plan that's on the screen (`plan_waiting_for_apply`), so it edits that one instead of starting again. If it fails, the old plan is still there.

@@ -204,7 +204,7 @@ function bubbleHtml(run) {
     answer = `<div class="bubble coach">${richText(run.response.answer)}${changes}${notedHtml(run)}<span class="when">${when}</span></div>`;
     if (run.plan) answer += `<div class="card" style="box-shadow: none; border: 0.5px solid var(--separator)">${proposalHtml(run, `Proposed change to ${which}`)}</div>`;
   }
-  return `<div class="bubble me">${esc(run.kind === "first" ? "Write my first plan" : run.question)}</div>${answer}`;
+  return `<div class="bubble me">${esc(run.question || "Write my first plan")}</div>${answer}`;
 }
 
 // The chat box scrolls on its own. Show its newest end: the bottom, or with startOfAnswer the

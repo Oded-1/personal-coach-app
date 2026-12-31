@@ -7,6 +7,7 @@ fills it in during the setup (static/welcome.js).
 """
 
 import json
+import os
 import sqlite3
 from datetime import date
 from typing import Literal
@@ -26,6 +27,9 @@ HEALTH = {
     "pregnant": "Pregnant or gave birth in the last 6 months", "surgery": "Surgery in the last 6 months",
     "other": "Something else a doctor follows",
 }
+
+
+Weekday = Literal["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 
 
 class Profile(BaseModel):
@@ -55,7 +59,7 @@ class Profile(BaseModel):
     tone: Literal["gentle", "direct", "strict"] | None = None
     track_food: bool = True
     uses_strong: bool = False                                       # logs lifts in the Strong app
-    adult: bool = False                                             # confirmed: 18 or older
+    rest_days: list[Weekday] = []                                   # would rather rest then; a wish, not a rule
     setup_done: bool = False
 
 
@@ -73,7 +77,10 @@ def blank() -> Profile:
 def get(conn: sqlite3.Connection) -> Profile:
     raw = db.kv_get(conn, KEY)
     if raw:
-        return Profile.model_validate_json(raw)
+        saved = json.loads(raw)
+        if accounts.enabled() and "rest_days" not in saved:           # from when it was one fixed day
+            saved["rest_days"] = [saved.get("rest_day", "Saturday")]
+        return Profile.model_validate(saved)
     return blank() if accounts.enabled() else Profile()
 
 
@@ -96,11 +103,31 @@ def save(conn: sqlite3.Connection, changes: dict) -> Profile:
     return p
 
 
+def years_old(born: date, today: date) -> int:
+    # One less until this year's birthday has passed (True counts as 1).
+    return today.year - born.year - ((today.month, today.day) < (born.month, born.day))
+
+
+def min_age() -> int:
+    """The youngest somebody may be. MIN_AGE in .env changes it (18 = adults only)."""
+    try:
+        return int(os.getenv("MIN_AGE") or 12)
+    except ValueError:
+        return 12
+
+
+def check_age(born: date, today: date) -> int:
+    years = years_old(born, today)
+    if years < min_age():
+        raise ProfileError(f"You need to be at least {min_age()} to use this app. Check your date of birth.")
+    if born.year < 1930:
+        raise ProfileError("Check your date of birth.")
+    return years
+
+
 def age(p: Profile, today: date) -> int | None:
     if p.birth_date:
-        b = p.birth_date
-        # One less until this year's birthday has passed (True counts as 1).
-        return today.year - b.year - ((today.month, today.day) < (b.month, b.day))
+        return years_old(p.birth_date, today)
     return today.year - p.birth_year if p.birth_year else None
 
 
@@ -111,10 +138,10 @@ def needs_doctor(p: Profile) -> bool:
 def for_coach(conn: sqlite3.Connection, today: date) -> dict:
     p = get(conn)
     if accounts.enabled():
-        out = p.model_dump(exclude={"auto_send_garmin", "birth_date", "birth_year", "adult", "setup_done", "health", "goal_kind"})
+        out = p.model_dump(exclude={"auto_send_garmin", "birth_date", "birth_year", "rest_day", "rest_days", "setup_done", "health", "goal_kind"})
         me = accounts.current_person()
         return {"name": me["name"] if me else None, "age": age(p, today),
-                "main_goal": GOALS.get(p.goal_kind), **out,
+                "main_goal": GOALS.get(p.goal_kind), "preferred_rest_days": p.rest_days, **out,
                 "health_conditions": [HEALTH[h] for h in p.health],
                 "must_see_a_doctor_first": needs_doctor(p)}
     out = p.model_dump(include={"height_cm", "gain_min_kg_week", "gain_max_kg_week", "rest_day", "goal"})
@@ -135,6 +162,7 @@ PROTEIN_PER_KG = {"muscle": 1.8, "strength": 1.8, "fat_loss": 2.0, "running": 1.
 KCAL_CHANGE = {"muscle": 300, "strength": 150, "fat_loss": -400, "running": 0, "health": 0}
 WEEKLY_CHANGE = {"muscle": (0.1, 0.3), "strength": (0.0, 0.2), "fat_loss": (-0.6, -0.3)}
 LOWEST_KCAL = {"female": 1400, "male": 1600, None: 1500}
+GROWN_UP = 18
 UNDERWEIGHT_BMI, HEALTHY_BMI = 18.5, 25
 
 
@@ -144,22 +172,46 @@ def suggest(sex: str | None, years: int, height_cm: float, weight_kg: float, goa
     the coach corrects them later from the real bodyweight trend.
 
     Resting use is the Mifflin-St Jeor formula (the usual one). Without a sex it takes the
-    middle of the two. Nobody underweight gets a plan to lose weight, and the calories never go
+    middle of the two. Under 18 it's Schofield's formula for ages 10-18, because the usual one is
+    made from adults, and nobody that's still growing gets fewer calories than they use:
+    `lowest_kcal` is where that line is. Nobody underweight gets a plan to lose weight, and the calories never go
     under a floor."""
     rest = 10 * weight_kg + 6.25 * height_cm - 5 * years + {"male": 5, "female": -161, None: -78}[sex]
+    growing = years < GROWN_UP
+    if growing:
+        girl, boy = 13.384 * weight_kg + 692.6, 17.686 * weight_kg + 658.2
+        rest = {"female": girl, "male": boy, None: (girl + boy) / 2}[sex]
     burn = rest * (MOVING[activity] + PER_TRAINING_DAY * days_per_week)
     bmi = weight_kg / (height_cm / 100) ** 2
     note = None
     kind = goal_kind
-    if goal_kind == "fat_loss" and bmi < UNDERWEIGHT_BMI:
+    if goal_kind == "fat_loss" and growing:
+        kind = "health"
+        note = "You're still growing, so this is enough food to grow and train on, without a diet. Want to lose weight? Talk to a parent and a doctor first."
+    elif goal_kind == "fat_loss" and bmi < UNDERWEIGHT_BMI:
         kind = "health"
         note = "You're already light for your height, so this keeps your weight where it is. Talk to a doctor before losing any."
-    kcal = max(burn + KCAL_CHANGE[kind], LOWEST_KCAL[sex])
+    kcal = burn + KCAL_CHANGE[kind] if growing else max(burn + KCAL_CHANGE[kind], LOWEST_KCAL[sex])
     # Protein goes by a healthy weight for the height: extra fat doesn't need extra protein.
     base = min(weight_kg, HEALTHY_BMI * (height_cm / 100) ** 2)
     low, high = WEEKLY_CHANGE.get(kind, (-0.1, 0.1))
     return {"kcal": round(kcal / 50) * 50, "protein": round(base * PROTEIN_PER_KG[kind] / 5) * 5,
-            "gain_min_kg_week": low, "gain_max_kg_week": high, "maintenance_kcal": round(burn / 50) * 50, "note": note}
+            "gain_min_kg_week": low, "gain_max_kg_week": high, "maintenance_kcal": round(burn / 50) * 50, "note": note,
+            "lowest_kcal": round(burn * 0.9 / 50) * 50 if growing else None}
+
+
+def check_food_target(conn: sqlite3.Connection, kcal: float, today: date) -> None:
+    """Somebody who's still growing can't set themselves a diet."""
+    p = get(conn)
+    row = conn.execute("SELECT weight_kg FROM bodyweight ORDER BY date DESC LIMIT 1").fetchone()
+    years = age(p, today)
+    if row and years is not None and years < GROWN_UP and p.height_cm and p.activity:
+        _enough(kcal, suggest(p.sex, years, p.height_cm, row[0], p.goal_kind or "health", p.days_per_week or 3, p.activity))
+
+
+def _enough(kcal: float, s: dict) -> None:
+    if s["lowest_kcal"] and kcal < s["lowest_kcal"]:
+        raise ProfileError(f"That's too little while you're still growing. Take at least {s['lowest_kcal']:,} calories a day.")
 
 
 def suggest_heart_rates(years: int) -> dict:
@@ -177,11 +229,10 @@ def finish_setup(conn: sqlite3.Connection, answers: dict, today: date) -> Profil
     if missing:
         raise ProfileError("Still missing: " + ", ".join(m.replace("_", " ") for m in missing) + ".")
     try:
-        years = age(Profile(birth_date=changes["birth_date"]), today)
-    except ValidationError:
-        raise ProfileError("Check the date of birth.")
-    if years < 18 or not changes.get("adult"):
-        raise ProfileError("This app is for people of 18 and older.")
+        born = date.fromisoformat(str(changes["birth_date"]))
+    except ValueError:
+        raise ProfileError("Check your date of birth.")
+    years = check_age(born, today)
     try:
         weight = float(answers.get("weight_kg"))
     except (TypeError, ValueError):
@@ -195,6 +246,9 @@ def finish_setup(conn: sqlite3.Connection, answers: dict, today: date) -> Profil
     except (KeyError, TypeError, ValueError):
         raise ProfileError("One of the answers isn't right. Go back and check them.")
     food.check_targets(kcal, protein)
+    _enough(kcal, s)
+    if len(changes.get("rest_days") or []) + int(changes["days_per_week"]) > 7:
+        raise ProfileError("Your training days and rest days don't fit in one week. Take one off.")
     changes |= {"gain_min_kg_week": s["gain_min_kg_week"], "gain_max_kg_week": s["gain_max_kg_week"], "setup_done": True}
     check(conn, changes)
     bodyweight.log_weight(conn, weight, today)

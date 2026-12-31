@@ -513,9 +513,9 @@ def check_for_person(wp: plan.WeekPlan, p: profile.Profile) -> list[str]:
     warnings = []
     if p.days_per_week and len(training) > p.days_per_week:
         warnings.append(f"This has {len(training)} training days. You asked for {p.days_per_week}.")
-    rest = wp.days[plan.WEEKDAYS.index(p.rest_day)]
-    if rest.lifts:
-        warnings.append(f"{p.rest_day} was your rest day, and it has a workout.")
+    busy = [d for d in p.rest_days if wp.days[plan.WEEKDAYS.index(d)].lifts]
+    if busy:
+        warnings.append(f"There's a workout on {' and '.join(busy)}, when you'd rather rest.")
     return warnings
 
 
