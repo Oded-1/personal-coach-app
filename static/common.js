@@ -237,7 +237,8 @@ const prBadge = (pr) => (pr ? `<span class="pr" title="New best: est. 1RM ${pr.e
 
 // Toast: a small message that slides up above the tab bar and disappears by itself.
 let toastTimer;
-function toast(text, kind = "") {
+// action = { label: "Go to today", run: () => … }: tapping anywhere on the message does it.
+function toast(text, kind = "", action = null) {
   let el = $("toast");
   if (!el) {
     el = document.createElement("div");
@@ -247,10 +248,19 @@ function toast(text, kind = "") {
   }
   el.textContent = text;
   el.className = `toast ${kind}`;
+  el.onclick = null;
+  if (action) {
+    el.classList.add("tappable");
+    const b = document.createElement("button");           // a real button, so a screen reader and the keyboard find it
+    b.type = "button";
+    b.textContent = action.label;
+    el.append(b);
+    el.onclick = () => { el.classList.remove("show"); haptic("tap"); action.run(); };
+  }
   requestAnimationFrame(() => el.classList.add("show"));
   clearTimeout(toastTimer);
   // long messages stay longer: about 60 ms per letter
-  toastTimer = setTimeout(() => el.classList.remove("show"), Math.min(8000, Math.max(kind === "bad" ? 5000 : 2600, text.length * 60)));
+  toastTimer = setTimeout(() => el.classList.remove("show"), Math.min(8000, Math.max(action ? 5500 : kind === "bad" ? 5000 : 2600, text.length * 60)));
 }
 
 // --- formatting -------------------------------------------------------------------------
