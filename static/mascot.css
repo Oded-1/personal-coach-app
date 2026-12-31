@@ -1,68 +1,75 @@
-/* The coach character (mascot.js). Parts turn around their own middle (fill-box). Everything
-   stops for people who asked their phone for less motion (style.css, prefers-reduced-motion). */
+/* The coach character (mascot.js). Everything stops for people who asked their phone for less
+   motion (style.css, prefers-reduced-motion). Distances are in % so every size moves alike. */
 
-.mascot { display: block; overflow: visible; }
-.mascot * { transform-box: fill-box; }
-.m-body { transform-origin: 50% 100%; animation: m-breathe 2.4s ease-in-out infinite; }
-@keyframes m-breathe { 50% { transform: scale(1.025, 0.975); } }
+.mascot { position: relative; width: var(--w); height: calc(var(--w) * 0.884); opacity: 0; transition: opacity 0.2s; }
+.coach-ready .mascot { opacity: 1; }
+.mascot img, .mascot svg { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; overflow: visible; pointer-events: none; }
+.mascot svg * { transform-box: fill-box; }
+.m-body { position: absolute; inset: 0; transform-origin: 48% 88%; animation: m-breathe 2.6s ease-in-out infinite; }
+@keyframes m-breathe { 50% { transform: scale(1.02, 0.98); } }
 .m-blink { transform-origin: center; animation: m-blink 3.6s infinite; }
-@keyframes m-blink { 0%, 93%, 100% { transform: none; } 96% { transform: scaleY(0.1); } }
+@keyframes m-blink { 0%, 93%, 100% { transform: none; } 96% { transform: scaleY(0.08); } }
 
-.m-wave { transform-origin: 0% 100%; animation: m-wave 0.9s ease-in-out infinite; }
-@keyframes m-wave { 50% { transform: rotate(18deg); } }
-.mascot.happy .m-body { animation: m-jump 0.7s var(--ease) infinite; }
-@keyframes m-jump { 0%, 100% { transform: scale(1.05, 0.94); } 45% { transform: translateY(-14px) scale(0.97, 1.04); } }
-.m-twinkle { transform-origin: center; animation: m-twinkle 1.1s calc(var(--i) * 0.18s) ease-in-out infinite; }
-@keyframes m-twinkle { 0%, 100% { transform: scale(0.3); opacity: 0; } 50% { transform: scale(1.15); opacity: 1; } }
+/* hello: rocks from side to side, like a wave */
+.mascot.hello .m-body { animation: m-rock 1.5s ease-in-out infinite; }
+@keyframes m-rock { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
 
-.mascot.gentle .m-body { animation: m-sway 2s ease-in-out infinite; }
-@keyframes m-sway { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
-.m-beat { transform-origin: center; animation: m-beat 0.9s ease-in-out infinite; }
-@keyframes m-beat { 30% { transform: scale(1.18); } }
-.m-float { animation: m-float 1.7s calc(var(--i) * 0.6s) ease-out infinite backwards; }
-@keyframes m-float { 0% { transform: translateY(14px) scale(0.6); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateY(-16px); opacity: 0; } }
+/* happy: jumps, squashes like a balloon when it lands; the shadow shrinks while it's in the air */
+.mascot.happy .m-body { animation: m-jump 0.8s ease-in-out infinite; }
+@keyframes m-jump { 0%, 100% { transform: scale(1.07, 0.91); } 22% { transform: scale(0.97, 1.04); } 50% { transform: translateY(-15%) rotate(-3deg); } 80% { transform: scale(0.98, 1.03); } }
+.mascot.happy .m-shadow { animation: m-under 0.8s ease-in-out infinite; }
+@keyframes m-under { 0%, 100% { transform: none; } 50% { transform: scale(0.86); opacity: 0.5; } }
+.m-twinkle { transform-origin: center; animation: m-twinkle 1.2s calc(var(--i) * 0.2s) ease-in-out infinite backwards; }
+@keyframes m-twinkle { 0%, 100% { transform: scale(0.3); opacity: 0; } 50% { transform: scale(1.1); opacity: 1; } }
 
-.mascot.direct .m-body { animation: m-nod 1.1s ease-in-out infinite; }
-@keyframes m-nod { 30% { transform: translateY(4px) scale(1.02, 0.97); } 55% { transform: none; } }
-.m-thumb { transform-origin: 0% 100%; animation: m-pop 0.5s 0.15s var(--spring) backwards; }
-@keyframes m-pop { from { transform: scale(0); } }
+/* gentle, care: slow sway, hearts */
+.mascot.gentle .m-body, .mascot.health .m-body { animation: m-sway 2.6s ease-in-out infinite; }
+@keyframes m-sway { 0%, 100% { transform: rotate(-3.5deg); } 50% { transform: rotate(3.5deg); } }
+.mascot.care .m-body { animation: m-tilt 3s ease-in-out infinite; }
+@keyframes m-tilt { 0%, 100% { transform: rotate(-2deg); } 40%, 60% { transform: rotate(-7deg); } }
+.m-float { animation: m-float 1.9s calc(var(--i) * 0.6s) ease-out infinite backwards; }
+@keyframes m-float { 0% { transform: translateY(12px) scale(0.6); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateY(-14px); opacity: 0; } }
 
-.mascot.strict .m-body { animation: m-stomp 0.55s ease-in-out infinite; }
-@keyframes m-stomp { 0%, 100% { transform: rotate(-2.5deg); } 25% { transform: translateY(-5px); } 50% { transform: rotate(2.5deg); } 75% { transform: translateY(-5px); } }
-.m-steam { animation: m-steam 0.7s ease-in-out infinite; }
-@keyframes m-steam { 0%, 100% { opacity: 0; transform: translateY(5px); } 50% { opacity: 1; } }
-.m-tail { transform-origin: 0% 50%; animation: m-wave 0.4s ease-in-out infinite; }
+/* direct: one clear nod */
+.mascot.direct .m-body { animation: m-nod 1.5s ease-in-out infinite; }
+@keyframes m-nod { 0%, 60%, 100% { transform: none; } 18% { transform: rotate(-6deg) scale(1.02, 0.97); } 38% { transform: rotate(2deg) translateY(-3%); } }
 
-.m-look { animation: m-look 3.2s ease-in-out infinite; }
-@keyframes m-look { 0%, 45%, 100% { transform: translate(-1px, 4px); } 55%, 90% { transform: translate(3px, -4px); } }
-.m-write { animation: m-write 0.5s linear infinite; }
-@keyframes m-write { 0%, 100% { transform: translate(-6px, -2px); } 50% { transform: translate(5px, 1px); } }
-.m-lines path { stroke-dasharray: 1; animation: m-line 3.2s linear infinite; }
-.m-lines path:nth-child(2) { animation-name: m-line2; } .m-lines path:nth-child(3) { animation-name: m-line3; }
-@keyframes m-line { 0% { stroke-dashoffset: 1; } 25%, 100% { stroke-dashoffset: 0; } }
-@keyframes m-line2 { 0%, 28% { stroke-dashoffset: 1; } 52%, 100% { stroke-dashoffset: 0; } }
-@keyframes m-line3 { 0%, 55% { stroke-dashoffset: 1; } 80%, 100% { stroke-dashoffset: 0; } }
-.m-idea { animation: pulse 1.6s ease-in-out infinite; }
+/* strict: shakes, steam */
+.mascot.strict .m-body { animation: m-shake 1.3s linear infinite; }
+@keyframes m-shake { 0%, 50%, 100% { transform: none; } 6%, 22%, 38% { transform: translateX(-2%) rotate(-2deg); } 14%, 30%, 44% { transform: translateX(2%) rotate(2deg); } }
+.m-puff { transform-origin: center; animation: m-puff 1.3s calc(var(--i) * 0.15s) ease-out infinite backwards; }
+@keyframes m-puff { 0% { transform: translateY(8px) scale(0.3); opacity: 0; } 35% { opacity: 0.9; } 80%, 100% { transform: translateY(-9px) scale(1.15); opacity: 0; } }
 
-.m-flex { transform-origin: 50% 100%; animation: m-beat 0.9s ease-in-out infinite; }
-.m-press { animation: m-press 1.4s ease-in-out infinite; }
-@keyframes m-press { 0%, 100% { transform: translateY(16px); } 45%, 60% { transform: none; } }
-.mascot.running .m-body, .mascot.fat_loss .m-body { animation: m-run 0.36s ease-in-out infinite; }
-.mascot.fat_loss .m-body { animation-duration: 0.7s; }
-@keyframes m-run { 0%, 100% { transform: rotate(5deg); } 50% { transform: rotate(5deg) translateY(-6px); } }
-.m-legs > g { transform-origin: 50% 0%; animation: m-step 0.36s ease-in-out infinite alternate; }
-.m-legs > .lb { animation-direction: alternate-reverse; }
-.mascot.fat_loss .m-legs > g { animation-duration: 0.7s; }
-@keyframes m-step { from { transform: rotate(-32deg); } to { transform: rotate(32deg); } }
-.m-swing { transform-origin: 100% 0%; animation: m-step 0.36s ease-in-out infinite alternate; }
-.m-swing.b { transform-origin: 0% 0%; animation-direction: alternate-reverse; }
-.m-wind path { animation: m-wind 0.5s linear infinite; } .m-wind path:nth-child(2) { animation-delay: 0.17s; } .m-wind path:nth-child(3) { animation-delay: 0.33s; }
-@keyframes m-wind { from { transform: translateX(16px); opacity: 0; } 40% { opacity: 1; } to { transform: translateX(-14px); opacity: 0; } }
+/* think: tilts its head, looks around, a thought grows */
+.mascot.think .m-body { animation: m-wonder 5.2s ease-in-out infinite; }
+@keyframes m-wonder { 0%, 45%, 100% { transform: rotate(-4deg); } 55%, 90% { transform: rotate(4deg); } }
+.m-look { animation: m-look 5.2s ease-in-out infinite; }
+@keyframes m-look { 0%, 45%, 100% { transform: translate(-5px, -4px); } 55%, 90% { transform: translate(6px, -4px); } }
+.m-dot { transform-origin: center; animation: m-dot 2s calc(var(--i) * 0.25s) ease-in-out infinite backwards; }
+@keyframes m-dot { 0%, 100% { transform: scale(0); opacity: 0; } 30%, 75% { transform: none; opacity: 1; } }
+
+/* muscle: pumps itself up. strength: gets lifted, with effort */
+.mascot.muscle .m-body { animation: m-pump 1.6s ease-in-out infinite; }
+@keyframes m-pump { 0%, 100% { transform: scale(0.95); } 30% { transform: scale(1.02); } 40% { transform: scale(1); } 65%, 80% { transform: scale(1.08); } }
+.mascot.strength .m-body { animation: m-lift 2s ease-in-out infinite; }
+@keyframes m-lift { 0%, 100% { transform: none; } 12% { transform: scale(1.04, 0.95); } 45% { transform: translateY(-13%) rotate(-2deg); } 52% { transform: translateY(-12%) rotate(2deg); } 59% { transform: translateY(-13%) rotate(-2deg); } 66% { transform: translateY(-12%) rotate(1deg); } 88% { transform: scale(1.05, 0.94); } }
+.mascot.strength .m-shadow { animation: m-under 2s ease-in-out infinite; }
+.m-drop { animation: m-drop 1s calc(var(--i) * 0.45s) ease-in infinite backwards; }
+@keyframes m-drop { 0% { transform: translateY(-5px) scale(0.5); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateY(16px); opacity: 0; } }
+
+/* running: leans forward and hops fast. fat_loss: floats, light as a balloon */
+.mascot.running .m-body { animation: m-run 0.42s ease-in-out infinite; }
+@keyframes m-run { 0%, 100% { transform: rotate(-7deg) scale(1.03, 0.96); } 50% { transform: rotate(-4deg) translateY(-7%); } }
+.m-wind path { animation: m-wind 0.6s linear infinite; } .m-wind path:nth-child(2) { animation-delay: 0.2s; } .m-wind path:nth-child(3) { animation-delay: 0.4s; }
+@keyframes m-wind { from { transform: translateX(-60px); opacity: 0; } 40% { opacity: 0.8; } to { transform: translateX(70px); opacity: 0; } }
+.mascot.fat_loss .m-body { animation: m-hover 2.6s ease-in-out infinite; }
+@keyframes m-hover { 0%, 100% { transform: translateY(-3%) rotate(-3deg); } 50% { transform: translateY(-13%) rotate(3deg); } }
+.mascot.fat_loss .m-shadow { animation: m-under 2.6s ease-in-out infinite; }
 .m-sun { transform-origin: center; animation: spin 9s linear infinite; }
 
 /* the speech bubble on top of every question */
 .buddy { position: sticky; top: 0; z-index: 6; display: flex; align-items: center; gap: 10px; margin: 0 -20px 14px; padding: 6px 20px 8px; background: var(--bg); }
-.buddy .mascot { flex: none; margin: -4px 0; }
+.buddy .mascot { flex: none; margin: -2px 0; }
 .buddy p { position: relative; padding: 9px 14px; border-radius: 16px; background: var(--cell); font-size: 15px; line-height: 1.35; }
 .buddy p::before { content: ""; position: absolute; left: -5px; top: 50%; width: 12px; height: 12px; margin-top: -6px; border-radius: 3px; background: var(--cell); transform: rotate(45deg); }
 .buddy .in { animation: buddy-in 0.35s var(--spring); }

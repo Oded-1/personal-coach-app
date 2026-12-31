@@ -194,7 +194,7 @@ function reviewHtml(run, latest = false) {
 function bubbleHtml(run) {
   const when = new Date(run.created_at).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" });
   let answer;
-  if (run.status === "running") answer = `${ACCOUNTS ? `<div class="thinking">${coachSvg("think", 92)}</div>` : ""}<div class="bubble coach"><span class="typing" role="status" aria-label="Your coach is thinking"><i></i><i></i><i></i></span></div>`;
+  if (run.status === "running") answer = `${ACCOUNTS ? `<div class="thinking">${coachPicture("think", 92)}</div>` : ""}<div class="bubble coach"><span class="typing" role="status" aria-label="Your coach is thinking"><i></i><i></i><i></i></span></div>`;
   else if (run.status === "error") answer = `<div class="bubble coach error">${esc(run.error)}</div>`;
   else {
     // plan_week is a Sunday: later than the day you asked = the plan is for next week

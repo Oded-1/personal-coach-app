@@ -104,3 +104,17 @@ def test_pages_stamp_their_scripts_so_updates_cant_mix(tmp_path, monkeypatch):
         assert r.headers["cache-control"] == "no-cache"
     assert "immutable" in client.get(links[0]).headers["cache-control"]
     assert client.get("/static/common.js").headers["cache-control"] == "no-cache"
+
+
+def test_the_coach_characters_pictures_and_moods_exist():
+    """A missing picture would leave the character invisible, a misspelled mood shows the plain one."""
+    import re
+
+    from app.main import STATIC_DIR
+
+    js = (STATIC_DIR / "mascot.js").read_text(encoding="utf-8")
+    pictures = re.findall(r'"/static/([\w-]+\.webp)\?v=\d+"', js)
+    assert len(pictures) == 2 and all((STATIC_DIR / p).exists() for p in pictures)
+    moods = set(re.findall(r"^  (\w+): \{ face:", js, re.M))
+    used = {m for f in STATIC_DIR.glob("*.js") for m in re.findall(r'(?:coachPicture|coachMoment|hero)\("(\w+)"', f.read_text(encoding="utf-8"))}
+    assert used and used <= moods

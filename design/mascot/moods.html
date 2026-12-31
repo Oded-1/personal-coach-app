@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><title>Coach moods</title>
+<!-- All moods on one sheet. From the project folder: python3 -m http.server 8023 --bind 127.0.0.1, then /design/mascot/moods.html
+     (?dark=1 for dark, ?t=600 freezes every movement at 600 ms) -->
+<link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/mascot.css">
+<style>body { display: block; max-width: none; padding: 20px; margin: 0; } #all { display: grid; grid-template-columns: repeat(5, 1fr); gap: 46px 20px; } #all > div { display: grid; justify-items: center; gap: 6px; font-weight: 600; }</style>
+<div id="all"></div><script src="/static/mascot.js"></script><script>
+const q = new URLSearchParams(location.search);
+if (q.get("dark")) document.body.style.cssText = "background: #1c1c1e; color: #fff";
+document.getElementById("all").innerHTML = Object.keys(MOODS).map((m) => `<div>${coachPicture(m, 190)}${m}</div>`).join("") + `<div>${coachPicture("listen", 80)}small</div>`;
+if (q.get("t")) setTimeout(() => document.getAnimations().forEach((a) => { a.pause(); a.currentTime = +q.get("t"); }), 500);
+</script>

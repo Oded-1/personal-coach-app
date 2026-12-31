@@ -23,7 +23,7 @@ const field = (key, label, extra) => `<label class="flow-field"><span>${label}</
 const area = (key, label, placeholder, max) => `<label class="flow-field"><span>${label}</span><textarea data-in="${key}" rows="2" maxlength="${max}" placeholder="${attr(placeholder)}">${esc(a[key] || "")}</textarea></label>`;
 const point = (emoji, title, text) => `<li><span class="pt">${emoji}</span><div><strong>${title}</strong><p>${text}</p></div></li>`;
 
-const hero = (mood) => `<div class="hero">${coachSvg(mood, 112)}</div>`;
+const hero = (mood) => `<div class="hero">${coachPicture(mood, 112)}</div>`;
 
 // --- the coach reacts -------------------------------------------------------------------------------------
 // On some questions the character sits on top and says something about your last tap: SAY[screen](key)
@@ -53,7 +53,7 @@ const SAY = {
 function buddy(key) {
   const name = screens[at].buddy, said = name && SAY[name](key);
   if (!said) return;
-  $("buddy").innerHTML = `${coachSvg(said[0], 68)}<p${key ? ' class="in"' : ""}>${esc(said[1])}</p>`;
+  $("buddy").innerHTML = `${coachPicture(said[0], 80)}<p${key ? ' class="in"' : ""}>${esc(said[1])}</p>`;
 }
 
 // --- the screens -----------------------------------------------------------------------------------------
@@ -181,7 +181,7 @@ function phoneHtml() {
       <div class="p-sheet">${row("Copy")}${row("Add Bookmark")}<div class="p-row me" data-hit="1"><span>Add to Home ${ios ? "Screen" : "screen"}</span>${PLUS}</div>${ios ? row("Print") : ""}</div>
       <div class="p-dialog"><div class="p-head"><span>Cancel</span><strong data-hit="2">${ios ? "Add" : "Install"}</strong></div><div class="p-app">${APP_ICON}<span>Coach</span></div></div>
       <div class="p-home">${apps.map(([e, c]) => `<i style="background: ${c}">${e}</i>`).join("")}<div class="p-new" data-hit="3">${APP_ICON}<span>Coach</span></div></div>
-      <div class="p-open">${coachSvg("hello", 96)}<b>Hi!</b></div>
+      <div class="p-open">${coachPicture("hello", 96)}<b>Hi!</b></div>
       <div class="p-time">9:41</div><div class="p-island"></div><div class="p-finger"></div>
     </div></div>`;
 }
@@ -309,7 +309,7 @@ $("back").onclick = () => go(-1);
 // --- the first plan --------------------------------------------------------------------------------------------
 
 function planButton(text, error = "") {
-  $("plan").innerHTML = `<div class="hero">${coachSvg(error ? "care" : "direct", 150)}</div>${error ? `<p class="flow-note negative">${esc(error)}</p>` : ""}<button class="button filled large" type="button" id="make">${text}</button>
+  $("plan").innerHTML = `<div class="hero">${coachPicture(error ? "care" : "direct", 150)}</div>${error ? `<p class="flow-note negative">${esc(error)}</p>` : ""}<button class="button filled large" type="button" id="make">${text}</button>
     <a class="tk-quiet" href="/">Not now, show me the app</a>`;
   $("make").onclick = (e) => busy(e.currentTarget, async () => {
     const { id } = await api("/api/coach/first-plan", { method: "POST" });

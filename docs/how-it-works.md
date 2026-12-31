@@ -1009,9 +1009,9 @@ The card's button only fills in a question for the coach. You press send.
 
 **Changing the first plan** (`askChange` in `welcome.js`): the wish goes along as the question, and the coach gets the plan that's on the screen (`plan_waiting_for_apply`), so it edits that one instead of starting again. If it fails, the old plan is still there.
 
-**The coach character** (`static/mascot.js` + `mascot.css`, only with accounts): a kettlebell with a face. `coachSvg("strict")` draws one mood; CSS moves it, so there are no image or video files to download and it stands still when the phone asks for less motion.
+**The coach character** (`static/mascot.js` + `mascot.css`, only with accounts): a sky-blue balloon dumbbell with a face. It's made of layers: the 3D body and its shadow are two small pictures (30 KB together), and the face is drawn on top in code. So one body has 13 moods and can blink, and a new mood is a few lines, not a new picture. `coachPicture("strict")` gives one mood; CSS makes it jump, shake or tilt, and it stands still when the phone asks for less motion. It stays invisible until the body has loaded, so you never see a face floating alone. The pictures come from `design/mascot/layers.py` (see-through layers of the approved 3D design, `final.html`); after changing one, raise its `?v=` number in `mascot.js`, or phones keep the old one. `design/mascot/moods.html` shows all moods at once.
 - *Setup:* on some questions it sits on top and answers your last tap (`SAY` in `welcome.js`); not where it would make you scroll. After Next on "What do you want most?" and "How should your coach talk?" it fills the screen for a moment (`says`), and the next page is drawn behind it, so it fades from one page into the other.
-- *Waiting:* `coachWorking` shows it writing, with lines that change (some from your own answers), for the first plan and the weekly review. A question in the chat gets a small one.
+- *Waiting:* `coachWorking` shows it thinking, with lines that change (some from your own answers), for the first plan and the weekly review. A question in the chat gets a small one.
 - *Done:* it cheers when setup is finished, when you use the plan and when a workout is saved.
 
 **Put Coach on your phone** (`playPhone`): a small phone that does the three taps while the matching step lights up. Tap a step to see only that one.
