@@ -4,6 +4,7 @@ Where foods come from (docs/food.md):
 - `tzameret`: Israel's national nutrient database (Ministry of Health), ~4,600 foods per 100 g
   with Hebrew names and unit weights ("1 medium pita = 90 g"). Imported once:
       uv run python -m app.fooddb import-tzameret
+- `usda`: ~5,000 everyday foods with English names (app/usda.py).
 - `off`: Open Food Facts, looked up by barcode. A hit is saved here, so the next scan is
   instant and works offline.
 - `label` / `custom`: typed in by me (from a nutrition label photo, or by hand).
@@ -37,7 +38,8 @@ PAGE_SIZE = 1000
 # Unit codes that aren't useful as chips: 700 = "grams" (1 g) and 2000 = "kilogram".
 SKIP_UNITS = {"700", "2000"}
 
-SOURCES = {"tzameret", "off", "label", "custom"}
+SOURCES = {"tzameret", "usda", "off", "label", "custom"}
+PUBLIC = ("tzameret", "usda")          # whole lists everybody has, not foods somebody added
 
 
 class FoodDBError(Exception):
@@ -80,17 +82,14 @@ def _sql_clean(col: str) -> str:
     return expr
 
 
-_SEARCH_COLS = [_sql_clean(c) for c in ("name", "name_en", "brand")]
-
-
 # --- foods CRUD ---------------------------------------------------------------------------------
 
 def food_out(row: sqlite3.Row | dict) -> dict:
     """A foods row → the API's Food shape (units decoded from JSON)."""
     r = dict(row)
     # Tzameret's "FFQ-" rows are generic averages from a diet survey; the prefix means nothing to me.
-    name = r["name"][4:] if (r["name"] or "").startswith("FFQ-") else r["name"]
-    return {"id": r["id"], "name": name, "name_en": r["name_en"], "brand": r["brand"],
+    name, name_en = (re.sub(r"^FFQ-\s*", "", t) if t else t for t in (r["name"], r["name_en"]))
+    return {"id": r["id"], "name": name, "name_en": name_en, "brand": r["brand"],
             "barcode": r["barcode"], "source": r["source"], "kcal": r["kcal"], "protein": r["protein"],
             "carbs": r["carbs"], "fat": r["fat"], "serving_g": r["serving_g"],
             "units": json.loads(r["units"]) if r["units"] else []}
@@ -164,35 +163,11 @@ def remember_serving(conn: sqlite3.Connection, food_id: int, grams: float) -> No
 
 
 # --- search -------------------------------------------------------------------------------------
-# Plain LIKE instead of an FTS5 index: the table is ~5,000 rows (a scan takes a few ms),
-# and LIKE matches the middle of Hebrew words and survives the quote marks above, which
-# FTS5's tokenizer would need extra setup for.
 
 def search(conn: sqlite3.Connection, q: str, limit: int = 20) -> list[dict]:
-    """Foods whose name, English name or brand contain every word of `q`.
-    Order: foods I log most first, then exact matches, then names starting with the
-    query, then words starting with each query word, then shorter (more generic) names."""
-    words = tokens(q)
-    if not words:
-        return []
-    where = " AND ".join("(" + " OR ".join(f"{c} LIKE ?" for c in _SEARCH_COLS) + ")" for _ in words)
-    params = [f"%{w}%" for w in words for _ in _SEARCH_COLS]
-    rows = conn.execute(
-        "SELECT foods.*, (SELECT COUNT(*) FROM food_entries e WHERE e.food_id = foods.id) AS uses "
-        f"FROM foods WHERE {where} ORDER BY uses DESC, length(name) LIMIT 500", params).fetchall()
-
-    query = " ".join(words)
-
-    def rank(row) -> tuple:
-        names = [_normalized(row["name"]), _normalized(row["name_en"])]
-        name_words = set(tokens(row["name"]) + tokens(row["name_en"]) + tokens(row["brand"]))
-        exact = query in names
-        prefix = any(n.startswith(query) for n in names)
-        word_starts = all(any(nw.startswith(w) for nw in name_words) for w in words)
-        mine = row["source"] != "tzameret"
-        return (-row["uses"], not exact, not prefix, not word_starts, not mine, len(row["name"]))
-
-    return [food_out(r) for r in sorted(rows, key=rank)[:limit]]
+    """What I typed → the foods I most likely mean, best first (app/food_search.py)."""
+    from app import food_search             # it uses the helpers above
+    return food_search.search(conn, q, limit)
 
 
 # --- matching a photo item to a food ------------------------------------------------------------
@@ -321,7 +296,7 @@ def my_foods(conn: sqlite3.Connection, limit: int = 80) -> list[dict]:
     rows = conn.execute(
         "SELECT foods.*, COUNT(e.id) AS uses, MAX(e.date) AS last_date FROM foods "
         "LEFT JOIN food_entries e ON e.food_id = foods.id "
-        "GROUP BY foods.id HAVING uses > 0 OR foods.source != 'tzameret' "
+        "GROUP BY foods.id HAVING uses > 0 OR foods.source NOT IN ('tzameret', 'usda') "
         "ORDER BY uses DESC, last_date DESC, foods.id DESC LIMIT ?", (limit,)).fetchall()
     return [food_out(r) for r in rows]
 

@@ -6,7 +6,7 @@ Photos are for new meals. Every number on screen is either from a food database
 (see the Round A benchmark: AI is OK at naming food, bad at portion size).
 
 ## Data sources, in lookup order
-1. **My foods** (`foods` table, source `custom` / `label` / `off` / `tzameret`): anything used once is here.
+1. **My foods** (`foods` table, source `custom` / `label` / `off` / `tzameret` / `usda`): anything used once is here.
 2. **Tzameret**: Israel's national nutrient database (Ministry of Health, data.gov.il dataset
    `nutrition-database`). ~4,600 foods per 100 g, Hebrew names, plus unit weights
    ("1 medium pita = 90 g"). Imported once into SQLite by `python -m app.fooddb import-tzameret`.
@@ -16,6 +16,11 @@ Photos are for new meals. Every number on screen is either from a food database
    (`smlmida`, `shmmida`), unit weights `755d28c0-75f7-40e1-9c8c-ecdd106f9b2d`
    (`mmitzrach` food code, `mida` unit code, `mishkal` grams). Read via the CKAN datastore API
    (`/api/3/action/datastore_search?resource_id=…&limit=…&offset=…`).
+   **USDA** (source `usda`): ~5,200 everyday foods with English names and amounts ("1 cup"), from the food list of the
+   US diet survey (FNDDS 2021-2023, public domain). Trimmed copy in the repo (`app/usda_foods.json.gz`), put into the
+   database by itself (`app/usda.py`). Photo and voice matching don't use it: they were tuned on Tzameret.
+   **Search** (`app/food_search.py`): typos, other spellings (schnitzel = shnitzel) and plurals; the plain food first.
+   Compare before and after a change with `uv run python -m bench.food_search`.
 3. **Open Food Facts** (barcodes): `https://world.openfoodfacts.org/api/v2/product/{code}.json?fields=product_name,product_name_he,brands,nutriments,serving_quantity`.
    Good coverage of Israeli `729…` barcodes (Osem, Tnuva, Strauss checked). Send a
    `User-Agent: coach-app/1.0 (personal)` header. A hit is saved into `foods` (source `off`), so the next scan is instant and offline.
@@ -33,7 +38,7 @@ CREATE TABLE IF NOT EXISTS foods (
     name_en     TEXT,                   -- English name when known (search matches both)
     brand       TEXT,
     barcode     TEXT UNIQUE,            -- EAN/UPC digits, NULL for generic foods
-    source      TEXT NOT NULL,          -- tzameret / off / label / custom
+    source      TEXT NOT NULL,          -- tzameret / usda / off / label / custom
     source_ref  TEXT,                   -- tzameret code / OFF code
     kcal        REAL NOT NULL,          -- all per 100 g
     protein     REAL NOT NULL,

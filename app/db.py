@@ -214,8 +214,8 @@ CREATE TABLE IF NOT EXISTS foods (
     name_en     TEXT,                   -- English name when known (search matches both)
     brand       TEXT,
     barcode     TEXT UNIQUE,            -- EAN/UPC digits, NULL for generic foods
-    source      TEXT NOT NULL,          -- tzameret / off / label / custom
-    source_ref  TEXT,                   -- tzameret code / OFF code
+    source      TEXT NOT NULL,          -- tzameret / usda / off / label / custom
+    source_ref  TEXT,                   -- tzameret code / USDA code / OFF code
     kcal        REAL NOT NULL,          -- all per 100 g
     protein     REAL NOT NULL,
     carbs       REAL NOT NULL,

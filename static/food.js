@@ -558,8 +558,11 @@ function wireStepper(root, onChange) {
   return set;
 }
 
+// Most foods have a Hebrew and an English name: show the one in the language I'm typing.
+const nameFor = (f, typed) => (f.name_en && /[a-z]/i.test(typed) && !/[\u0590-\u05ff]/.test(typed) ? f.name_en : f.name);
+
 const badge = (source) => {
-  const map = { tzameret: "IL DB", off: "OFF", label: "Label", custom: "Mine", mine: "Mine", db: "DB", ai: "AI" };
+  const map = { tzameret: "IL DB", usda: "US DB", off: "OFF", label: "Label", custom: "Mine", mine: "Mine", db: "DB", ai: "AI" };
   return `<span class="badge ${source === "ai" ? "ai" : ""}">${map[source] || esc(source || "")}</span>`;
 };
 
@@ -577,7 +580,7 @@ function openGrams({ food, source, from, onBack }) {
     onDismiss: onBack,
     body: `
       <div class="g-food">
-        <div class="g-name" dir="auto">${esc(food.name)}</div>
+        <div class="g-name" dir="auto">${esc(food.shown || food.name)}</div>
         <div class="g-sub">${sub.map(esc).join(" · ")}</div>
       </div>
       ${stepperHtml(g)}
@@ -747,7 +750,7 @@ function openSearch({ onPick = null, onBack = null, initial = "" } = {}) {
         <button class="row res" type="button" data-i="${i}">
           ${foodIcon(f.name)}
           <div class="res-main">
-            <div class="res-name" dir="auto">${esc(f.name)}</div>
+            <div class="res-name" dir="auto">${esc(nameFor(f, text))}</div>
             <div class="res-sub">${f.brand ? `<span dir="auto">${esc(f.brand)}</span> · ` : ""}${badge(f.source)}</div>
           </div>
           <div class="res-nums"><div>${r0(f.kcal)}<small> kcal</small></div><div class="res-p">${Math.round(f.protein * 10) / 10} g P</div></div>
@@ -757,7 +760,7 @@ function openSearch({ onPick = null, onBack = null, initial = "" } = {}) {
         b.onclick = () => {
           const f = foods[+b.dataset.i];
           if (onPick) onPick(f);
-          else openGrams({ food: f, source: "search", onBack: () => openSearch({ initial: text }) });
+          else openGrams({ food: { ...f, shown: nameFor(f, text) }, source: "search", onBack: () => openSearch({ initial: text }) });
         };
       });
     } catch (err) {

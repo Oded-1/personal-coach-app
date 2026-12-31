@@ -23,7 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
 from app import (backup, blocks, bodyweight, checkins, coach, db, food, food_health, fooddb, garmin, intervals,
-                 notebook, notify, plan, problems, profile, progress, readiness, strong, usage, week, zones)
+                 notebook, notify, plan, problems, profile, progress, readiness, strong, usage, usda, week, zones)
 
 # Read settings/secrets from .env into environment variables.
 # Existing environment variables win, so .env never overrides something set on purpose.
@@ -48,6 +48,7 @@ async def lifespan(app: FastAPI):
     try:
         plan.remember_week(conn, date.today())
         strong.maybe_autoimport(conn, db.db_path().parent)
+        usda.ensure(conn)                       # the English food list, the first time
     except Exception as e:                      # never block start-up over this
         print(f"Start-up housekeeping failed: {e}")
     finally:
@@ -1013,6 +1014,7 @@ def food_copy(body: FoodCopy):
 def food_search(q: str = "", limit: int = 20):
     conn = db.connect()
     try:
+        usda.ensure(conn)
         return fooddb.search(conn, q, max(1, min(limit, 100)))
     finally:
         conn.close()
