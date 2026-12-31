@@ -174,6 +174,17 @@ CREATE TABLE IF NOT EXISTS coach_notes (
     undo_json   TEXT                   -- how it was before the last change, for Undo
 );
 
+-- Training blocks: 4-6 weeks with one goal (app/blocks.py). Keyed by the Sunday it starts.
+CREATE TABLE IF NOT EXISTS training_blocks (
+    start_week   TEXT PRIMARY KEY,
+    goal         TEXT NOT NULL,
+    weekly_json  TEXT NOT NULL,         -- JSON list: what each week is for (its length = the weeks)
+    targets_json TEXT NOT NULL,         -- JSON list: how to tell it worked
+    result       TEXT,                  -- how it went, once the next block starts
+    run_id       INTEGER,               -- the review that wrote it
+    created_at   TEXT NOT NULL
+);
+
 -- Tokens of every AI call (app/usage.py). Counts only, never what was asked or answered.
 CREATE TABLE IF NOT EXISTS ai_usage (
     id            INTEGER PRIMARY KEY,

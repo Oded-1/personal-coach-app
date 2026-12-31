@@ -134,6 +134,17 @@ function notedHtml(run) {
   }).join("");
 }
 
+// A new training block: it starts when you apply the plan it came with.
+function blockHtml(r) {
+  const b = r.training_block;
+  if (!b) return "";
+  return `<div class="rsec"><h3>New ${b.weekly.length}-week block</h3>
+    ${r.last_block_result ? `<p class="secondary" style="margin-bottom: 8px">Last one: ${esc(r.last_block_result)}</p>` : ""}
+    <p><strong>${esc(b.goal)}</strong></p>
+    <ol>${b.weekly.map((w) => `<li>${esc(w)}</li>`).join("")}</ol>
+    <p class="secondary">It worked if: ${b.targets.map(esc).join(" · ")}</p></div>`;
+}
+
 function reviewHtml(run, latest = false) {
   if (run.status === "error") {
     return `<div class="card padded"><p class="negative">${esc(run.error)}</p>
@@ -158,6 +169,7 @@ function reviewHtml(run, latest = false) {
     </div>
     ${sec("Focus", r.focus.length ? `<ol>${r.focus.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : "", "focus")}
     ${fold("Changes to the plan", changesHtml(r.plan_changes), { open: latest && pending, count: r.plan_changes?.length })}
+    ${blockHtml(r)}
     ${proposalHtml(run, `Your coach wrote ${isPlanWeek}`)}
     ${sec("In your coach's notebook", notedHtml(run))}
     ${fold("Where you slacked", list(r.slacking), { open: latest, count: r.slacking?.length, cls: "slack" })}
@@ -337,11 +349,13 @@ function drawChips() {
   });
 }
 
-// "Ask the coach about today" on the Today tab opens /coach?about=today
+// "Ask the coach about today" on the Today tab opens /coach?about=today, and the card about
+// something going wrong opens /coach?ask=<question>. Both only fill it in: you send it.
 async function prefillFromLink() {
-  const about = new URLSearchParams(location.search).get("about");
-  if (about !== "today") return;
-  try {
+  const link = new URLSearchParams(location.search);
+  if (link.get("ask")) $("question").value = link.get("ask").slice(0, 500);
+  else if (link.get("about") !== "today") return;
+  else try {
     const [t, r] = await Promise.all([api("/api/today"), api("/api/readiness"), zonesReady]);
     $("question").value = `About today (${t.day.title}, readiness: ${r.title.toLowerCase()}): `;
   } catch {

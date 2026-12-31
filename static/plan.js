@@ -19,8 +19,9 @@ const weeks = {};            // week start → {plan, summary}: going back and f
 // --- loading ------------------------------------------------------------------------------------
 
 async function getWeek(start) {
-  const [plan, summary] = await Promise.all([api(`/api/plan?day=${start}`), api(`/api/week-summary?day=${start}`), zonesReady]);
-  return (weeks[start] = { plan, summary });
+  const [plan, summary, block] = await Promise.all([api(`/api/plan?day=${start}`), api(`/api/week-summary?day=${start}`),
+    api(`/api/block?day=${start}`).then((r) => r.block).catch(() => null), zonesReady]);
+  return (weeks[start] = { plan, summary, block });
 }
 
 // Show `iso`. dir = which way we're heading (1 later, -1 earlier), for the slide.
@@ -58,7 +59,7 @@ function weekTitle(start) {
   return away < 0 ? `${-away} weeks ago` : `In ${away} weeks`;
 }
 
-function drawWeek({ plan: p, summary: s }) {
+function drawWeek({ plan: p, summary: s, block }) {
   const fmt = { day: "numeric", month: "short" };
   $("week-title").textContent = weekTitle(p.week_start);
   $("range").textContent = `${niceDate(p.days[0].date, fmt)} – ${niceDate(p.days[6].date, fmt)}`;
@@ -80,9 +81,20 @@ function drawWeek({ plan: p, summary: s }) {
 
   $("week-rows").innerHTML = progressRow("Lifting sessions", s.lifts.done, s.lifts.planned) +
     (s.runs.planned || s.runs.done ? progressRow("Runs", s.runs.done, s.runs.planned) : "");
+  drawBlock(block);
   $("rules").innerHTML = p.notes.map((n) => `<li>${esc(n)}</li>`).join("");
   $("rules-section").hidden = !p.notes.length;
   loadWatch(p.week_start);
+}
+
+// The training block this week belongs to: 4-6 weeks with one goal.
+function drawBlock(b) {
+  $("block-section").hidden = !b;
+  if (!b) return;
+  $("block-title").textContent = `Training block: week ${b.week} of ${b.weeks}`;
+  $("block").innerHTML = `<p><strong>${esc(b.goal)}</strong></p>
+    <ol>${b.weekly.map((w, i) => `<li${i + 1 === b.week ? ' class="now" aria-current="step"' : ""}>${esc(w)}</li>`).join("")}</ol>
+    <p class="footnote secondary">It worked if: ${b.targets.map(esc).join(" · ")}</p>`;
 }
 
 // --- one day ----------------------------------------------------------------------------------------

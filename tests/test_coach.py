@@ -265,7 +265,7 @@ def test_many_questions_dont_push_out_the_reviews():
     conn = db.connect()
     history = coach.build_snapshot(conn, SATURDAY, "ask", "x")["coach_history"]
     assert history["previous_reviews"][0]["his_answer_to_the_plan"] == "proposed"
-    assert len(history["previous_questions"]) == 5
+    assert [c["question"] for c in history["previous_questions"]] == ["Question 12", "Question 11"]
 
 
 # --- reading the real CLI's output (with a fake `claude`) --------------------------------------------

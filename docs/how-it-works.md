@@ -851,6 +851,11 @@ app/
   readiness.py   train / lighter / rest rules        ← review this
   week.py        planned vs done, recovery trends
   notebook.py    what the coach remembers: preferences, injuries, decisions, experiments
+  chats.py       which old conversations the coach sees again
+  trends.py      the long view: months, best lifts per month, sets per muscle group
+  blocks.py      training blocks: 4-6 weeks with one goal
+  problems.py    rules that spot problems (no AI), one card on Today
+  usage.py       tokens and price of every AI call
   progress.py    best set per session, stalled lifts, PRs (all from the "counts from" date)
   coach.py       snapshot → claude -p → validate → save
   watch.py       run steps → intervals.icu workout text, gym notes
@@ -901,7 +906,7 @@ static/
   style.css                colors (incl. dark mode) + layout
   manifest.webmanifest     Add to Home Screen (+ icon-*.png)
 data/            your data: coach.db, strong_workouts.csv (gitignored)
-tasks/           task files for the parts you write
+tasks/           old task files, from when you wrote parts yourself
 pyproject.toml   dependencies; uv.lock pins them
 .env             your secrets (gitignored)
 ```
@@ -961,3 +966,23 @@ Commands: `bash deploy/coach-test.sh blind check` (free), `… blind run first`,
 - `bash deploy/coach-test.sh usage`: what the test runs used. `compare` shows tokens per answer too, so you see better *and* more expensive side by side.
 
 A **token** is about ¾ of a word. The price isn't what you pay: your Claude plan covers it. It's what it would cost if every answer were billed, which is what counts once other people use the app. Gemini doesn't report a price, so its cost is left out.
+
+## Which old chats the coach sees (31 Dec 2026)
+
+**Why not all of them.** Old chats were the biggest part of every question, and most had nothing to do with it. `app/chats.py` picks: your last two chats of the past week (so "and tomorrow instead?" makes sense), plus older ones on the same subject. A subject is a list of words: "bench", "chest" and "dip" are one subject, "slept" and "tired" another. That's simple and free. It only looks at what **you** asked, because an answer often mentions half of everything. Things that have to last are in the notebook.
+
+## The long view and training blocks (31 Dec 2026)
+
+**Long view.** `app/trends.py` adds one line per month (weight, food, sleep, lifting days), the best lifts of each month and the working sets per muscle group each week. Code does the counting, because Claude makes mistakes when it has to add up a month of sets.
+
+**Blocks.** Planning only next week never gets you anywhere on purpose. A block is 4–6 weeks with one goal ("bigger biceps"), one line per week and targets you can check. The weekly review writes it, and it starts when you press Apply on that review's plan: they belong together. The database keeps one row per block with the Sunday it starts. The block for any day is simply the latest one that has started, so nothing has to be switched off when a new one begins.
+
+## The app notices problems (31 Dec 2026)
+
+`app/problems.py` has six small rules, most urgent first. Each looks at the data and returns a problem or nothing. No AI: it's free, instant and always gives the same answer.
+
+- **One card, not a list.** Six warnings a day get ignored. "Not now" silences that problem for a week and the next one shows.
+- **Compared with you.** A bad session means about three reps fewer than your own last sessions, on at least two lifts, in the same spot of the workout. Days that were meant to be easy don't count.
+- **Checked on your real data.** Replaying seven weeks showed a mistake: it called legs "missed" when you'd done them on another day. Now a workout on the wrong day makes up for the session it matches.
+
+The card's button only fills in a question for the coach. You press send.

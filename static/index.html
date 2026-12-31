@@ -41,6 +41,18 @@
       </a>
     </section>
 
+    <!-- One thing the app noticed by itself: short nights, missed workouts, a stall… -->
+    <section class="section reveal" id="problem-section" hidden style="--i: 1">
+      <div class="card problem">
+        <div class="problem-title" id="problem-title"></div>
+        <p class="footnote secondary" id="problem-text"></p>
+        <div class="problem-actions">
+          <button class="button" type="button" id="problem-later">Not now</button>
+          <button class="button filled" type="button" id="problem-ask">Ask your coach</button>
+        </div>
+      </div>
+    </section>
+
     <!-- 1. Today's workout: the most important thing on the page -->
     <section class="section reveal" style="--i: 1">
       <div class="card" id="workout">

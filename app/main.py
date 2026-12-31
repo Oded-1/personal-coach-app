@@ -20,10 +20,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
-from app import (backup, bodyweight, checkins, coach, db, food, food_health, fooddb, garmin, intervals,
-                 notebook, notify, plan, profile, progress, zones, readiness, strong, week, usage)
+from app import (backup, blocks, bodyweight, checkins, coach, db, food, food_health, fooddb, garmin, intervals,
+                 notebook, notify, plan, problems, profile, progress, readiness, strong, usage, week, zones)
 
 # Read settings/secrets from .env into environment variables.
 # Existing environment variables win, so .env never overrides something set on purpose.
@@ -570,6 +570,42 @@ def coach_dismiss(run_id: int):
     try:
         coach.dismiss_plan(conn, run_id)
         return {"ok": True}
+    finally:
+        conn.close()
+
+
+@app.get("/api/block")
+def get_block(day: date | None = None):
+    """The training block `day` falls in (Week page), or null."""
+    conn = db.connect()
+    try:
+        block = blocks.current(conn, day or date.today())
+        return {"block": block if block and not block["over"] else None}
+    finally:
+        conn.close()
+
+
+@app.get("/api/problems")
+def get_problem():
+    """The most urgent thing going wrong, or null (Today)."""
+    conn = db.connect()
+    try:
+        return {"problem": problems.for_today(conn, date.today())}
+    finally:
+        conn.close()
+
+
+class ProblemKey(BaseModel):
+    key: str = Field(min_length=1, max_length=200)
+
+
+@app.post("/api/problems/snooze")
+def snooze_problem(body: ProblemKey):
+    """"Not now", or you asked the coach about it: quiet for a week."""
+    conn = db.connect()
+    try:
+        problems.snooze(conn, body.key, date.today())
+        return {"problem": problems.for_today(conn, date.today())}
     finally:
         conn.close()
 

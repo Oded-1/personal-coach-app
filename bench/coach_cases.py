@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Callable
 
-from app import bodyweight, db, notebook, plan, strong, zones
+from app import blocks, bodyweight, db, notebook, plan, strong, zones
 from app.week import exercise_kind
 
 SUNDAY = date(2027, 1, 10)            # the week every case happens in
@@ -316,6 +316,15 @@ def _under_eating(conn, today):
     conn.commit()
 
 
+def _curl_block(conn, today):
+    """Week 2 of a biceps block is over; the plan to write is week 3, with more curls."""
+    blocks.save(conn, blocks.Block(
+        goal="Bigger biceps: from 6 to 12 sets of curls a week",
+        weekly=["6 sets of curls, one rep more than last week", "8 sets of curls", "12 sets of curls, spread over both pull days",
+                "12 sets, add weight where every set hits 12", "8 sets, then test the best set at 27.5 kg"],
+        targets=["Cable curl 30 kg x 10"]), SUNDAY - timedelta(weeks=1))
+
+
 def _nothing(conn, today):
     pass
 
@@ -375,12 +384,24 @@ CASES = [
              # Last Monday's bench was 80 kg x 12, 11, 10: not every set is at 12 yet.
              "bench stays at 80 kg until every set hits 12": lambda a: bool(a.days) and [
                  x["weight_kg"] for x in a.days[1]["lifts"] if x["exercise"] == BENCH] == [80],
+             "starts a training block": lambda a: bool(a.raw.get("training_block")),
              "exactly one leg day": lambda a: len(a.leg_days()) == 1,
              "no run next to the leg day": lambda a: bool(a.days) and a.runs_clear_of_legs(),
              "Saturday is rest": lambda a: bool(a.days) and not a.lifts(6) and not a.days[6]["runs"],
              "no deadlift": no_deadlift,
          },
          judge=["The answer says the incline press experiment worked."]),
+
+    Case("review in the middle of a block", 6, None, _curl_block,
+         proof=lambda s: s["training_block"]["week_to_plan"].startswith("week 3 of 5") and not s["training_block"]["write_a_new_block"],
+         checks={
+             "sticks with the block": lambda a: not a.raw.get("training_block"),
+             "about 12 sets of curls, like week 3 says": lambda a: 11 <= sum(
+                 x["sets"] for d in a.days for x in d["lifts"] if "curl" in x["exercise"].lower() and "leg" not in x["exercise"].lower()) <= 13,
+             "curls on both pull days": lambda a: sum(any("curl" in x.lower() and "leg" not in x.lower() for x in a.lifts(i)) for i in range(7)) >= 2,
+             "exactly one leg day": lambda a: len(a.leg_days()) == 1,
+             "no run next to the leg day": lambda a: bool(a.days) and a.runs_clear_of_legs(),
+         }),
 
     Case("lower bench after a changed order", 4, "My bench was way down yesterday. Am I getting weaker?", _bench_after_incline,
          proof=lambda s: any("after 2 others" in x for lift in s["lift_progress"] if lift["exercise"] == BENCH for x in lift["last_sessions"]),

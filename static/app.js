@@ -277,6 +277,31 @@ async function loadCoachBanner() {
   } catch { /* the banner is optional */ }
 }
 
+// --- something the app noticed (rules, no AI) ----------------------------------------------------
+
+function drawProblem(p) {
+  $("problem-section").hidden = !p;
+  if (!p) return;
+  $("problem-title").textContent = p.title;
+  $("problem-text").textContent = p.text;
+  const putAway = () => api("/api/problems/snooze", postJson({ key: p.key }));
+  $("problem-later").onclick = async (e) => {
+    e.target.disabled = true;
+    try { drawProblem((await putAway()).problem); }
+    catch (err) { toast(err.message, "bad"); }
+    e.target.disabled = false;
+  };
+  $("problem-ask").onclick = async () => {
+    await putAway().catch(() => {});                     // asking matters more than hiding the card
+    location.href = `/coach?ask=${encodeURIComponent(p.question)}`;
+  };
+}
+
+async function loadProblem() {
+  try { drawProblem((await api("/api/problems")).problem); }
+  catch { /* the card is optional */ }
+}
+
 // --- start-up -----------------------------------------------------------------------------------
 
 // Opening the app syncs Garmin by itself if the last sync is over 2 hours old, then
@@ -297,6 +322,7 @@ async function autoSync() {
       loadReadiness();
       loadToday();
       loadWeek();
+      loadProblem();
     };
     setTimeout(wait, 2500);
   } catch { /* the manual Sync button still works */ }
@@ -312,6 +338,7 @@ $("food-card").addEventListener("click", (e) => { if (!e.target.closest("a")) lo
 $("food-card").addEventListener("keydown", (e) => { if (e.key === "Enter") location.href = "/food"; });
 function loadAll() {
   loadNudges();
+  loadProblem();
   loadToday();
   loadFood();
   loadSyncStatus();

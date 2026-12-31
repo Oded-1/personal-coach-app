@@ -126,6 +126,8 @@ Open a new Terminal window, then run `claude` once and log in with your Pro acco
 
 - **Ask your coach** (Coach tab, or "Ask the coach about today" on Today): it sees all your data and its earlier answers, and can change this week's plan. Changes are shown first; nothing applies until you press **Apply plan**.
 - **Weekly review:** any day as a check-in. **Saturday** is review day: sync Garmin, upload Strong, run the review, and it writes next week's plan for you to approve. Friday works too, and on Sunday it reviews last week and plans the week that starts today.
+- **Training blocks:** when there's no block running, the review also writes one: 4–6 weeks with one goal. It starts when you apply that plan. See it on the Week page.
+- **Problems:** Today shows a card when something goes wrong (short nights, missed workouts, a bad session, flat weight, a stalled lift). "Ask your coach" fills in the question; you send it.
 - Before every coach call the app syncs Garmin if the last sync is over 30 minutes old. The coach is told how fresh every data source is, and will call you out for stale data.
 - Its rules and voice live in [prompts/](prompts/): `coaching_rules.md` (who you are, the rules, the tone), `weekly_review.md`, `ask_coach.md`. Edit them to change how the coach behaves.
 - Optional `.env` settings: `COACH_MODEL` (e.g. `opus`), `COACH_REVIEW_TIMEOUT` / `COACH_ASK_TIMEOUT` in seconds.

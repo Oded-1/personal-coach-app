@@ -42,7 +42,7 @@ from app import db
 
 # Tables that only this app has. Garmin/Strong tables are in the .db.gz copy, but they
 # can also be pulled from Garmin or re-exported from Strong, so the JSON skips them.
-PERSONAL_TABLES = ["coach_runs", "plans", "checkins", "bodyweight", "coach_notes", "food_entries", "foods"]
+PERSONAL_TABLES = ["coach_runs", "plans", "checkins", "bodyweight", "coach_notes", "training_blocks", "food_entries", "foods"]
 # Rows to skip in the readable JSON: the ~4,600 Tzameret foods can be imported again any
 # time (python -m app.fooddb import-tzameret); my own foods (label, custom, barcode hits) can't.
 ROW_FILTERS = {"foods": "WHERE source != 'tzameret'"}

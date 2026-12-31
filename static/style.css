@@ -694,6 +694,18 @@ button.stalled-row { width: 100%; border: 0; background: none; color: inherit; f
 }
 .banner p { color: var(--secondary); }
 
+/* Today: one thing the app noticed */
+.problem { padding: 14px 20px 16px; border-left: 4px solid var(--orange-text); }
+.problem-title { font-weight: 600; margin-bottom: 2px; }
+.problem-actions { display: flex; gap: 10px; margin-top: 12px; }
+.problem-actions .button { flex: 1; }
+
+/* Week: the training block */
+.block-body { padding: 0 20px 16px; font-size: 15px; }
+.block-body ol { margin: 8px 0; padding-left: 22px; color: var(--secondary); }
+.block-body li { padding: 3px 0; }
+.block-body li.now { color: var(--label); font-weight: 600; }
+
 .stalled-row { cursor: pointer; }
 .stalled-row:active { background: var(--fill); }
 .stalled-row .what { font-weight: 500; }

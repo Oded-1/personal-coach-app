@@ -108,7 +108,7 @@ def parts(conn: sqlite3.Connection, today: date) -> list[tuple[str, int]]:
     """What one question sends to the coach, biggest part first, in characters."""
     from app import coach                                   # here, because coach.py imports this file
     snap = coach.build_snapshot(conn, today, "ask", "How should today go?")
-    sizes = {name: len(json.dumps(value, indent=1, default=str)) for name, value in snap.items()}
+    sizes = {name: len(json.dumps(value, separators=(',', ':'), ensure_ascii=False, default=str)) for name, value in snap.items()}
     for f in ("coaching_rules.md", "ask_coach.md"):
         sizes[f"rules: {f}"] = len((coach.PROMPTS_DIR / f).read_text(encoding="utf-8"))
     sizes["rules: answer format"] = len(json.dumps(coach.json_schema(coach.AskOut)))

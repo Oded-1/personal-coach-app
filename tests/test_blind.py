@@ -93,12 +93,26 @@ def test_a_typo_in_a_change_is_an_error():
 
 def test_must_not_counts_the_other_way_round():
     case = blind.BlindCase.model_validate(example()["cases"][0])          # 2 must, 1 must_not
-    reply = {"verdicts": [{"number": n, "evidence": "x", "is_true": True} for n in range(2)]
-             + [{"number": 2, "evidence": "x", "is_true": True}]}
-    graded = blind.grade(case, {"raw": {"answer": "."}, "error": None}, asker=lambda *a: reply)
-    assert [g["ok"] for g in graded.values()] == [True, True, False]
-    missing = blind.grade(case, {"raw": {"answer": "."}, "error": None}, asker=lambda *a: {"verdicts": []})
+    answered = {"raw": {"answer": "."}, "error": None}
+    reply = {"verdicts": [{"item": 0, "number": n, "evidence": "x", "is_true": True} for n in range(3)]}
+    assert [g["ok"] for g in blind.grade([(case, answered)], lambda *a: reply)[0].values()] == [True, True, False]
+    missing = blind.grade([(case, answered)], lambda *a: {"verdicts": []})[0]
     assert not any(g["ok"] for g in missing.values())                     # not graded never counts as passed
+
+
+def test_grades_land_on_the_right_situation():
+    a, b, c = (blind.BlindCase.model_validate(example()["cases"][0] | {"id": f"case-{x}"}) for x in "abc")
+    answered, failed = {"raw": {"answer": "."}, "error": None}, {"raw": None, "error": "limit reached"}
+    sent = {}
+
+    def asker(task, data):
+        sent.update(data)
+        return {"verdicts": [{"item": 1, "number": 0, "evidence": "c did it", "is_true": True}]}
+
+    grades = blind.grade([(a, answered), (b, failed), (c, answered)], asker)
+    assert len(sent["items"]) == 2                                        # nothing to grade without an answer
+    assert [list(g.values())[0]["ok"] for g in grades] == [False, False, True]
+    assert list(grades[1].values())[0]["evidence"] == "limit reached"
 
 
 def test_the_report_never_names_a_hidden_case(tmp_path, monkeypatch, capsys):
@@ -112,6 +126,27 @@ def test_the_report_never_names_a_hidden_case(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert not any(i in out for i in hidden)
     assert "hidden 0/2" in out
+
+
+def test_compare_counts_only_what_both_runs_have(tmp_path, monkeypatch):
+    monkeypatch.setattr(blind, "RESULTS", tmp_path)
+    cases = [blind.BlindCase.model_validate(example()["cases"][0] | {"id": f"case-{i}"}) for i in range(4)]
+    for run, graded in (("a", 4), ("b", 3)):
+        for c in cases[:graded]:
+            blind.save(run, c.id, {"raw": {}, "error": None, "grader": blind.GRADER, "grades": {"must: x": {"ok": True, "evidence": ""}}})
+    text = blind.compare("a", "b", cases)
+    assert "3 of 4" in text
+    totals = [sum(int(x) for x in re.findall(r"/(\d+)", line)) for line in text.splitlines()[1:]]
+    assert totals == [3, 3]
+
+
+def test_the_daily_limit_stops_right_away(monkeypatch):
+    calls = []
+    reply = blind.httpx.Response(429, text='{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}')
+    monkeypatch.setattr(blind.httpx, "post", lambda *a, **k: calls.append(1) or reply)
+    with pytest.raises(RuntimeError, match="tomorrow"):
+        blind.ask_gemini("task", {})
+    assert len(calls) == 1
 
 
 def test_unanswered_questions_are_mentioned():

@@ -28,7 +28,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
-from app import bodyweight, checkins, db, food, garmin, intervals, notebook, plan, profile, progress, readiness, strong, usage, week, zones
+from app import (blocks, bodyweight, chats, checkins, db, food, garmin, intervals, notebook, plan, problems, profile,
+                 progress, readiness, strong, trends, usage, week, zones)
 from app.notebook import NoteUpdate
 from app.notify_rules import ends_text
 
@@ -74,6 +75,8 @@ class ReviewOut(BaseModel):
     plan_changes: list[Change]
     next_week_plan: PlanBody | None
     focus: list[str] = Field(max_length=3)
+    training_block: blocks.Block | None = None            # a new one, only when it's time for it
+    last_block_result: str | None = None                  # how the one before it went
     notebook: list[NoteUpdate] = []
 
 
@@ -261,24 +264,6 @@ def _stalled(conn, today: date) -> list[dict]:
             for s in progress.stalled_lifts(conn, today)]
 
 
-def _coach_history(conn) -> dict:
-    reviews, asks = [], []
-    # Each kind has its own limit, so a week full of questions can't push the reviews out.
-    rows = [r for kind, limit in (("review", 3), ("ask", 5)) for r in conn.execute(
-        "SELECT kind, created_at, question, response_json, plan_status FROM coach_runs "
-        "WHERE status = 'done' AND kind = ? ORDER BY id DESC LIMIT ?", (kind, limit))]
-    for r in rows:
-        resp = json.loads(r["response_json"])
-        when = r["created_at"][:10]
-        if r["kind"] == "review":
-            reviews.append({"date": when, "headline": resp.get("headline"), "focus": resp.get("focus"),
-                            "slacking": resp.get("slacking"), "plan_changes": resp.get("plan_changes"), "his_answer_to_the_plan": r["plan_status"]})
-        else:
-            asks.append({"date": when, "question": r["question"], "answer": (resp.get("answer") or "")[:2000],
-                         "plan_changes": resp.get("plan_changes"), "his_answer_to_the_plan": r["plan_status"]})
-    return {"previous_reviews": reviews, "previous_questions": asks}
-
-
 def build_snapshot(conn: sqlite3.Connection, today: date, kind: str, question: str | None = None) -> dict:
     """Everything the coach needs to know, as one JSON-able dict."""
     plan_week = review_plan_week(today)
@@ -297,6 +282,7 @@ def build_snapshot(conn: sqlite3.Connection, today: date, kind: str, question: s
         # Which weekday a date falls on is something Claude gets wrong when it has to count.
         "calendar_next_4_weeks": [f"{d:%A} {d.isoformat()}" for d in (today + timedelta(days=i) for i in range(28))],
         "data_freshness": freshness(conn, today),
+        "problems_spotted": [{"problem": p.title, "details": p.text} for p in problems.find(conn, today)],
         "today": {"planned": today_plan["day"],
                   "readiness": readiness.today_readiness(conn, today, rest_day=rest_day)},
         "this_week": {"plan": plan.week_view(this_plan, today), "planned_vs_done": week.week_summary(conn, today, today)},
@@ -320,7 +306,9 @@ def build_snapshot(conn: sqlite3.Connection, today: date, kind: str, question: s
         "runs_last_28_days": week.run_details(conn, today - timedelta(days=27), today),
         "heart_rate_zones": {"basis": "% of LTHR (same as his Garmin)", "lthr": zones.lthr(conn),
                              "max_hr": intervals.max_hr(conn), "zones": zones.table(zones.lthr(conn))},
-        "coach_history": _coach_history(conn),
+        "long_term": trends.for_coach(conn, today),
+        "training_block": blocks.for_coach(conn, today, plan_week if kind == "review" else None),
+        "coach_history": chats.for_coach(conn, today, question if kind == "ask" else None),
     }
     if next_week_open(today):
         snap["next_week_current_plan"] = plan.week_view(plan.get_week(conn, this_sunday + timedelta(days=7)), today)
@@ -427,7 +415,7 @@ def run_claude(task: str, snapshot: dict, schema: dict, timeout: int) -> dict:
         raise CoachError("Claude Code isn't installed on this machine. " + INSTALL_HINT)
     workdir = db.db_path().parent / "coach_workdir"   # empty folder: no project CLAUDE.md gets loaded
     workdir.mkdir(parents=True, exist_ok=True)
-    prompt = f"{task}\n\n## Data snapshot\n\n```json\n{json.dumps(snapshot, indent=1, default=str)}\n```\n"
+    prompt = f"{task}\n\n## Data snapshot\n\n```json\n{json.dumps(snapshot, separators=(',', ':'), ensure_ascii=False, default=str)}\n```\n"
     cmd = [
         exe, "-p", "Do the task described in the input, using the data snapshot. Answer only in the required format.",
         "--output-format", "json",
@@ -641,6 +629,10 @@ def apply_plan(conn: sqlite3.Connection, run_id: int, today: date) -> dict:
         past = (today - new.week_start).days            # days before today stay as they were
         new = new.model_copy(update={"days": current.days[:past] + new.days[past:]})
     plan.save_plan(conn, new)
+    answer = json.loads(row["response_json"] or "{}")
+    if answer.get("training_block"):                       # it belongs to this plan: both or neither
+        blocks.save(conn, blocks.Block.model_validate(answer["training_block"]), new.week_start,
+                    answer.get("last_block_result"), run_id)
     conn.execute("UPDATE coach_runs SET plan_status = 'dismissed' WHERE plan_week = ? AND plan_status = 'proposed' AND id != ?",
                  (row["plan_week"], run_id))
     conn.execute("UPDATE coach_runs SET plan_status = 'applied' WHERE id = ?", (run_id,))

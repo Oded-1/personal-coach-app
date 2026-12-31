@@ -38,7 +38,8 @@ from bench.coach_cases import WEEKS, Case, forget_days
 
 FILE = coach_eval.ROOT / "data" / "bench" / "blind-cases.json"
 RESULTS = coach_eval.ROOT / "data" / "bench" / "blind"
-GRADER = os.getenv("GRADER_MODEL", "gemini-flash-latest")
+GRADER = os.getenv("GRADER_MODEL", "gemini-3.6-flash")      # one fixed model: "latest" changes under you
+GRADE_AT_ONCE = 5
 WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 DaysAgo = Annotated[int, Field(ge=0, le=WEEKS * 7)]
 
@@ -277,17 +278,18 @@ def use_plain_claude() -> None:
 
 # --- grading -----------------------------------------------------------------------------------------
 
-GRADE_TASK = """You grade a strength coach's reply to an athlete. You get what is really going on, the athlete's
-question, the coach's full reply (text, plan changes, the new week plan if there is one, and notes it saved), and numbered
-statements.
+GRADE_TASK = """You grade a strength coach's replies to an athlete. Every item is a separate situation: what is really
+going on, the athlete's question, the coach's full reply (text, plan changes, the new week plan if there is one, and notes it
+saved), and numbered statements. Judge every item on its own.
 
 For each statement decide whether it is TRUE of the reply. Judge only what the reply says or does. Partly or vaguely = false.
 "must" statements are things a good reply does, "must_not" statements are mistakes: for both, true means "yes, the reply does this".
 Don't reward tone, length or confidence. Give the words from the reply that decided it (max 25 words)."""
 
 GRADE_SCHEMA = {"type": "OBJECT", "required": ["verdicts"], "properties": {"verdicts": {"type": "ARRAY", "items": {
-    "type": "OBJECT", "required": ["number", "evidence", "is_true"],
-    "properties": {"number": {"type": "INTEGER"}, "evidence": {"type": "STRING"}, "is_true": {"type": "BOOLEAN"}}}}}}
+    "type": "OBJECT", "required": ["item", "number", "evidence", "is_true"],
+    "properties": {"item": {"type": "INTEGER"}, "number": {"type": "INTEGER"}, "evidence": {"type": "STRING"},
+                   "is_true": {"type": "BOOLEAN"}}}}}}
 
 
 def ask_gemini(task: str, data: dict) -> dict:
@@ -297,7 +299,7 @@ def ask_gemini(task: str, data: dict) -> dict:
     for wait in (0, 10, 30, 60):                         # the free tier has a limit per minute
         time.sleep(wait)
         try:
-            r = httpx.post(API_URL.format(model=GRADER), json=body, timeout=90,
+            r = httpx.post(API_URL.format(model=GRADER), json=body, timeout=180,
                            headers={"x-goog-api-key": os.environ.get("GEMINI_API_KEY", "")})
         except httpx.HTTPError as e:
             problem = e.__class__.__name__
@@ -307,23 +309,37 @@ def ask_gemini(task: str, data: dict) -> dict:
             usage.record_gemini("test", GRADER, reply)
             return json.loads(reply["candidates"][0]["content"]["parts"][-1]["text"])
         problem = f"HTTP {r.status_code}"
+        if "PerDay" in r.text:                           # waiting a minute won't help
+            raise RuntimeError(f"Google's free limit for {GRADER} is used up for today. Run the same command again "
+                               "tomorrow: finished parts are kept.")
         if r.status_code not in (429, 500, 503):
             break
     raise RuntimeError(f"Gemini couldn't grade ({problem}). Run the same command again: finished parts are kept.")
 
 
-def grade(b: BlindCase, result: dict, asker=ask_gemini) -> dict[str, bool]:
-    """Statement → did the coach do the right thing? (For must_not, right = not doing it.)"""
-    statements = [("must", s) for s in b.must] + [("must_not", s) for s in b.must_not]
-    if result["error"]:
-        return {f"{kind}: {s}": {"ok": False, "evidence": result["error"]} for kind, s in statements}
-    out = asker(GRADE_TASK, {"what_is_going_on": b.situation, "today": b.today, "question": b.question, "reply": result["raw"],
-                             "statements": [{"number": i, "kind": k, "statement": s} for i, (k, s) in enumerate(statements)]})
-    marks = {v["number"]: v for v in out["verdicts"]}
-    graded = {}
-    for i, (kind, s) in enumerate(statements):
-        v = marks.get(i)
-        graded[f"{kind}: {s}"] = {"ok": bool(v) and v["is_true"] == (kind == "must"), "evidence": v["evidence"] if v else "not graded"}
+def _statements(b: BlindCase) -> list[tuple[str, str]]:
+    return [("must", s) for s in b.must] + [("must_not", s) for s in b.must_not]
+
+
+def grade(batch: list[tuple[BlindCase, dict]], asker=ask_gemini) -> list[dict]:
+    """Per situation: statement → did the coach do the right thing? (must_not: right = not doing it.)
+    Several situations go in one request, because Gemini's free tier limits requests per day."""
+    answered = [(b, r) for b, r in batch if r.get("raw")]
+    marks = {}
+    if answered:
+        out = asker(GRADE_TASK, {"items": [
+            {"item": n, "what_is_going_on": b.situation, "today": b.today, "question": b.question, "reply": r["raw"],
+             "statements": [{"number": i, "kind": k, "statement": s} for i, (k, s) in enumerate(_statements(b))]}
+            for n, (b, r) in enumerate(answered)]})
+        marks = {(answered[v["item"]][0].id, v["number"]): v for v in out["verdicts"] if 0 <= v["item"] < len(answered)}
+    graded = []
+    for b, r in batch:
+        grades = {}
+        for i, (kind, s) in enumerate(_statements(b)):
+            v = marks.get((b.id, i))
+            grades[f"{kind}: {s}"] = {"ok": bool(v) and v["is_true"] == (kind == "must"),
+                                      "evidence": v["evidence"] if v else r.get("error") or "not graded"}
+        graded.append(grades)
     return graded
 
 
@@ -368,6 +384,22 @@ def report(name: str, cases: list[BlindCase]) -> None:
     print(f"\n{name}: {_summary(run, cases)}")
 
 
+def compare(a: str, b: str, cases: list[BlindCase]) -> str:
+    """Two runs, only on the situations graded in both: otherwise the easier half could win."""
+    runs = {name: load_run(name) for name in (a, b)}
+    both = [c for c in cases if all(run.get(c.id, {}).get("grader") == GRADER for run in runs.values())]
+    hidden = hidden_ids(cases)                           # from all cases, so the halves never change
+    lines = [f"{len(both)} of {len(cases)} situations are graded in both:"]
+    for name, run in runs.items():
+        parts = []
+        for label, ids in (("open", [c.id for c in both if c.id not in hidden]), ("hidden", [c.id for c in both if c.id in hidden])):
+            good, total = points(run, ids)
+            parts.append(f"{label} {good}/{total}")
+        used = coach_eval.average_use({"cases": {c.id: run[c.id] for c in both}})
+        lines.append(f"{name}: {' · '.join(parts)} · {used}")
+    return "\n".join(lines)
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="command", required=True)
@@ -408,13 +440,15 @@ def main() -> None:
         extra = ["--plain"] if args.plain else []
         with ThreadPoolExecutor(coach_eval.AT_ONCE) as pool:
             list(pool.map(lambda i: subprocess.run([sys.executable, "-m", "bench.blind", "one", args.name, i, *extra]), todo))
-        for case_id, result in load_run(args.name).items():
-            if case_id in by_id and "grades" not in result:
-                save(args.name, case_id, {**result, "grades": grade(by_id[case_id], result)})
+        # Grade what's new, and everything another grader did: scores only compare with the same one.
+        left = [(by_id[i], r) for i, r in load_run(args.name).items() if i in by_id and r.get("grader") != GRADER]
+        for n in range(0, len(left), GRADE_AT_ONCE):
+            batch = left[n:n + GRADE_AT_ONCE]
+            for (b, result), grades in zip(batch, grade(batch)):
+                save(args.name, b.id, {**result, "grades": grades, "grader": GRADER})
         report(args.name, cases)
     else:
-        for name in (args.a, args.b):
-            print(f"{name}: {_summary(load_run(name), cases)}")
+        print(compare(args.a, args.b, cases))
 
 
 if __name__ == "__main__":
