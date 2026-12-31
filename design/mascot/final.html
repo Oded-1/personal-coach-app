@@ -34,12 +34,12 @@ float hex2(vec2 q,float r,float k){q=abs(q);vec3 c=vec3(-.8660254,.5,.57735);r-=
 const vec4 CR[10]=vec4[10](vec4(16,.44,.062,.075),vec4(43,.76,.040,.045),vec4(70,.60,.052,.060),vec4(101,.78,.036,.045),vec4(137,.47,.058,.075),
  vec4(186,.62,.050,.060),vec4(226,.77,.038,.045),vec4(259,.50,.056,.070),vec4(296,.75,.040,.045),vec4(326,.60,.052,.060));
 float bulge(float l){return 1.+PA.z*max(0.,1.-l*l/.72);}
-float head(vec3 p){float l=length(p.yz),f=bulge(l),e=hex2(p.zy,.85,PA.x),x=p.x/f;
+float head(vec3 p,bool front){float l=length(p.yz),f=bulge(l),e=hex2(p.zy,.85,PA.x),x=p.x/f;
  vec2 d=vec2(e,abs(x)-PA.w)+PA.y;float v=min(max(d.x,d.y),0.)+length(max(d,0.))-PA.y;
  float an=atan(p.y,p.z);float side=sign(p.x)*.7;
  // Ten creases, placed by hand. x = where (degrees, 0 = right, 90 = top), y = how far in it reaches
  // (small = far), z = depth, w = width. Each is a pinch that is deepest at the seam and fades out.
- for(int i=0;i<10;i++){vec4 c=CR[i];float a=radians(c.x+(p.x>0.?17.:0.))+.10*sin(l*7.+c.x)*(1.-l);
+ for(int i=0;i<10;i++){vec4 c=CR[i];if(i==0&&front&&p.x<0.)c.yzw=vec3(.68,.050,.060);float a=radians(c.x+(p.x>0.?17.:0.))+.10*sin(l*7.+c.x)*(1.-l);
   float d=an-a;d-=6.28318*floor(d/6.28318+.5);float u=max(0.,(l-c.y)/(.9-c.y)),q=abs(d)*l;
   float wd=c.w*(.5+.38*min(u,1.));v+=.86*c.z*smoothstep(0.,1.,u)*exp(-(sqrt(q*q+.0004)-.02)/wd);}
  if(PB.z>0.){vec2 m=vec2(max(e-.035,0.),max(abs(p.x)-.004,0.));v=sm(v,length(m)-.014,.03);}
@@ -47,7 +47,7 @@ float head(vec3 p){float l=length(p.yz),f=bulge(l),e=hex2(p.zy,.85,PA.x),x=p.x/f
 V map(vec3 p){V s=V(9.,vec3(1),.4,0.);p=ry(p,.93);float C=.98+PA.w*(1.+PA.z)*.12;
  float an=atan(p.y,p.z);add(s,cap(p,vec3(-.7,0,0),vec3(.7,0,0),PB.x)+.016*(1.-sqrt(pow(sin(an*6.+.4*sin(an*2.)),2.)+.03))*smoothstep(.0,.4,abs(p.x)),GRIP,.01,PB.y);
  vec3 a=vec3(abs(p.x)-(C-PA.w*(1.+PA.z)-.01),p.yz);vec2 w=vec2(length(a.yz)-PB.x-.13,abs(a.x)-.09)+.07;add(s,min(max(w.x,w.y),0.)+length(max(w,0.))-.07,GRIP,.03,PB.y);
- add(s,head(p+vec3(C,0,0)),FRONT,.015,PB.y);add(s,head(p-vec3(C,0,0)),BACK,.015,PB.y);
+ add(s,head(p+vec3(C,0,0),true),FRONT,.015,PB.y);add(s,head(p-vec3(C,0,0),false),BACK,.015,PB.y);
  if(p.x<-C-.2){vec2 m=vec2(p.z,p.y+.09);float v=abs(length(m)-.17),e=length(vec2(abs(m.x)-.17,m.y))-.028;v=m.y>0.?e:v-.028;s.c=mix(s.c,FACE,smoothstep(.005,-.005,v));}
  float ex=.29,ey=.13,el=.318;vec3 n=normalize(vec3(1.,PA.w*PA.z*2.*vec2(ey,ex)/.72));vec3 t1=normalize(vec3(-n.z,0,n.x)),t2=cross(t1,n);if(t2.y<0.)t2=-t2;
  vec3 q=vec3(-p.x-C-PA.w*bulge(el),p.y-ey,abs(p.z)-ex);vec3 l=vec3(dot(q,t1),dot(q,t2),dot(q,n));add(s,ell(l,vec3(.095,.135,.05)),FACE,.004,1.);
