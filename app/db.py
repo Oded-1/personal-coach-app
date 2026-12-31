@@ -157,6 +157,23 @@ CREATE TABLE IF NOT EXISTS coach_runs (
     plan_status   TEXT                 -- proposed / applied / dismissed
 );
 
+-- The coach's notebook (app/notebook.py): what it remembers between conversations.
+CREATE TABLE IF NOT EXISTS coach_notes (
+    id          INTEGER PRIMARY KEY,
+    kind        TEXT NOT NULL,         -- preference / injury / decision / experiment
+    text        TEXT NOT NULL,
+    exercise    TEXT,                  -- experiments: the lift it's about
+    check_on    TEXT,                  -- experiments: the day to judge whether it worked
+    status      TEXT NOT NULL,         -- active / ended
+    result      TEXT,                  -- how it went, once ended
+    started_on  TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    ended_at    TEXT,
+    source      TEXT NOT NULL,         -- coach / you
+    run_id      INTEGER,               -- the coach answer that last changed it (NULL = you did)
+    undo_json   TEXT                   -- how it was before the last change, for Undo
+);
+
 CREATE TABLE IF NOT EXISTS bodyweight (
     date        TEXT PRIMARY KEY,   -- YYYY-MM-DD
     weight_kg   REAL NOT NULL,

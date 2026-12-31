@@ -15,7 +15,8 @@ from app import db
 
 class Profile(BaseModel):
     height_cm: int | None = Field(default=175, ge=120, le=230)
-    birth_year: int | None = Field(default=2008, ge=1940, le=2020)
+    birth_date: date | None = Field(default=None, ge=date(1940, 1, 1), le=date(2020, 12, 31))
+    birth_year: int | None = Field(default=2008, ge=1940, le=2020)   # until you fill in the full date
     gain_min_kg_week: float = Field(default=0.25, ge=0, le=1.5)
     gain_max_kg_week: float = Field(default=0.4, ge=0, le=1.5)
     rest_day: str = Field(default="Saturday", pattern="^(Friday|Saturday|Sunday)$")
@@ -37,8 +38,8 @@ def get(conn: sqlite3.Connection) -> Profile:
 
 def save(conn: sqlite3.Connection, changes: dict) -> Profile:
     try:
-        p = get(conn).model_copy(update={k: v for k, v in changes.items() if k in Profile.model_fields})
-        p = Profile.model_validate(p.model_dump())           # re-check the merged values
+        known = {k: v for k, v in changes.items() if k in Profile.model_fields}
+        p = Profile.model_validate({**get(conn).model_dump(), **known})
     except ValidationError as e:
         problems = "; ".join(f"{'.'.join(str(x) for x in err['loc'])}: {err['msg']}" for err in e.errors())
         raise ProfileError(problems)
@@ -50,8 +51,12 @@ def save(conn: sqlite3.Connection, changes: dict) -> Profile:
 
 def for_coach(conn: sqlite3.Connection, today: date) -> dict:
     p = get(conn)
-    out = p.model_dump(exclude={"auto_send_garmin"})
-    if p.birth_year:
+    out = p.model_dump(exclude={"auto_send_garmin", "birth_date", "birth_year"})
+    if p.birth_date:
+        b = p.birth_date
+        # One less until this year's birthday has passed (True counts as 1).
+        out["age"] = today.year - b.year - ((today.month, today.day) < (b.month, b.day))
+    elif p.birth_year:
         # Only the year is known, so until your birthday you're still the younger number.
         turning = today.year - p.birth_year
         out["age"] = f"{turning - 1} or {turning} (turns {turning} in {today.year})"

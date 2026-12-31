@@ -137,6 +137,13 @@ def test_coach_gets_age_from_birth_year(conn):
     assert profile.for_coach(conn, date(2027, 1, 1))["age"] == "18 or 19 (turns 19 in 2027)"
 
 
+def test_age_is_exact_once_the_birth_date_is_known(conn):
+    profile.save(conn, {"birth_date": "2008-03-14"})
+    assert profile.for_coach(conn, date(2027, 3, 13))["age"] == 18
+    assert profile.for_coach(conn, date(2027, 3, 14))["age"] == 19
+    assert "birth_date" not in profile.for_coach(conn, date(2027, 3, 14))     # the coach only needs the age
+
+
 # --- remembering each week's plan ------------------------------------------------------------------------
 
 def test_a_week_keeps_its_plan_after_the_plan_changes(conn):
@@ -159,7 +166,7 @@ def test_coach_snapshot_has_notes_checkins_prs_and_profile(conn, tmp_path, monke
     assert s["training_log_last_28_days"][0]["notes"] == ["Feeling - 6"]
     assert s["checkins_last_14_days"][0]["reason"] == "tired"
     assert "18" in s["profile"]["age"]
-    assert s["days_since_last_leg_day"] == 3
+    assert s["notebook"]["standing_notes"] == []
     assert "personal_records_last_28_days" in s
 
 

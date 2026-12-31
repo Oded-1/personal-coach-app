@@ -121,6 +121,19 @@ function proposalHtml(run, label) {
   </div>`;
 }
 
+// What the coach wrote in its notebook with this answer, each with an Undo.
+const NOTED = { add: "Noted", update: "Changed a note", end: "Closed a note" };
+
+function notedHtml(run) {
+  const notes = run.response.noted || [];
+  return notes.map((n) => {
+    const label = n.kind === "experiment" && n.action === "add" ? "Experiment started" : n.kind === "experiment" && n.action === "end" ? "Experiment finished" : NOTED[n.action];
+    const extra = n.action === "end" && n.result ? ` ${esc(n.result)}` : n.check_on && n.action !== "end" ? ` Check on ${niceDate(n.check_on, { day: "numeric", month: "short" })}.` : "";
+    return `<div class="noted${n.undone ? " undone" : ""}">${icon("check", 14)}<span><strong>${n.undone ? "Undone" : label}:</strong> ${esc(n.text)}${n.undone ? "" : extra}</span>
+      ${n.can_undo ? `<button class="button" type="button" data-undo-note="${n.id}">Undo</button>` : ""}</div>`;
+  }).join("");
+}
+
 function reviewHtml(run, latest = false) {
   if (run.status === "error") {
     return `<div class="card padded"><p class="negative">${esc(run.error)}</p>
@@ -146,6 +159,7 @@ function reviewHtml(run, latest = false) {
     ${sec("Focus", r.focus.length ? `<ol>${r.focus.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : "", "focus")}
     ${fold("Changes to the plan", changesHtml(r.plan_changes), { open: latest && pending, count: r.plan_changes?.length })}
     ${proposalHtml(run, `Your coach wrote ${isPlanWeek}`)}
+    ${sec("In your coach's notebook", notedHtml(run))}
     ${fold("Where you slacked", list(r.slacking), { open: latest, count: r.slacking?.length, cls: "slack" })}
     ${fold("What you did vs the plan", richText(r.did_vs_plan))}
     ${fold("Is it working?", richText(r.working.why))}
@@ -165,7 +179,7 @@ function bubbleHtml(run) {
     const which = run.plan_week && run.plan_week > isoDate(new Date(run.created_at)) ? "next week" : "this week";
     const changes = run.response.plan_changes.length
       ? `<p style="margin-top: 8px"><strong>Changes to ${which}:</strong></p>${changesHtml(run.response.plan_changes)}` : "";
-    answer = `<div class="bubble coach">${richText(run.response.answer)}${changes}<span class="when">${when}</span></div>`;
+    answer = `<div class="bubble coach">${richText(run.response.answer)}${changes}${notedHtml(run)}<span class="when">${when}</span></div>`;
     if (run.plan) answer += `<div class="card" style="box-shadow: none; border: 0.5px solid var(--separator)">${proposalHtml(run, `Proposed change to ${which}`)}</div>`;
   }
   return `<div class="bubble me">${esc(run.question)}</div>${answer}`;
@@ -229,6 +243,14 @@ function wireButtons() {
       }
       await load();
     }, "Applying…");
+  });
+  document.querySelectorAll("[data-undo-note]").forEach((b) => {
+    b.onclick = () => busy(b, async () => {
+      try {
+        await api(`/api/notes/${b.dataset.undoNote}/undo`, { method: "POST" });
+        await load();
+      } catch (err) { toast(err.message, "bad"); }
+    });
   });
   document.querySelectorAll("[data-dismiss]").forEach((b) => {
     b.onclick = () => {

@@ -37,12 +37,14 @@ Single user (me). Runs on my Mac, or 24/7 on my own free Google Cloud VM (e2-mic
 - **Authority:** full control. The coach may change the split, swap exercises, change sets/reps/weights and run sessions. It must explain each change in one line.
 - **Priorities, in order:** (1) progressive overload on lifts, (2) enough food/protein to grow, (3) recovery (sleep, HRV, Body Battery), (4) running for cardio without eating into leg recovery.
 - **Known coaching notes to start from:**
-  - **Legs: ONE hard, quality leg day every week is non-negotiable** (Legs A). No Legs B unless I ask for it (removed Dec 2026). Running does NOT count as leg hypertrophy work.
-  - **A missed leg day does not reshuffle the week.** Don't push my push/pull days later to fit legs in. Keep push and pull as planned (I can rearrange them myself) and do the missed leg session on Thursday instead of the tempo run, or at the end of the week. It still has to happen that week.
-  - **Effort rule (agreed compromise):** isolation and machine exercises may go to failure every set. Big compounds (bench, incline DB press, overhead press, pull-ups, T-bar row, leg press): stop 1 rep short on the early sets, last set to failure. Don't test heavy singles/triples; build reps in the plan's range instead.
+  - **Legs: one hard, quality leg day every week** (Legs A). No Legs B unless I ask for it (removed Dec 2026). Running does NOT count as leg hypertrophy work.
+  - **Missed sessions: the coach decides how to save the week** (31 Dec 2026, replaces "never reshuffle"). It looks at all the days left, not only the one I ask about, and may merge push + pull into an Upper day to fit legs in.
+  - **Effort rule:** every working set as close to failure as possible, compounds too (31 Dec 2026, replaces "early sets stop 1 rep short"). Don't test heavy singles/triples; build reps in the plan's range instead.
   - **Progression:** double progression. When every set hits the top of the rep range, add the smallest weight jump next session.
   - **Runs:** one easy, one tempo a week. Warm-up **max 5 min**, cooldown **max 3 min**, both Z2 (125–145). Easy run **capped at 145 bpm** (walk breaks are fine). Tempo intervals at 175–185 bpm, not all-out, on their own day (usually Thursday), with 2–3 min recoveries that start with walking and have no HR target. **No run on a leg day or the day before or after one** (my preference). Current layout: Sun Legs A · Mon Push A · Tue Pull A + easy run · Wed Push B · Thu tempo run · Fri Pull B · Sat rest.
-  - **My plan requests (Dec 2026):** leg press 3 sets, bench first on Push B, pull-ups first on Pull B, 2 pullover sets, handstand push-ups on Push A after lateral raises.
+  - **My plan requests live in the coach's notebook** (Settings), not in the prompt or here: bench first on push days, pull-ups first on pull days, leg press first on leg days (3 sets), 2 pullover sets, handstand push-ups on Push A after lateral raises.
+  - **Exercise order changes my numbers** (bench est. 1RM since 30 Nov: 97–103 kg done first, 91–94 kg after other push lifts). PRs, stalled lifts and the coach compare a lift only with sessions in the same spot (`spot` first / later in `app/progress.py`).
+  - **A stall fix is an experiment** with a check date in the notebook; the coach judges it when it's due.
   - **Pull A is built on my best back session (Nov 28, 2026):** weighted pull-ups (+15 kg × 8), T-bar row 50 kg × 8, pullovers, rear delts, cable hammer curls, DB curls. Keep its shape; progress its weights.
   - **Food:** start at ~2,800 kcal and **150 g protein/day**. Use the 7-day average bodyweight: target +0.25–0.4 kg/week. If it hasn't risen after 2 weeks, add ~250 kcal/day. Give concrete food swaps, not just numbers.
   - 5 lifting days is the normal week. With 4 or fewer: keep Legs A hard and merge Push B + Pull B into one Upper day.
@@ -163,6 +165,8 @@ coach-app/
 10. ✅ **Food tracking:** see above and `docs/food.md`.
 
 **Smarter coach (agreed 31 Dec 2026):**
+
+Built 31 Dec 2026: the **coach's notebook** (`app/notebook.py`, table `coach_notes`): preferences, injuries, decisions and experiments with a check date. The coach writes it with an answer (Undo right there), I edit it in Settings, and once a month Today asks if it's all still right. Also: reviews no longer pushed out by questions, and the coach sees whether I applied a plan. Still to do in 11: the test set, and my function that picks past chats.
 
 11. **Test set + memory:** ~10 made-up situations with a checklist, run on demand before and after (they use my Claude limit). Full recent conversations within a size limit (today: last 5 answers cut to 600 characters), reviews that questions can't push out, whether I applied a plan, and a **coach's notebook** (injuries, preferences, decisions, experiments) that the coach writes and I can undo or edit. I write the function that picks which past chats fit.
 12. **Deeper coaching:** long-term trends, **experiments** with a check date (did the fix work?), 4–6 week training blocks.

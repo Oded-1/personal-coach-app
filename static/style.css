@@ -1105,3 +1105,23 @@ details[open] > summary ~ * { animation: enter-soft 0.25s var(--ease); }
 @keyframes enter-soft { from { opacity: 0; transform: translateY(-6px); } }
 .tabbar a[aria-current="page"] svg { animation: pop-soft 0.35s var(--spring); }
 @keyframes pop-soft { from { transform: scale(0.82); } }
+
+/* --- the coach's notebook (Settings + the coach's answers) --- */
+.note-group { padding: 14px 16px 2px; font-size: 13px; font-weight: 600; color: var(--secondary); }
+.note-row > div { min-width: 0; overflow-wrap: anywhere; }
+.note-row svg { flex: none; color: var(--secondary); }
+.note-row .what { font-weight: 400; }
+.note-check { background: var(--blue-tint); }
+.note-actions { display: flex; gap: 10px; }
+.note-actions .button { flex: 1; }
+.noted {
+  display: flex; align-items: flex-start; gap: 8px;
+  margin-top: 10px; padding: 10px 12px; border-radius: 12px;
+  background: var(--fill); font-size: 14px; line-height: 1.35;
+}
+.noted span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.noted svg { flex: none; margin-top: 2px; }
+.noted .button { flex: none; min-height: 44px; margin: -10px -12px -10px 0; background: none; }
+.noted.undone { color: var(--secondary); }
+textarea.note-input { height: auto; padding: 12px 14px; line-height: 1.4; resize: none; }
+.fs-body .segmented + textarea { margin-top: 12px; }

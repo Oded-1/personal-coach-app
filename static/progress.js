@@ -25,6 +25,9 @@ function drawRange() {
     b.setAttribute("aria-pressed", String(Number(b.dataset.days) === rangeDays)));
 }
 
+// Where in the workout you did it: a lift done first goes better than the same lift later on.
+const orderText = (s) => (s.lifts_before ? `after ${s.lifts_before} other${s.lifts_before > 1 ? "s" : ""}` : "done first");
+
 let liftAsked = 0;                 // only the newest pick gets drawn
 
 async function loadLift() {
@@ -42,7 +45,7 @@ async function loadLift() {
     unit: "kg",
     label: `${exercise} estimated 1RM`,
     summary: best ? { value: best.value, label: `Best est. 1RM · ${best.set.weight_kg} kg × ${best.set.reps} on ${niceDate(best.date)}` } : null,
-    detail: (p) => `${p.set.weight_kg} kg × ${p.set.reps}`,
+    detail: (p) => `${p.set.weight_kg} kg × ${p.set.reps} · ${orderText(p.set)}`,
     emptyText: "No weighted sets in this range",
   });
 
@@ -90,7 +93,7 @@ async function loadPRs() {
     <button class="row stalled-row" type="button" data-ex="${attr(p.exercise)}">
       <div>
         <div class="what">${esc(p.exercise)}</div>
-        <div class="sub">${esc(p.set)} · 1RM ${p.e1rm}, was ${p.previous_e1rm}</div>
+        <div class="sub">${esc(p.set)} · 1RM ${p.e1rm}, was ${p.previous_e1rm}${p.kind === "spot" ? " · best when not done first" : p.order_changed ? " · new place in the workout" : ""}</div>
       </div>
       <span class="value positive">${niceDate(p.date, { day: "numeric", month: "short" })}</span>
     </button>`), "PRs");
@@ -110,7 +113,7 @@ async function loadStalled() {
     <button class="row stalled-row" type="button" data-ex="${attr(s.exercise)}">
       <div>
         <div class="what">${esc(s.exercise)}</div>
-        <div class="sub">Best ${s.best_e1rm} kg on ${niceDate(s.best_date, { day: "numeric", month: "short" })}, now ${s.last_e1rm}</div>
+        <div class="sub">Best ${s.best_e1rm} kg on ${niceDate(s.best_date, { day: "numeric", month: "short" })}, now ${s.last_e1rm}${s.spot === "later" ? " · after other lifts" : ""}</div>
       </div>
       <span class="value negative">${s.days_since_best} days</span>
     </button>`), "stalled lifts");

@@ -28,6 +28,12 @@
       <p class="section-footer">This list disappears once everything's done.</p>
     </section>
 
+    <section class="section reveal" style="--i: 2" id="notebook">
+      <h2 class="section-header">Coach's notebook</h2>
+      <div class="card" id="notes"><div class="padded"><span class="skeleton"></span><span class="skeleton" style="width: 60%"></span></div></div>
+      <p class="section-footer">What your coach remembers. Every plan follows it. Your coach adds notes when you tell it something that matters; tap a note to change or remove it.</p>
+    </section>
+
     <section class="section reveal" style="--i: 2">
       <h2 class="section-header">Strong workouts</h2>
       <div class="card">
@@ -79,7 +85,7 @@
       <form class="card" id="profile-form">
         <div class="field-grid">
           <div class="field"><label for="p-height">Height (cm)</label><input id="p-height" required type="number" inputmode="numeric" min="120" max="230"></div>
-          <div class="field"><label for="p-birth">Birth year</label><input id="p-birth" required type="number" inputmode="numeric" min="1940" max="2020"></div>
+          <div class="field"><label for="p-birth">Date of birth</label><input id="p-birth" class="date-input" type="date" min="1940-01-01" max="2020-12-31"></div>
         </div>
         <div class="field-grid" style="border-top: 0.5px solid var(--separator)">
           <div class="field"><label for="p-gmin">Gain target min (kg/week)</label><input id="p-gmin" required type="number" inputmode="decimal" step="0.05" min="0" max="1.5"></div>

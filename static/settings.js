@@ -36,7 +36,7 @@ async function loadProfile() {
     $("lthr").value = z.lthr;
     drawZones(z);
     $("p-height").value = p.height_cm ?? "";
-    $("p-birth").value = p.birth_year ?? "";
+    $("p-birth").value = p.birth_date ?? "";
     $("p-gmin").value = p.gain_min_kg_week;
     $("p-gmax").value = p.gain_max_kg_week;
     $("p-rest").value = p.rest_day;
@@ -60,7 +60,7 @@ async function saveProfile(event) {
     let step = "your profile";
     try {
       await api("/api/profile", postJson({
-        height_cm: num("p-height"), birth_year: num("p-birth"),
+        height_cm: num("p-height"), birth_date: $("p-birth").value || null,
         gain_min_kg_week: num("p-gmin"), gain_max_kg_week: num("p-gmax"),
         rest_day: $("p-rest").value, goal: $("p-goal").value,
       }));
@@ -409,6 +409,92 @@ async function backupNow(e) {
 
 $("backup-btn").addEventListener("click", backupNow);
 
+// --- the coach's notebook --------------------------------------------------------------------
+
+const NOTE_KIND = { preference: "What you asked for", injury: "Injuries and limits", decision: "Agreed", experiment: "Experiments" };
+const shortDay = (d) => niceDate(d, { day: "numeric", month: "short" });
+
+function drawNotes(book) {
+  const groups = Object.entries(NOTE_KIND).map(([kind, label]) => {
+    const notes = book.notes.filter((n) => n.kind === kind);
+    if (!notes.length) return "";
+    return `<div class="note-group">${label}</div>` + notes.map((n) => `
+      <button class="row stalled-row note-row" type="button" data-note="${n.id}">
+        <div><div class="what">${esc(n.text)}</div>
+        <div class="sub">${n.check_on ? `Check on ${shortDay(n.check_on)}` : `Since ${shortDay(n.started_on)}`}${n.source === "coach" ? " · written by your coach" : ""}</div></div>
+        ${icon("right", 14)}
+      </button>`).join("");
+  }).join("");
+  const past = book.past_experiments.length ? `<details class="more"><summary>Finished experiments (${book.past_experiments.length})</summary>
+    ${book.past_experiments.map((n) => `<div class="row"><div><div class="what">${esc(n.text)}</div><div class="sub">${esc(n.result || "Removed")}</div></div></div>`).join("")}</details>` : "";
+  $("notes").innerHTML = `
+    ${book.due ? `<div class="row note-check"><span>Still want all of these?</span><button class="button filled" id="notes-ok" type="button">All still right</button></div>` : ""}
+    ${groups || `<div class="row"><span class="secondary">Nothing yet. Tell your coach how you like to train, or add it here.</span></div>`}
+    ${past}
+    <button class="row row-button" id="note-add" type="button">Add a note…</button>`;
+  $("notes").querySelectorAll("[data-note]").forEach((b) => {
+    b.onclick = () => openNoteSheet(book.notes.find((n) => n.id === Number(b.dataset.note)));
+  });
+  $("note-add").onclick = () => openNoteSheet(null);
+  if (book.due) {
+    $("notes-ok").onclick = (e) => busy(e.target, async () => {
+      try {
+        drawNotes(await api("/api/notes/checked", { method: "POST" }));
+        toast("Good. I'll ask again in a month.");
+      } catch (err) { toast(err.message, "bad"); }
+    });
+  }
+}
+
+// note = null adds a new one.
+function openNoteSheet(note) {
+  const kinds = [["preference", "I want"], ["injury", "Injury"], ["decision", "Agreed"]];   // experiments: the coach starts those
+  const sheet = openSheet({
+    title: note ? NOTE_KIND[note.kind] : "Add a note", guard: true,
+    body: `${note ? "" : `<div class="segmented" role="group" aria-label="Kind of note">${kinds.map(([k, v], i) =>
+        `<button type="button" data-kind="${k}" aria-pressed="${i === 0}">${v}</button>`).join("")}</div>`}
+      <textarea class="note-input" id="note-text" rows="4" maxlength="300" aria-label="Note" placeholder="e.g. Bench press first on every push day">${esc(note?.text || "")}</textarea>
+      ${note?.check_on ? `<label class="row"><span>Check on</span><input class="date-input" id="note-check" type="date" value="${attr(note.check_on)}"></label>` : ""}`,
+    foot: `<div class="note-actions">${note ? `<button class="button large negative" id="note-remove" type="button">Remove</button>` : ""}
+      <button class="button filled large" id="note-save" type="button">Save</button></div>`,
+  });
+  let kind = "preference";
+  sheet.querySelectorAll("[data-kind]").forEach((b) => {
+    b.onclick = () => {
+      kind = b.dataset.kind;
+      sheet.querySelectorAll("[data-kind]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    };
+  });
+  const send = (button, path, body, done) => busy(button, async () => {
+    try {
+      drawNotes(await api(path, body ? postJson(body) : { method: "POST" }));
+      closeSheet(sheet);
+      done();
+    } catch (err) { toast(err.message, "bad"); }
+  });
+  const text = () => sheet.querySelector("#note-text").value;
+  sheet.querySelector("#note-save").onclick = (e) => send(e.target, note ? `/api/notes/${note.id}` : "/api/notes",
+    note ? { text: text(), check_on: sheet.querySelector("#note-check")?.value || null } : { text: text(), kind },
+    () => { haptic("success"); toast("Saved. Your coach follows it from now on."); });
+  if (note) {
+    sheet.querySelector("#note-remove").onclick = (e) => {
+      if (!confirm("Remove this note? Your coach stops following it.")) return;
+      send(e.target, `/api/notes/${note.id}/end`, null, () => toast("Removed"));
+    };
+  }
+}
+
+async function loadNotes() {
+  try {
+    drawNotes(await api("/api/notes"));
+    // Opened from "Go over them" on Today: the section only has its real height now.
+    if (location.hash === "#notebook") $("notebook").scrollIntoView({ block: "start" });
+  } catch (err) {
+    $("notes").innerHTML = `<div class="row"><span class="secondary">${esc(err.message)}</span><button class="button" id="notes-retry" type="button">Try again</button></div>`;
+    $("notes-retry").onclick = loadNotes;
+  }
+}
+
 // --- first-run checklist ------------------------------------------------------------------------
 
 async function loadSetup() {
@@ -454,6 +540,7 @@ $("log-workout").addEventListener("click", () => openLogWorkout(() => { loadStro
 $("sync-btn").addEventListener("click", syncNow);
 $("iv-test").addEventListener("click", testConnection);
 loadProfile();
+loadNotes();
 loadCoach();
 loadStrong();
 loadSync();

@@ -58,7 +58,7 @@ Open http://127.0.0.1:8000. Five tabs at the bottom:
 - **Week:** the plan for Sunday → Saturday next to what you actually did (from Strong and Garmin).
 - **Progress:** recent PRs, lift charts (best set per session as est. 1RM), stalled lifts, bodyweight, sleep, HRV and resting HR. Drag across any chart to see the exact value and date.
 - **Coach:** ask your AI coach anything, run the weekly review (Saturday = review day; Friday to Sunday it also writes your next plan), and approve or dismiss its plan changes.
-- **Settings:** a setup checklist, theme (System / Light / Dark), your profile (height, birth year, weight-gain target, rest day, goal, max HR, LTHR), coach login status, watch, Strong upload, Garmin sync, the phone link and a database backup.
+- **Settings:** a setup checklist, theme (System / Light / Dark), the coach's notebook (what it remembers about you), your profile (height, date of birth, weight-gain target, rest day, goal, max HR, LTHR), coach login status, watch, Strong upload, Garmin sync, the phone link and a database backup.
 
 Stop the server with `Ctrl+C`.
 

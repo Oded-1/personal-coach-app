@@ -7,6 +7,11 @@ Warm-up sets (W) are ignored.
 Everything here only counts sets from your "progress counts from" date on (Settings → Strong
 workouts, kv `progress_from`). Older sets stay in the database, they just don't show up in
 charts, PRs, stalled lifts or the coach's lift progress. No date set = all history.
+
+Exercise order matters: going to failure, incline press after bench is weaker than incline
+press done first. So every session knows its `spot`: "first" (no other lift for the same
+muscles before it that day) or "later". Bests are compared within the same spot, otherwise
+swapping two exercises looks like a PR one week and a bad day the next.
 """
 
 import sqlite3
@@ -14,6 +19,7 @@ from datetime import date, timedelta
 
 from app import db
 from app.lifts import estimate_1rm
+from app.week import exercise_kind
 
 STALL_DAYS = 21        # no progress for 3+ weeks = stalled (CLAUDE.md rule)
 LOOKBACK_DAYS = 90     # what counts as "recent" when looking for bests
@@ -52,6 +58,35 @@ def exercises(conn: sqlite3.Connection) -> list[dict]:
     )]
 
 
+def _lifts_before(conn: sqlite3.Connection, exercise: str) -> dict[str, int]:
+    """For every workout with this exercise: how many lifts for the same muscles (push, pull,
+    legs…) came before it. Strong keeps the order you did them in, so the row ids do too."""
+    kind = exercise_kind(exercise)
+    before: dict[str, int] = {}
+    seen: dict[str, int] = {}                # same-kind lifts so far in each workout
+    for r in conn.execute(
+        "SELECT workout_start, exercise FROM strong_sets WHERE workout_start IN "
+        "(SELECT workout_start FROM strong_sets WHERE exercise = ?) "
+        "GROUP BY workout_start, exercise ORDER BY workout_start, MIN(id)", (exercise,)
+    ):
+        start = r["workout_start"]
+        if r["exercise"] == exercise:
+            before[start] = seen.get(start, 0)
+        elif exercise_kind(r["exercise"]) == kind:
+            seen[start] = seen.get(start, 0) + 1
+    return before
+
+
+SPOT_TEXT = {"first": "done first", "later": "done after other lifts"}
+
+
+def session_line(s: dict) -> str:
+    """One session as a short line for the coach."""
+    n = s["lifts_before"]
+    order = f"after {n} other{'s' if n > 1 else ''}" if n else "done first"
+    return f"{s['date']}: {s['weight_kg']:g}x{s['reps']} (e1RM {s['e1rm']}, {order})"
+
+
 def best_sets(conn: sqlite3.Connection, exercise: str, since: date | None = None) -> list[dict]:
     """One point per session: the set with the best est. 1RM. Oldest first."""
     rows = conn.execute(
@@ -59,6 +94,7 @@ def best_sets(conn: sqlite3.Connection, exercise: str, since: date | None = None
         "WHERE exercise = ? AND set_order != 'W' AND date >= ? ORDER BY workout_start",
         (exercise, _floor(conn, since)),
     ).fetchall()
+    before = _lifts_before(conn, exercise)
     best: dict[str, dict] = {}
     for r in rows:
         e1rm = estimate_1rm(r["weight_kg"], r["reps"])
@@ -67,7 +103,9 @@ def best_sets(conn: sqlite3.Connection, exercise: str, since: date | None = None
         current = best.get(r["workout_start"])
         if current is None or e1rm > current["e1rm"]:
             best[r["workout_start"]] = {"workout_start": r["workout_start"], "date": r["date"], "weight_kg": r["weight_kg"],
-                                        "reps": r["reps"], "e1rm": round(e1rm, 1)}
+                                        "reps": r["reps"], "e1rm": round(e1rm, 1),
+                                        "lifts_before": before[r["workout_start"]],
+                                        "spot": "later" if before[r["workout_start"]] else "first"}
     return list(best.values())
 
 
@@ -77,17 +115,33 @@ def personal_records(conn: sqlite3.Connection, since: date, until: date | None =
     A session is a PR if its best set beats every earlier session of that exercise
     (everything since the start date, not just recent). An exercise's very first session isn't a PR:
     there's nothing to beat yet.
+
+    A best for its spot counts too, marked `kind: "spot"`: your best bench done *after* other
+    push lifts is real progress, even when your all-time best came from benching first.
+    `order_changed` = an all-time best where the old one was done in the other spot, so part
+    of the jump may just be the order.
     """
     until = until or date.max
     out = []
     for ex in exercises(conn):
         best = None
+        in_spot: dict[str, dict] = {}                             # best so far per spot
         for s in best_sets(conn, ex["exercise"]):                 # since the start date, oldest first
             d = date.fromisoformat(s["date"])
-            if best is not None and s["e1rm"] > best["e1rm"] and since <= d <= until:
-                out.append({"exercise": ex["exercise"], "date": s["date"], "set": f"{s['weight_kg']:g} kg × {s['reps']}",
-                            "e1rm": s["e1rm"], "previous_e1rm": best["e1rm"],
-                            "previous_set": f"{best['weight_kg']:g} kg × {best['reps']}", "previous_date": best["date"]})
+            spot_best = in_spot.get(s["spot"])
+            if spot_best is None or s["e1rm"] > spot_best["e1rm"]:
+                in_spot[s["spot"]] = s
+            if best is not None and s["e1rm"] > best["e1rm"]:
+                kind, beaten = "best", best
+            elif spot_best is not None and s["e1rm"] > spot_best["e1rm"]:
+                kind, beaten = "spot", spot_best
+            else:
+                kind, beaten = None, None
+            if kind and since <= d <= until:
+                out.append({"kind": kind, "spot": s["spot"], "order_changed": beaten["spot"] != s["spot"],
+                            "exercise": ex["exercise"], "date": s["date"], "set": f"{s['weight_kg']:g} kg × {s['reps']}",
+                            "e1rm": s["e1rm"], "previous_e1rm": beaten["e1rm"],
+                            "previous_set": f"{beaten['weight_kg']:g} kg × {beaten['reps']}", "previous_date": beaten["date"]})
             if best is None or s["e1rm"] > best["e1rm"]:
                 best = s
     return sorted(out, key=lambda r: r["date"], reverse=True)
@@ -136,6 +190,9 @@ def stalled_lifts(conn: sqlite3.Connection, today: date) -> list[dict]:
     Progress = a better top set, OR the same top set with more total reps at that weight.
     The second one matters because of double progression: going from 50×8, 6, 5 to
     50×8, 8, 7 is exactly the plan, even though the best set didn't change.
+
+    Sessions are only compared with sessions in the same spot (see the top of this file). The
+    first session in a new spot has nothing to be compared with, so it restarts the clock.
     """
     since = today - timedelta(days=LOOKBACK_DAYS)
     recent_cutoff = (today - timedelta(days=14)).isoformat()
@@ -147,14 +204,17 @@ def stalled_lifts(conn: sqlite3.Connection, today: date) -> list[dict]:
         if len(sessions) < MIN_SESSIONS:
             continue
         reps_at = _reps_at_weight(conn, ex["exercise"], since)
-        best, best_reps, best_date = 0.0, 0, None
+        top: dict[str, tuple] = {}                     # spot → (best e1RM, reps at that weight)
+        improved = None                                # the last session that got better
         for s in sessions:
-            reps = reps_at[(s["workout_start"], s["weight_kg"])]
-            if s["e1rm"] > best or (s["e1rm"] == best and reps > best_reps):
-                best, best_reps, best_date = s["e1rm"], reps, s["date"]
-        days_since = (today - date.fromisoformat(best_date)).days
+            result = (s["e1rm"], reps_at[(s["workout_start"], s["weight_kg"])])
+            if s["spot"] not in top or result > top[s["spot"]]:     # tuples compare left to right
+                top[s["spot"]] = result
+                improved = s
+        days_since = (today - date.fromisoformat(improved["date"])).days
         if days_since >= STALL_DAYS:
-            out.append({"exercise": ex["exercise"], "best_e1rm": best, "best_date": best_date,
-                        "days_since_best": days_since, "last_e1rm": sessions[-1]["e1rm"],
+            last = [s for s in sessions if s["spot"] == improved["spot"]][-1]
+            out.append({"exercise": ex["exercise"], "best_e1rm": improved["e1rm"], "best_date": improved["date"],
+                        "days_since_best": days_since, "last_e1rm": last["e1rm"], "spot": improved["spot"],
                         "sessions": len(sessions)})
     return sorted(out, key=lambda x: -x["days_since_best"])

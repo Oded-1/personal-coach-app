@@ -38,8 +38,8 @@ class Lift(BaseModel):
     sets: int = Field(ge=1, le=10)
     reps: str                          # a range like "8-12", or "max" for AMRAP
     weight_kg: float | None = None     # None = pick a weight that fits the rep range
-    # "failure": every set may go to failure (isolation/machine work).
-    # "last_set_failure": stop 1 rep short on early sets, last set to failure (big compounds).
+    # "failure": every set as close to failure as possible (the normal way).
+    # "last_set_failure": stop 1 rep short on early sets, last set to failure (an easier day).
     effort: Literal["failure", "last_set_failure"] = "failure"
     notes: str = ""
 

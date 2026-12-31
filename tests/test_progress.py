@@ -221,3 +221,42 @@ def test_start_date_route(tmp_path, monkeypatch):
         assert client.get("/api/strong").json()["progress_from"] == "2026-11-01"
         assert client.post("/api/progress/start", json={"start": "2999-01-01"}).status_code == 400
         assert client.post("/api/progress/start", json={"start": None}).json() == {"progress_from": None}
+
+
+# --- exercise order -------------------------------------------------------------------------------
+
+BENCH, INCLINE, CURL = "Bench Press (Barbell)", "Incline Bench Press (Dumbbell)", "Bicep Curl (Cable)"
+
+
+def test_only_lifts_for_the_same_muscles_count_as_before(conn):
+    add_set(conn, "2026-11-01", CURL, 30, 10)        # pull: doesn't tire the bench
+    add_set(conn, "2026-11-01", BENCH, 80, 8)
+    add_set(conn, "2026-11-01", INCLINE, 30, 8)
+    assert progress.best_sets(conn, BENCH)[0]["spot"] == "first"
+    incline = progress.best_sets(conn, INCLINE)[0]
+    assert (incline["spot"], incline["lifts_before"]) == ("later", 1)
+
+
+def test_a_best_for_its_spot_is_a_pr_of_its_own(conn):
+    add_set(conn, "2026-11-01", BENCH, 90, 5)                                  # done first
+    for day, reps in (("2026-11-08", 5), ("2026-11-15", 7)):                   # done after incline
+        add_set(conn, day, INCLINE, 30, 8)
+        add_set(conn, day, BENCH, 80, reps)
+    prs = [p for p in progress.personal_records(conn, date(2026, 11, 1)) if p["exercise"] == BENCH]
+    assert [(p["date"], p["kind"], p["previous_set"]) for p in prs] == [("2026-11-15", "spot", "80 kg × 5")]
+
+
+def test_moving_a_lift_to_the_front_is_flagged(conn):
+    add_set(conn, "2026-11-01", BENCH, 80, 8)
+    add_set(conn, "2026-11-01", INCLINE, 30, 8)
+    add_set(conn, "2026-11-08", INCLINE, 34, 8)                                # first this time
+    pr = progress.personal_records(conn, date(2026, 11, 1))[0]
+    assert (pr["kind"], pr["order_changed"]) == ("best", True)
+
+
+def test_a_lift_moved_later_is_not_stalled_by_its_old_numbers(conn):
+    add_set(conn, "2026-11-01", BENCH, 90, 5)                                  # best, done first
+    for day, reps in (("2026-11-12", 5), ("2026-11-19", 6), ("2026-11-25", 7)):
+        add_set(conn, day, INCLINE, 30, 8)
+        add_set(conn, day, BENCH, 80, reps)                                    # weaker, but climbing
+    assert BENCH not in [s["exercise"] for s in progress.stalled_lifts(conn, TODAY)]

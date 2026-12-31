@@ -28,7 +28,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
-from app import bodyweight, checkins, db, food, garmin, intervals, plan, profile, progress, readiness, strong, week, zones
+from app import bodyweight, checkins, db, food, garmin, intervals, notebook, plan, profile, progress, readiness, strong, week, zones
+from app.notebook import NoteUpdate
 from app.notify_rules import ends_text
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -73,6 +74,7 @@ class ReviewOut(BaseModel):
     plan_changes: list[Change]
     next_week_plan: PlanBody | None
     focus: list[str] = Field(max_length=3)
+    notebook: list[NoteUpdate] = []
 
 
 class AskOut(BaseModel):
@@ -80,6 +82,7 @@ class AskOut(BaseModel):
     plan_changes: list[Change]
     updated_week_plan: PlanBody | None
     plan_week: Literal["this_week", "next_week"] = "this_week"     # which week the plan is for
+    notebook: list[NoteUpdate] = []                       # what it wants to remember
 
 
 def json_schema(model: type[BaseModel]) -> dict:
@@ -96,6 +99,9 @@ def json_schema(model: type[BaseModel]) -> dict:
             return [inline(x) for x in node]
         return node
 
+    # Fields with a default count as optional, and Claude may then skip them. Ask for all of
+    # them, so "nothing to remember" is an answer and not something it forgot.
+    schema["required"] = list(schema["properties"])
     return inline(schema)
 
 
@@ -200,17 +206,6 @@ def _training_log(conn, since: date) -> list[dict]:
     return [{**w, "exercises": {k: ", ".join(v) for k, v in w["exercises"].items()}} for w in workouts.values()]
 
 
-def _days_since_leg_day(conn, today: date) -> int | None:
-    """Days since the last workout that was mostly leg exercises."""
-    by_day: dict[str, list] = {}
-    for r in conn.execute("SELECT DISTINCT date, exercise FROM strong_sets WHERE date >= ? ORDER BY date",
-                          ((today - timedelta(days=120)).isoformat(),)):
-        by_day.setdefault(r["date"], []).append(week.exercise_kind(r["exercise"]))
-    # A leg day = at least half of that day's exercises are leg exercises.
-    leg_days = [d for d, kinds in by_day.items() if kinds.count("legs") >= max(1, len(kinds) / 2)]
-    return (today - date.fromisoformat(max(leg_days))).days if leg_days else None
-
-
 def _lift_progress(conn, today: date) -> list[dict]:
     """Recent best-set history for every lift trained in the last 6 weeks."""
     recent = (today - timedelta(days=42)).isoformat()
@@ -226,8 +221,13 @@ def _lift_progress(conn, today: date) -> list[dict]:
         out.append({
             "exercise": ex["exercise"],
             "best_e1rm_120d": best["e1rm"], "best_set": f"{best['weight_kg']:g}x{best['reps']}", "best_date": best["date"],
-            "last_sessions": [f"{s['date']}: {s['weight_kg']:g}x{s['reps']} (e1RM {s['e1rm']})" for s in sessions[-6:]],
+            "last_sessions": [progress.session_line(s) for s in sessions[-6:]],
         })
+        # Both spots trained: give the best of each, so like gets compared with like.
+        spots = {spot: [s for s in sessions if s["spot"] == spot] for spot in progress.SPOT_TEXT}
+        if all(spots.values()):
+            out[-1]["best_per_spot"] = {progress.SPOT_TEXT[k]: progress.session_line(max(v, key=lambda s: s["e1rm"]))
+                                        for k, v in spots.items()}
     return out
 
 
@@ -245,17 +245,37 @@ def _recovery(conn, today: date, days: int = 14) -> list[dict]:
     return [{"date": d, **v} for d, v in sorted(rows.items())]
 
 
+def _hrv_trend(conn, today: date) -> dict:
+    """His HRV against his own normal, which moves over the months."""
+    def average(first: int, last: int) -> float | None:      # days ago, both included
+        avg = conn.execute("SELECT AVG(last_night_avg) FROM garmin_hrv WHERE date BETWEEN ? AND ?",
+                           ((today - timedelta(days=first)).isoformat(), (today - timedelta(days=last)).isoformat())).fetchone()[0]
+        return round(avg, 1) if avg is not None else None
+    return {"last_7_nights": average(6, 0), "last_30_nights": average(29, 0), "the_30_nights_before_that": average(59, 30)}
+
+
+def _stalled(conn, today: date) -> list[dict]:
+    """Stalled lifts, each with the experiment already running on it, if any."""
+    running = notebook.running_experiments(conn)
+    return [{**s, "spot": progress.SPOT_TEXT[s["spot"]], "experiment": running.get(s["exercise"])}
+            for s in progress.stalled_lifts(conn, today)]
+
+
 def _coach_history(conn) -> dict:
     reviews, asks = [], []
-    for r in conn.execute("SELECT kind, created_at, question, response_json FROM coach_runs "
-                          "WHERE status = 'done' ORDER BY id DESC LIMIT 12"):
+    # Each kind has its own limit, so a week full of questions can't push the reviews out.
+    rows = [r for kind, limit in (("review", 3), ("ask", 5)) for r in conn.execute(
+        "SELECT kind, created_at, question, response_json, plan_status FROM coach_runs "
+        "WHERE status = 'done' AND kind = ? ORDER BY id DESC LIMIT ?", (kind, limit))]
+    for r in rows:
         resp = json.loads(r["response_json"])
         when = r["created_at"][:10]
-        if r["kind"] == "review" and len(reviews) < 3:
+        if r["kind"] == "review":
             reviews.append({"date": when, "headline": resp.get("headline"), "focus": resp.get("focus"),
-                            "slacking": resp.get("slacking"), "plan_changes": resp.get("plan_changes")})
-        elif r["kind"] == "ask" and len(asks) < 5:
-            asks.append({"date": when, "question": r["question"], "answer": (resp.get("answer") or "")[:600]})
+                            "slacking": resp.get("slacking"), "plan_changes": resp.get("plan_changes"), "his_answer_to_the_plan": r["plan_status"]})
+        else:
+            asks.append({"date": when, "question": r["question"], "answer": (resp.get("answer") or "")[:2000],
+                         "plan_changes": resp.get("plan_changes"), "his_answer_to_the_plan": r["plan_status"]})
     return {"previous_reviews": reviews, "previous_questions": asks}
 
 
@@ -288,12 +308,13 @@ def build_snapshot(conn: sqlite3.Connection, today: date, kind: str, question: s
         "training_log_last_28_days": _training_log(conn, today - timedelta(days=27)),
         "todays_logged_workout": progress.workout_summary(conn, today),
         "personal_records_last_28_days": progress.personal_records(conn, today - timedelta(days=27), today),
-        "days_since_last_leg_day": _days_since_leg_day(conn, today),
         "lift_progress": _lift_progress(conn, today),
-        "stalled_lifts": progress.stalled_lifts(conn, today),
+        "stalled_lifts": _stalled(conn, today),
+        "notebook": notebook.for_coach(conn, today),
         "bodyweight": {**bodyweight.recent(conn, days=28, today=today), "target_gain_per_week_kg": f"{prof.gain_min_kg_week:g}-{prof.gain_max_kg_week:g}"},
         "nutrition": food.for_coach(conn, today),       # what he actually logged eating (Food tab)
         "recovery_last_14_days": _recovery(conn, today),
+        "hrv_trend": _hrv_trend(conn, today),
         "runs_last_28_days": week.run_details(conn, today - timedelta(days=27), today),
         "heart_rate_zones": {"basis": "% of LTHR (same as his Garmin)", "lthr": zones.lthr(conn),
                              "max_hr": intervals.max_hr(conn), "zones": zones.table(zones.lthr(conn))},
@@ -550,7 +571,9 @@ def _execute(run_id: int, kind: str, question: str | None, today: date, runner) 
                 wp, extras["warnings"] = check_plan(body, for_week, profile.get(conn).rest_day)
                 plan_json, plan_week, plan_status = wp.model_dump_json(), wp.week_start.isoformat(), "proposed"
 
-            response = {**answer.model_dump(mode="json"), **extras,
+            # Last step before saving: if anything above fails, nothing gets written down either.
+            extras["noted"] = notebook.apply_updates(conn, answer.notebook, run_id, today)
+            response = {**answer.model_dump(mode="json", exclude={"notebook"}), **extras,
                         "data_warnings": snapshot["data_freshness"]["warnings"]}
             conn.execute(
                 "UPDATE coach_runs SET status = 'done', finished_at = ?, response_json = ?, plan_json = ?, "
@@ -582,14 +605,21 @@ def run_view(row: sqlite3.Row, today: date) -> dict:
     return out
 
 
+def _with_notes(conn: sqlite3.Connection, run: dict) -> dict:
+    """Say which notes under this answer can still be undone."""
+    if run["response"] and run["response"].get("noted"):
+        run["response"]["noted"] = notebook.still_undoable(conn, run["response"]["noted"], run["id"])
+    return run
+
+
 def get_run(conn: sqlite3.Connection, run_id: int, today: date) -> dict | None:
     row = conn.execute("SELECT * FROM coach_runs WHERE id = ?", (run_id,)).fetchone()
-    return run_view(row, today) if row else None
+    return _with_notes(conn, run_view(row, today)) if row else None
 
 
 def list_runs(conn: sqlite3.Connection, today: date, limit: int = 30) -> list[dict]:
     rows = conn.execute("SELECT * FROM coach_runs ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
-    return [run_view(r, today) for r in rows]
+    return [_with_notes(conn, run_view(r, today)) for r in rows]
 
 
 def apply_plan(conn: sqlite3.Connection, run_id: int, today: date) -> dict:

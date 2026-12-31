@@ -665,7 +665,7 @@ On start, `maybe_autoimport` imports `data/strong_workouts.csv` if the file chan
 A PR = a session whose best est. 1RM beats every earlier session of that exercise. The very first session isn't a PR (there's nothing to beat). Today's card and the Week tab show 🏆 badges; Progress lists recent ones.
 
 ### Profile (`app/profile.py`)
-Height, birth year, gain target, rest day, goal and the auto-send switch, validated by a Pydantic model and stored as JSON in the `kv` table. No new table needed for one small settings object. The coach gets it with your age worked out.
+Height, date of birth, gain target, rest day, goal and the auto-send switch, validated by a Pydantic model and stored as JSON in the `kv` table. No new table needed for one small settings object. The coach gets it with your age worked out.
 
 ### Remembering each week's plan (`plan.remember_week`)
 A week without a saved plan borrows the latest one. That meant applying next week's plan quietly rewrote **last** week's history too. Now the app saves the current week's plan the first time it sees the week, so history stays put.
@@ -679,7 +679,7 @@ A week without a saved plan borrows the latest one. That meant applying next wee
 `manifest.webmanifest` + icons + a few `<meta>` tags = Safari's "Add to Home Screen" gives an app icon that opens full screen. No service worker: the app needs your Mac running anyway.
 
 ### The coach sees more
-The snapshot now has notes, check-ins, recent PRs, your profile, today's logged workout and `days_since_last_leg_day`. `check_plan` also warns when a plan has no leg day.
+The snapshot now has notes, check-ins, recent PRs, your profile and today's logged workout. `check_plan` also warns when a plan has no leg day.
 
 ### Tests
 `tests/conftest.py` points `strong.DOWNLOADS` at a temp folder for **every** test (an `autouse` fixture), so no test can read your real Downloads. `test_strong_more.py` and `test_milestone8.py` cover the rest.
@@ -850,6 +850,7 @@ app/
   seed_plan.json your starting week
   readiness.py   train / lighter / rest rules        ← review this
   week.py        planned vs done, recovery trends
+  notebook.py    what the coach remembers: preferences, injuries, decisions, experiments
   progress.py    best set per session, stalled lifts, PRs (all from the "counts from" date)
   coach.py       snapshot → claude -p → validate → save
   watch.py       run steps → intervals.icu workout text, gym notes
@@ -910,3 +911,15 @@ pyproject.toml   dependencies; uv.lock pins them
 2. Add a test for `_value()`: it should return `9500` for `{"value": 9500}` and `9500` for `9500`.
 3. Add a field: store the deep-sleep score from inside `sleepScores`. Don't guess the key name. Look at real data first (`SELECT raw FROM garmin_sleep LIMIT 1;`), find it, then add a column in `db.py` and a line in `sleep_row()`. (Hint: you'll also need to delete `data/coach.db` or add the column with `ALTER TABLE`, because `CREATE TABLE IF NOT EXISTS` won't change a table that already exists. Good thing to learn the hard way.)
 4. Explain to yourself, without looking: why is `/api/sync` a `POST` and not a `GET`? Why is the token in the DB and not in `.env`?
+
+## The coach's notebook and exercise order (31 Dec 2026)
+
+**Why a notebook.** Every coach call is a new chat. The coach only knows what's in the snapshot, so a wish you typed three weeks ago was gone unless it was in the last few answers. Hard-coding wishes in the prompt worked, but you couldn't see or change them. Now they are rows in `coach_notes`.
+
+**How a note gets written.** The answer format has a `notebook` list: `add`, `update` or `end`. `notebook.apply_updates()` saves each line on its own, so one bad line (an unknown id, a wrong date) is skipped and you still get your answer. The next snapshot has every active note, and the rules say each plan must follow them.
+
+**Undo.** Before a change, the old values go into `undo_json`. Undo puts them back, one step. The button under an answer disappears once something newer changed that note (`still_undoable`).
+
+**Experiments.** A stalled lift gets a fix with a check date. `for_coach()` attaches the lift's sessions before and since, so the coach judges with numbers and not from memory. Finished ones stay, so it doesn't prescribe the same failed fix twice.
+
+**Exercise order.** You go to failure, so incline after bench is weaker than incline first. Strong's rows keep the order you trained in, so `progress._lifts_before()` counts the lifts for the same muscles that came earlier that day. Zero = spot "first", otherwise "later". PRs and stalled lifts compare a session with the best **in the same spot**. Two spots, not one per position, because more groups would leave too few sessions in each to compare.

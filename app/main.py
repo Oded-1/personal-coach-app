@@ -23,7 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
 from app import (backup, bodyweight, checkins, coach, db, food, food_health, fooddb, garmin, intervals,
-                 notify, plan, profile, progress, zones, readiness, strong, week)
+                 notebook, notify, plan, profile, progress, zones, readiness, strong, week)
 
 # Read settings/secrets from .env into environment variables.
 # Existing environment variables win, so .env never overrides something set on purpose.
@@ -572,6 +572,65 @@ def coach_dismiss(run_id: int):
         return {"ok": True}
     finally:
         conn.close()
+
+
+# --- the coach's notebook --------------------------------------------------------------------
+
+class NoteIn(BaseModel):
+    text: str
+    kind: notebook.Kind = "preference"
+    exercise: str | None = None
+    check_on: date | None = None
+
+
+class NoteEdit(BaseModel):
+    text: str
+    check_on: date | None = None
+
+
+def _notes_call(change=None) -> dict | JSONResponse:
+    """Do one change to the notebook, then return all of it (the page redraws from that)."""
+    conn = db.connect()
+    try:
+        if change:
+            change(conn)
+        return {"notes": notebook.active(conn), "past_experiments": notebook.past_experiments(conn),
+                **notebook.check_status(conn, date.today())}
+    except notebook.NoteError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    finally:
+        conn.close()
+
+
+@app.get("/api/notes")
+def get_notes():
+    return _notes_call()
+
+
+@app.post("/api/notes")
+def add_note(n: NoteIn):
+    return _notes_call(lambda c: notebook.add(c, n.kind, n.text, date.today(), n.exercise, n.check_on))
+
+
+@app.post("/api/notes/checked")
+def notes_checked():
+    """You went over the notes and they're still right: don't ask again for a month."""
+    return _notes_call(lambda c: notebook.mark_checked(c, date.today()))
+
+
+@app.post("/api/notes/{note_id}")
+def edit_note(note_id: int, n: NoteEdit):
+    return _notes_call(lambda c: notebook.edit(c, note_id, n.text, n.check_on))
+
+
+@app.post("/api/notes/{note_id}/end")
+def end_note(note_id: int):
+    return _notes_call(lambda c: notebook.end(c, note_id))
+
+
+@app.post("/api/notes/{note_id}/undo")
+def undo_note(note_id: int):
+    return _notes_call(lambda c: notebook.undo(c, note_id))
 
 
 # --- bodyweight ----------------------------------------------------------------
@@ -1174,7 +1233,7 @@ def get_prs(days: int = 28):
 def get_profile():
     conn = db.connect()
     try:
-        return profile.get(conn).model_dump()
+        return profile.get(conn).model_dump(mode="json")
     finally:
         conn.close()
 
@@ -1187,7 +1246,7 @@ async def save_profile(request: Request):
         return JSONResponse({"error": "Send the profile as JSON."}, status_code=400)
     conn = db.connect()
     try:
-        return profile.save(conn, changes if isinstance(changes, dict) else {}).model_dump()
+        return profile.save(conn, changes if isinstance(changes, dict) else {}).model_dump(mode="json")
     except profile.ProfileError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
     finally:

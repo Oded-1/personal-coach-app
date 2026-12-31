@@ -73,7 +73,7 @@ async function loadToday() {
 async function loadNudges() {
   const items = [];
   try {
-    const [bw, st, bk] = await Promise.all([api("/api/bodyweight?days=1"), api("/api/strong"), api("/api/backup/status")]);
+    const [bw, st, bk, book] = await Promise.all([api("/api/bodyweight?days=1"), api("/api/strong"), api("/api/backup/status"), api("/api/notes")]);
     if (bk.stale) {
       items.push(`<div class="nudge"><span>⚠️ No backup has worked for 2+ days.</span><a class="button" href="/settings">Check</a></div>`);
     }
@@ -84,6 +84,9 @@ async function loadNudges() {
     if (st.download && st.download.newer_than_import) {
       const when = new Date(st.download.modified_at).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" });
       items.push(`<div class="nudge"><span>New Strong export in Downloads (${when})</span><button class="button filled" type="button" id="nudge-import">Import</button></div>`);
+    }
+    if (book.due) {          // once a month: are the coach's notes about you still true?
+      items.push(`<div class="nudge"><span>Your coach follows ${book.notes.length} note${book.notes.length === 1 ? "" : "s"} about you. Still right?</span><a class="button" href="/settings#notebook">Go over them</a></div>`);
     }
   } catch { /* nudges are optional */ }
   $("nudges").innerHTML = items.join("");

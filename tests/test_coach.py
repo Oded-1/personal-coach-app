@@ -249,6 +249,25 @@ def test_coach_history_feeds_the_next_call():
     assert history["previous_questions"][0]["question"] == "Eat more?"
 
 
+def test_the_coach_writes_in_its_notebook():
+    answer = {**ask_answer(), "notebook": [{"action": "add", "kind": "preference", "text": "Pull-ups first on pull days"}]}
+    row = run_and_wait("ask", answer, WEDNESDAY, "Pull-ups first from now on")
+    assert row["response"]["noted"][0]["can_undo"] is True
+    conn = db.connect()
+    snap = coach.build_snapshot(conn, WEDNESDAY, "ask", "x")
+    assert snap["notebook"]["standing_notes"][0]["text"] == "Pull-ups first on pull days"
+
+
+def test_many_questions_dont_push_out_the_reviews():
+    run_and_wait("review", review_answer(plan_body()), SATURDAY)
+    for i in range(13):
+        run_and_wait("ask", ask_answer(), SATURDAY, f"Question {i}")
+    conn = db.connect()
+    history = coach.build_snapshot(conn, SATURDAY, "ask", "x")["coach_history"]
+    assert history["previous_reviews"][0]["his_answer_to_the_plan"] == "proposed"
+    assert len(history["previous_questions"]) == 5
+
+
 # --- reading the real CLI's output (with a fake `claude`) --------------------------------------------
 
 @pytest.fixture
