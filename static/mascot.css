@@ -69,10 +69,14 @@
 @keyframes buddy-in { from { transform: scale(0.85); opacity: 0.2; } }
 
 /* a reaction between two screens */
-.moment { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 24px; background: var(--bg); text-align: center; animation: fadein 0.18s; transition: opacity 0.25s; }
-.moment.bye { opacity: 0; pointer-events: none; }
-.moment .mascot { margin: 0 auto; animation: m-enter 0.5s var(--spring); }
-@keyframes m-enter { from { transform: scale(0.5) translateY(30px); opacity: 0; } }
+.moment { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 24px; background: var(--bg); text-align: center; opacity: 0; transition: opacity 0.24s ease-in-out; }
+.moment > div { transform: scale(0.94); transition: transform 0.34s var(--ease); }
+.moment.in { opacity: 1; }
+.moment.in > div { transform: none; }
+.moment.bye { pointer-events: none; }
+.moment.bye > div { transform: scale(1.03); }
+.moment .mascot { margin: 0 auto; }
+@keyframes m-enter { from { transform: scale(0.9); opacity: 0; } }
 .moment h2 { margin-top: 18px; font-family: var(--font-display); font-size: 28px; letter-spacing: -0.02em; }
 .moment p { margin: 6px auto 0; max-width: 300px; font-size: 17px; line-height: 1.4; color: var(--secondary); }
 .moment.strict { background: color-mix(in srgb, #ff3b30 12%, var(--bg)); }

@@ -26,8 +26,8 @@ const point = (emoji, title, text) => `<li><span class="pt">${emoji}</span><div>
 const hero = (mood) => `<div class="hero">${coachSvg(mood, 112)}</div>`;
 
 // --- the coach reacts -------------------------------------------------------------------------------------
-// Every question has the character on top. It says something about your last tap: say(key) gives
-// [mood, text]. On the screens with `auto`, one tap is the whole answer: a big reaction, then on.
+// On some questions the character sits on top and says something about your last tap: SAY[screen](key)
+// gives [mood, text]. Screens with `says` get a big reaction after Next, on the way to the next screen.
 
 const and = (list) => list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`;
 const GOAL_SAYS = { health: ["health", "Fit and healthy", "More energy, one good day at a time."], fat_loss: ["fat_loss", "Slow and steady", "You keep the muscle, the rest can go."],
@@ -37,7 +37,6 @@ const TONE_SAYS = { gentle: ["gentle", "We've got this", "No pressure. I'm on yo
 const SAY = {
   about: (key) => (key === "activity" ? { sitting: ["direct", "Lots of sitting? I'll get you moving."], standing: ["happy", "On your feet all day, nice. That counts!"], physical: ["muscle", "That's half a workout already!"] }[a.activity]
     : key === "sex" ? ["listen", "Thanks. That makes the numbers fit you better."] : ["hello", `Nice to meet you, ${info.name}! First the basics.`]),
-  goal: () => ["listen", "What are we going for?"],
   training: (key) => {
     const n = a.days_per_week, rest = a.rest_days || [];
     if (key === "experience") return { new: ["gentle", "Everybody starts somewhere. We'll go easy."], some: ["direct", "Good, you know the basics."], experienced: ["strength", "Oh, you're serious. Me too."] }[a.experience];
@@ -47,7 +46,6 @@ const SAY = {
     if (key === "rest_days") return rest.length ? ["gentle", `I'll try to keep ${and(rest.map((d) => d.slice(0, 3)))} free.`] : ["listen", "Any day works? Then I'll choose."];
     return ["listen", "Tell me what fits your life."];
   },
-  body: (key) => (key && (a.health || []).length ? ["care", "Thanks for telling me. Your health comes first."] : ["care", "What should I be careful with?"]),
   tone: () => ["listen", "And how do you like your coach?"],
   food: () => (a.track_food ? ["fat_loss", "Food is half the work. Here's your target."] : ["health", "No problem, we'll leave food out of it."]),
 };
@@ -89,6 +87,9 @@ function yearsOld(iso) {
   return now.getFullYear() - y - ((now.getMonth() + 1 < m) || (now.getMonth() + 1 === m && now.getDate() < d) ? 1 : 0);
 }
 const isYoung = () => { const n = yearsOld(a.birth_date); return n >= info.min_age && n < 18; };
+// Short words for the buttons, in an order that fills the rows. The coach gets the full ones (profile.HEALTH).
+const HEALTH_SHORT = [["heart", "Heart or chest pain"], ["dizzy", "Dizziness"], ["pressure", "High blood pressure"], ["diabetes", "Diabetes"],
+  ["pregnant", "Pregnant or gave birth lately"], ["surgery", "Recent surgery"], ["other", "Something else"]];
 const QUESTIONS = [
   { buddy: "about", draw: () => h1("About you", "For your plan and your calories.") +
       `<div class="flow-card">${field("birth_date", "Date of birth", `type="date" min="1930-01-01" max="${isoDate(new Date())}"`)}
@@ -99,7 +100,7 @@ const QUESTIONS = [
       <p class="flow-note" id="young"${isYoung() ? "" : " hidden"}>You're under 18, so your coach skips diets and heavy maximum lifts. Tell a parent you're using this.</p>`,
     check: () => (!a.birth_date ? "Fill in your date of birth." : !(yearsOld(a.birth_date) >= info.min_age) ? `You need to be at least ${info.min_age} to use this app. Check your date of birth.` : !(a.height_cm >= 120 && a.height_cm <= 230) ? "Check your height, in cm."
       : !(a.weight_kg >= 30 && a.weight_kg <= 250) ? "Check your weight, in kg." : !a.activity ? "Pick how much you move." : "") },
-  { buddy: "goal", auto: "goal_kind", says: GOAL_SAYS, draw: () => h1("What do you want most?", "Tap one. You can change it later.") +
+  { says: () => GOAL_SAYS[a.goal_kind], draw: () => h1("What do you want most?", "You can change it later.") +
       choices("goal_kind", [["health", "Feel fit and healthy", "More energy, stronger, fewer aches"], ["fat_loss", "Lose fat", "Slowly, and keep your muscle"], ["muscle", "Build muscle", "Get visibly bigger"],
         ["strength", "Get stronger", "Lift heavier over time"], ["running", "Run better", "Further or faster"]]),
     check: () => (a.goal_kind ? "" : "Pick one goal.") },
@@ -114,13 +115,13 @@ const QUESTIONS = [
       ${area("likes", "What do you like doing? (optional)", "Walking, pilates, the rowing machine…", 300)}${area("dislikes", "What would you rather not do? (optional)", "Running, burpees…", 300)}</div>`,
     check: () => (!a.experience ? "Pick how much you've trained." : !a.days_per_week ? "Pick how many days a week." : !a.session_minutes ? "Pick how many minutes." : !a.equipment ? "Pick where you'll train."
       : a.days_per_week + (a.rest_days || []).length > 7 ? `${a.days_per_week} training days and ${a.rest_days.length} rest days don't fit in one week. Take one off.` : "") },
-  { buddy: "body", draw: () => h1("Your body", "So your plan is safe for you.") +
+  { draw: () => h1("Your body", "So your plan is safe for you.") +
       `<div class="flow-card">${area("limits", "Any pain, injuries or things you can't do?", "My right knee hurts on stairs. Bad lower back.", 400)}</div>
-      <h2 class="flow-h">Does any of this apply to you?</h2>${choices("health", Object.entries(info.health).map(([k, v]) => [k, v]), { many: true })}
+      <h2 class="flow-h">Does any of this apply to you? <small>tap all that do</small></h2>${pills("health", HEALTH_SHORT.filter(([k]) => k in info.health), { many: true })}
       <div id="doctor"${a.health?.length ? "" : " hidden"}><p class="flow-note">Please ask your doctor before you start training. Until then, your coach only plans easy walks.</p>
       <label class="flow-check"><input type="checkbox" class="toggle" data-in="doctor_ok"${a.doctor_ok ? " checked" : ""}><span>My doctor said training is fine</span></label></div>`,
     check: () => "" },
-  { buddy: "tone", auto: "tone", says: TONE_SAYS, draw: () => h1("How should your coach talk?") +
+  { says: () => TONE_SAYS[a.tone], draw: () => h1("How should your coach talk?") +
       choices("tone", [["gentle", "Gentle", "“You trained twice this week, lovely. Shall we try three?”"], ["direct", "Direct", "“Two of three workouts done. Get the third in tomorrow.”"], ["strict", "Strict", "“You skipped leg day again. No excuses this week.”"]]),
     check: () => (a.tone ? "" : "Pick one.") },
   { buddy: "food", enter: async () => {
@@ -139,8 +140,8 @@ const QUESTIONS = [
         ${field("protein", "Protein (g) a day", 'type="number" inputmode="numeric" min="30" max="350" step="5"')}</div></div>
       </div>`,
     check: () => (a.track_food && !(a.kcal && a.protein) ? "Fill in both, or switch tracking off." : ""),
-    next: "Save", leave: async () => { info.profile = await api("/api/setup/finish", postJson(answers())); info.setup_done = true;
-      if (!editing) await coachMoment("happy", `All set, ${info.name}!`, "Two quick things, then I'll write your plan."); } },
+    next: "Save", leave: async () => { info.profile = await api("/api/setup/finish", postJson(answers())); info.setup_done = true; },
+    says: () => (editing ? null : ["happy", `All set, ${info.name}!`, "Two quick things, then I'll write your plan."]) },
 ];
 
 // What the food numbers are and where they come from, big enough to read.
@@ -265,11 +266,15 @@ async function go(dir) {
     await s.leave?.();
     if (editing && at === screens.length - 1) { toast("Saved. Your coach uses it from now on."); setTimeout(() => { location.href = "/settings"; }, 900); return; }
   }
-  at = Math.min(screens.length - 1, Math.max(0, at + dir));
-  haptic();
-  // Saving the draft must never keep you on a screen: the last step sends everything anyway.
-  saveAnswers().catch(() => {});
-  await show(dir);
+  const move = (slide) => {
+    at = Math.min(screens.length - 1, Math.max(0, at + dir));
+    // Saving the draft must never keep you on a screen: the last step sends everything anyway.
+    saveAnswers().catch(() => {});
+    return show(slide);
+  };
+  const says = dir > 0 && s.says?.();
+  if (says) await coachMoment(...says, { covered: () => move(0) });       // the screens change while it covers them
+  else { haptic(); await move(dir); }
 }
 
 $("flow").addEventListener("click", (e) => {
@@ -288,23 +293,9 @@ $("flow").addEventListener("click", (e) => {
   }
   a[key] = ["days_per_week", "session_minutes"].includes(key) ? Number(v) : v;
   group.querySelectorAll("[data-value]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
-  if (screens[at].auto === key) { react(v); return; }
   buddy(key);
 });
 
-// One tap was the whole answer: the character shows it understood, and the next screen slides in underneath.
-let reacting = false;
-async function react(value) {
-  if (reacting) return;
-  reacting = true;
-  try {
-    await new Promise((r) => setTimeout(r, 180));                       // long enough to see your choice light up
-    const moment = coachMoment(...screens[at].says[value]);
-    await new Promise((r) => setTimeout(r, 200));
-    await go(1);
-    await moment;
-  } catch (err) { toast(err.message, "bad"); } finally { reacting = false; }
-}
 $("flow").addEventListener("input", (e) => {
   const el = e.target.closest("[data-in]");
   if (!el) return;

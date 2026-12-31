@@ -1010,7 +1010,7 @@ The card's button only fills in a question for the coach. You press send.
 **Changing the first plan** (`askChange` in `welcome.js`): the wish goes along as the question, and the coach gets the plan that's on the screen (`plan_waiting_for_apply`), so it edits that one instead of starting again. If it fails, the old plan is still there.
 
 **The coach character** (`static/mascot.js` + `mascot.css`, only with accounts): a kettlebell with a face. `coachSvg("strict")` draws one mood; CSS moves it, so there are no image or video files to download and it stands still when the phone asks for less motion.
-- *Setup:* it sits on top of every question and answers your last tap (`SAY` in `welcome.js`). On "What do you want most?" and "How should your coach talk?" one tap is the whole answer (`auto`): a full-screen reaction, then straight to the next page.
+- *Setup:* on some questions it sits on top and answers your last tap (`SAY` in `welcome.js`); not where it would make you scroll. After Next on "What do you want most?" and "How should your coach talk?" it fills the screen for a moment (`says`), and the next page is drawn behind it, so it fades from one page into the other.
 - *Waiting:* `coachWorking` shows it writing, with lines that change (some from your own answers), for the first plan and the weekly review. A question in the chat gets a small one.
 - *Done:* it cheers when setup is finished, when you use the plan and when a workout is saved.
 

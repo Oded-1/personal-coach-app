@@ -59,22 +59,30 @@ function coachSvg(mood, size = 120) {
     </g></svg>`;
 }
 
-// A reaction that fills the screen for a moment, then calls it done. Tap = skip it.
-// stay = it keeps covering the page, because another page is about to open.
-function coachMoment(mood, title, text = "", { ms = 1900, stay = false } = {}) {
-  return new Promise((done) => {
-    const el = document.createElement("div");
-    el.className = `moment ${mood}`;
-    el.setAttribute("role", "status");
-    el.innerHTML = `<div>${coachSvg(mood, 210)}<h2>${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ""}</div>`;
-    document.body.append(el);
-    haptic(mood === "happy" ? "success" : "tap");
-    let over = false;
-    // The next screen is drawn underneath first, then this one fades away.
-    const end = () => { if (over) return; over = true; done(); if (stay) return; el.classList.add("bye"); setTimeout(() => el.remove(), 260); };
-    el.onclick = end;
-    setTimeout(end, ms);
-  });
+// A reaction that fills the screen for a moment: fades in, stays, fades out. Tap = skip the rest.
+// covered = what to do once it hides the page (drawing the next screen), so nobody sees that happen.
+// stay = keep covering the page, because another page is about to open.
+const MOMENT_FADE = 240;                                  // the same as .moment's transition in mascot.css
+async function coachMoment(mood, title, text = "", { ms = 1300, stay = false, covered = null } = {}) {
+  const wait = (t) => new Promise((r) => setTimeout(r, t));
+  const el = document.createElement("div");
+  el.className = `moment ${mood}`;
+  el.setAttribute("role", "status");
+  el.innerHTML = `<div>${coachSvg(mood, 210)}<h2>${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ""}</div>`;
+  const skipped = new Promise((r) => { el.onclick = r; });
+  document.body.append(el);
+  void el.offsetWidth;                                    // so the fade starts from invisible
+  el.classList.add("in");
+  haptic(mood === "happy" ? "success" : "tap");
+  await wait(MOMENT_FADE);
+  try {
+    await Promise.all([covered?.(), Promise.race([wait(ms), skipped])]);
+  } catch (err) { el.remove(); throw err; }
+  if (stay) return;
+  el.classList.remove("in");
+  el.classList.add("bye");
+  await wait(MOMENT_FADE);
+  el.remove();
 }
 
 // "Your coach is working": the character writing, with lines that change. Stops when it's removed.
