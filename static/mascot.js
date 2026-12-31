@@ -14,14 +14,16 @@ const COACH_BODY = "/static/coach-body.webp?v=1", COACH_SHADOW = "/static/coach-
 
 // The face, drawn flat around 0,0 (x -60 to 60). FACE_PLACE lays it on the tilted front of the dumbbell.
 const FACE_PLACE = "matrix(2.185 0.696 0.127 2.753 173.5 482.9)", INK = "#16305c";
-const eye = (x) => `<g transform="translate(${x} -13)"><ellipse rx="9.5" ry="13.5" fill="${INK}"/><ellipse cx="2" cy="-7.500" rx="4.500" ry="3.500" fill="#fff" opacity=".16"/><ellipse cx="-4" cy="-4.500" rx="3" ry="3.500" fill="#fff"/></g>`;
+// Measured in the approved picture (design/mascot/final.png); design/mascot/compare.html lays the two on top of each other.
+const eye = (x, y, rx) => `<g transform="translate(${x} ${y})"><ellipse rx="${rx}" ry="13.800" fill="${INK}"/><ellipse cx="2" cy="-8" rx="3.500" ry="3" fill="#fff" opacity=".16"/><ellipse cx="-7" cy="-3.300" rx="2.800" ry="3.600" fill="#fff"/></g>`;
+const LEFT = eye(-29.4, -12.8, 9.2), RIGHT = eye(29.8, -13.2, 10.3);
 const line = (d, w = 5.6) => `<path d="${d}" fill="none" stroke="${INK}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
 const EYES = {
-  open: `<g class="m-blink">${eye(-29)}${eye(29)}</g>`,
-  look: `<g class="m-look">${eye(-29)}${eye(29)}</g>`,
-  smile: line("M-39-9q10-14 20 0") + line("M19-9q10-14 20 0"),
-  wink: `<g class="m-blink">${eye(-29)}</g>` + line("M19-11q10 9 20 0"),
-  shut: line("M-38-20l16 8-16 8") + line("M38-20l-16 8 16 8"),
+  open: `<g class="m-blink">${LEFT}${RIGHT}</g>`,
+  look: `<g class="m-look">${LEFT}${RIGHT}</g>`,
+  smile: line("M-38-9q9-14 18 0") + line("M19-9q10-14 20 0"),
+  wink: `<g class="m-blink">${LEFT}</g>` + line("M19-11q10 9 20 0"),
+  shut: line("M-37-20l15 8-15 8") + line("M38-20l-16 8 16 8"),
 };
 const MOUTH = {
   smile: line("M-17 9a17 17 0 0 0 34 0"),
@@ -31,12 +33,12 @@ const MOUTH = {
   effort: `<rect x="-17" y="9" width="34" height="15" rx="7" fill="#fff" stroke="${INK}" stroke-width="4.500"/><path d="M-15 16.500h30M-6 10v13M6 10v13" stroke="${INK}" stroke-width="2"/>`,
 };
 const BROWS = {
-  angry: line("M-42-39l22 9", 6.5) + line("M42-39l-22 9", 6.5),
-  worried: line("M-40-31l17-8", 5) + line("M40-31l-17-8", 5),
-  curious: line("M-39-33h18", 5) + line("M20-41q10-7 20 0", 5),
-  proud: line("M-40-37l19 5", 5.5) + line("M40-37l-19 5", 5.5),
+  angry: line("M-37-37l18 8", 6.5) + line("M41-38l-21 8", 6.5),
+  worried: line("M-37-32l15-7", 5) + line("M40-31l-17-8", 5),
+  curious: line("M-36-33h16", 5) + line("M20-41q10-7 20 0", 5),
+  proud: line("M-37-36l17 5", 5.5) + line("M40-37l-19 5", 5.5),
 };
-const CHEEKS = '<g fill="#ff8fb0" opacity=".55"><ellipse cx="-45" cy="9" rx="8" ry="5.500"/><ellipse cx="45" cy="9" rx="8" ry="5.500"/></g>';
+const CHEEKS = '<g fill="#ff8fb0" opacity=".55"><ellipse cx="-39" cy="10" rx="6.500" ry="5.500"/><ellipse cx="45" cy="9" rx="8" ry="5.500"/></g>';
 
 // Small things floating around it, on the same 860 x 760 canvas as the body.
 const floating = (x, y, size, i, cls, inner) => `<g transform="translate(${x} ${y}) scale(${size})"><g class="${cls}" style="--i: ${i}">${inner}</g></g>`;

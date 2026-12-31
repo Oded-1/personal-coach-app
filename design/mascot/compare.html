@@ -1,0 +1,7 @@
+<!doctype html><meta charset="utf-8"><title>App coach on top of the approved picture</title>
+<!-- Left: the approved render. Middle: the app's version. Right: the difference (black = the same). Serve like moods.html. -->
+<link rel="stylesheet" href="/static/style.css"><link rel="stylesheet" href="/static/mascot.css">
+<style>body { display: flex; gap: 10px; max-width: none; margin: 0; padding: 0; background: #e9ebed; } .f { position: relative; width: 430px; height: 380px; overflow: hidden; isolation: isolate; }
+.f > img { position: absolute; width: 500px; left: -25px; top: -65px; max-width: none; } * { animation: none !important; } .d .mascot { mix-blend-mode: difference; }</style>
+<div class="f"><img src="final.png"></div><div class="f" id="b"></div><div class="f d"><img src="final.png"><div id="c" style="display: contents"></div></div>
+<script src="/static/mascot.js"></script><script>for (const i of ["b", "c"]) document.getElementById(i).innerHTML = coachPicture("listen", 430);</script>
