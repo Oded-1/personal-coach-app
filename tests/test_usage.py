@@ -1,6 +1,6 @@
 """Tests for the AI token counter (app/usage.py)."""
 
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 from app import db, usage
 
@@ -38,3 +38,15 @@ def test_the_report_and_the_parts_run(monkeypatch, capsys):
     monkeypatch.setattr("sys.argv", ["usage", "parts"])
     usage.main()
     assert "rules: coaching_rules.md" in capsys.readouterr().out
+
+
+def test_a_call_just_after_midnight_counts_in_the_new_month(tmp_path, monkeypatch):
+    """created_at is saved in UTC, and in Israel the 1st starts when it's still the 31st there."""
+    monkeypatch.setenv("COACH_DB", str(tmp_path / "t.db"))
+    conn = db.connect()
+    at = datetime(2027, 1, 1, 0, 30).astimezone(timezone.utc)
+    for when in (at, at - timedelta(hours=1)):
+        conn.execute("INSERT INTO ai_usage (created_at, kind, model, input_tokens, cached_tokens, output_tokens, cost_usd, version) VALUES (?, 'ask', 'm', 1, 0, 1, 1, 'v')",
+                     (when.isoformat(timespec="seconds"),))
+    assert usage.totals(conn, date(2027, 1, 1))["calls"] == 1
+    conn.close()
