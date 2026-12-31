@@ -81,7 +81,10 @@ connect)
     echo "The tunnel didn't like it. The old settings are back."; exit 1
   fi
   tunnel=$(sudo python3 -c 'import json; print(json.load(open("/etc/cloudflared/tunnel.json"))["TunnelID"])')
-  cloudflared tunnel route dns "$tunnel" "$host"        # last: the name only works once the lock is on
+  # Last: the address, so it only works once the lock is on. This server has no key that may
+  # change the domain (deleted on purpose), so that's one record by hand.
+  echo "The lock is on. Now add the address in Cloudflare: oded.app → DNS → Records → Add record"
+  echo "  Type CNAME · Name ${host%%.*} · Target $tunnel.cfargotunnel.com · Proxied (orange cloud)"
   ;;
 key)
   [[ "${2:-}" =~ ^[A-Z_]+$ ]] || { echo "Which setting?"; exit 1; }

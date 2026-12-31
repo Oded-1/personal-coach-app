@@ -5,6 +5,8 @@ A personal, local-only web app that acts as my training coach. It pulls my Garmi
 
 This is also a learning project: I'm practicing building software with AI agents. Explain non-obvious decisions briefly in code comments or commit messages, keep code readable, and prefer simple solutions over clever ones.
 
+**This branch (`accounts`) is the beta for friends and family** (https://coachbeta.oded.app, since 31 Dec 2026): `ACCOUNTS=true`, one database per person, coach on Gemini, workout tracking, Garmin / Fitbit / Apple Watch. Deploy it only with `bash deploy/beta.sh update`; `deploy/update.sh` is for `main` and the real app. Merge `main` into it after big changes, never the other way until the end. With accounts off the app must behave exactly like `main`. How it works: end of `docs/how-it-works.md`; setup: `docs/server-setup.md` part F. The profile and rules below are only for the single-person app.
+
 Single user (me). Runs on my Mac, or 24/7 on my own free Google Cloud VM (e2-micro, IPv6 only, see `docs/server-setup.md`), at **https://coach.oded.app** (Dec 2026): Cloudflare Tunnel + a Cloudflare Access login (my email only, code or passkey). Never reachable without that login.
 
 ---

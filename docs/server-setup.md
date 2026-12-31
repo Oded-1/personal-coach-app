@@ -298,3 +298,20 @@ stop and fix it (or ask Claude) while it's cents.
 | Restart | **VM:** `sudo systemctl restart coach` |
 | https on/off | **VM:** `tailscale serve status`; `sudo tailscale serve --bg 8000` to turn on, `sudo tailscale serve reset` to turn off |
 | Security updates | Ubuntu installs them by itself (unattended-upgrades). Reboot now and then: `sudo reboot` |
+
+---
+
+## Part F: The beta for friends and family (https://coachbeta.oded.app)
+
+Everything runs from the Mac, in the `personal-coach-app-beta` folder.
+
+1. `bash deploy/beta.sh update` installs it (first time) or ships the latest commit.
+2. **The login** (one.dash.cloudflare.com): Access controls → Applications → Create new application → Self-hosted → public hostname: subdomain `coachbeta`, domain `oded.app`, path empty. Policy: Allow, include **Emails** = the testers. A new application, not the one of the real app. Copy its **AUD tag**.
+3. `bash deploy/beta.sh connect AUD YOUR_EMAIL YourName` puts the lock on, restarts the tunnel (the real app is unreachable for a few seconds) and prints the DNS record to add. Add it last.
+4. `bash deploy/beta.sh key GEMINI_API_KEY` asks for the key, hidden. When billing is on for that key: `bash deploy/beta.sh key GEMINI_PAID` and type `true`; the app then stops warning people that Google may read what's sent.
+5. A new person: Settings → People → Add, **and** their email in the policy from step 2.
+
+**Fitbit** needs a Google Cloud OAuth client (redirect address `https://coachbeta.oded.app/connect/fitbit/callback`, the Google Health API on, published "In production"): store `GOOGLE_HEALTH_CLIENT_ID` and `GOOGLE_HEALTH_CLIENT_SECRET` with `beta.sh key`.
+**Apple Watch** needs a Cloudflare service token (Access controls → Service credentials) and a second policy on the beta's application with action **Service Auth** that includes it: store `UPLOAD_CLIENT_ID` and `UPLOAD_CLIENT_SECRET`. The app only accepts it for sending health data, together with each person's own key.
+
+Undo everything: `sudo systemctl disable --now coach-beta coach-beta-backup.timer coach-beta-notify.timer`, and put `/etc/cloudflared/config.yml.before-beta` back.

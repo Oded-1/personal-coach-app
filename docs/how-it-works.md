@@ -986,3 +986,19 @@ A **token** is about ¾ of a word. The price isn't what you pay: your Claude pla
 - **Checked on your real data.** Replaying seven weeks showed a mistake: it called legs "missed" when you'd done them on another day. Now a workout on the wrong day makes up for the session it matches.
 
 The card's button only fills in a question for the coach. You press send.
+
+## The beta with accounts (31 Dec 2026)
+
+`https://coachbeta.oded.app`, for friends and family. **Same code, one switch:** `ACCOUNTS=true` in `.env`. Without it the app is the single-person app, and every old test still checks that. So the beta lives on the branch `accounts`, in its own folder on the Mac (`personal-coach-app-beta`, a git *worktree*: one repo, two folders, two branches). `git merge main` in that folder brings your daily app's changes over. The other way around only at the very end.
+
+**Who is this?** (`app/accounts.py`) Cloudflare does the login and adds a signed note to every request ("this is dana@…"). `PersonMiddleware` runs before anything else, checks the signature, who the note is for and that it hasn't expired, and looks the email up. No valid note = 401, no account = 403. The person is kept in a *contextvar*: a variable each request has its own copy of, so two people at the same moment can't mix.
+
+**One database each.** `data/users/<random id>/coach.db`. `db.connect()` asks who the person is and opens only their file. If nobody is set it raises `NoPerson`, so a forgotten check gives an error and never somebody else's data. Shared: the list of people (`accounts.db`) and the public food table (`foods.db`).
+
+**The coach** (`app/gemini_coach.py`) is Gemini here, with its own prompts (`prompts/people/`) that start from the person's setup answers, not from yours. Rules that matter for health aren't left to the AI: with a health condition and no doctor's OK, a plan with training in it is refused by `coach.check_for_person`. Each person has a monthly budget (`AI_LIMIT_USD`).
+
+**Watches** (`app/devices.py`): Garmin with each person's own key; Fitbit through Google's "allow this app" page (`app/fitbit.py`); Apple Watch sent by an iPhone app (`app/apple_health.py`), because websites can't read Apple Health. All three fill the same tables, so charts and readiness didn't have to change.
+
+**Tracking a workout** (`app/tracker.py`, `static/track.js`): saved on the phone at every tap and sent once at Finish. Same tables as Strong with `source = 'app'`, so a Strong import, which replaces everything from Strong, leaves it alone.
+
+**On the server** (`deploy/beta.sh`): other Linux user, folder (`/srv/coach-beta`), port (8001), keys and memory limit. That user can't read `/home`, and can't ask Google for the token that opens the backup bucket (every program on the machine could); a small root-owned script uploads its backups instead.

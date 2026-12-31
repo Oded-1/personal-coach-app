@@ -355,3 +355,33 @@ def test_plan_helpers_know_an_empty_week(two_people):
         plan.remember_week(conn, date.today())
         assert conn.execute("SELECT COUNT(*) FROM plans").fetchone()[0] == 0
         conn.close()
+
+
+def test_the_commands_work_for_real(tmp_path):
+    """As its own process: `python -m` loads accounts.py twice, which tests inside pytest can't see."""
+    import gzip
+    import os
+    import subprocess
+    import sys
+    old = tmp_path / "mine.db"
+    conn = db.connect(old)
+    conn.execute("INSERT INTO bodyweight (date, weight_kg, logged_at) VALUES ('2026-12-01', 73, 'x')")
+    db.kv_set(conn, "garmin_token", "SECRET")
+    conn.execute("INSERT INTO push_subs (endpoint, keys, device, created_at) VALUES ('https://x', '{}', 'iPhone', 'x')")
+    conn.commit()
+    conn.close()
+    (tmp_path / "mine.db.gz").write_bytes(gzip.compress(old.read_bytes()))
+
+    def run(*args):
+        return subprocess.run([sys.executable, "-m", "app.accounts", *args], env=dict(os.environ), capture_output=True, text=True)
+    r = run("add", DANA, "Dana")
+    assert r.returncode == 0, r.stderr
+    r = run("import-db", DANA, str(tmp_path / "mine.db.gz"))
+    assert r.returncode == 0, r.stderr
+    assert DANA in run("list").stdout
+    with accounts.as_person(accounts.by_email(DANA)["id"]):
+        conn = db.connect()
+        assert conn.execute("SELECT weight_kg FROM bodyweight").fetchone()[0] == 73
+        assert db.kv_get(conn, "garmin_token") is None
+        assert conn.execute("SELECT COUNT(*) FROM push_subs").fetchone()[0] == 0
+        conn.close()

@@ -38,14 +38,16 @@ update)
   remote start || { echo "To go back to the version before: ssh $SERVER 'bash /tmp/coach-beta-deploy/server.sh back'"; exit 1; }
   ;;
 foods) send_scripts; remote foods ;;
-connect) send_scripts; remote connect "$HOST" "$TEAM" "${2:?AUD tag}" "${3:?your email}" "${4:?your first name}"; echo "Open https://$HOST" ;;
+connect) send_scripts; remote connect "$HOST" "$TEAM" "${2:?AUD tag}" "${3:?your email}" "${4:?your first name}"; echo "Then open https://$HOST" ;;
 key)
   read -rsp "Paste ${2:?name}, then Enter (it stays hidden): " value; echo
   send_scripts; printf '%s\n' "$value" | remote key "$2" ;;
 import)
   send_scripts
   ssh "$SERVER" 'sudo -u coachbeta tee /srv/coach-beta/data/import.db.gz >/dev/null' < "${3:?backup file}"
+  ssh "$SERVER" 'sudo systemctl stop coach-beta'          # nobody writes while the file is swapped
   remote run app.accounts import-db "${2:?email}" /srv/coach-beta/data/import.db.gz || true
+  ssh "$SERVER" 'sudo systemctl start coach-beta'
   ssh "$SERVER" 'sudo rm -f /srv/coach-beta/data/import.db.gz' ;;
 people) send_scripts; remote run app.accounts list ;;
 logs) ssh "$SERVER" 'journalctl -u coach-beta -n 80 --no-pager' ;;

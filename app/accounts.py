@@ -250,6 +250,20 @@ def _seen(person_id: str) -> None:
                      (today, person_id, today))
 
 
+def _leave_behind() -> None:
+    """A copy of another app's data shouldn't bring its logins, or its notification sign-ups
+    (your phone would get everything twice)."""
+    from app import backup, db
+    conn = db.connect()
+    try:
+        for key in backup.SECRET_KEYS | {"vapid_public"}:
+            db.kv_delete(conn, key)
+        conn.execute("DELETE FROM push_subs")
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def _make_database(person_id: str) -> None:
     from app import db                                      # here, because db.py imports this file
     folder = person_dir(person_id)
@@ -485,6 +499,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise AccountError("Add them first.")
             with as_person(x["id"]):
                 kept = backup.restore(args.file)
+                _leave_behind()
             print(f"Done. The database that was there is kept as {kept.name}.")
         elif args.cmd == "foods-from":
             with tempfile.TemporaryDirectory() as tmp:
@@ -496,4 +511,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # `python -m app.accounts` loads this file as "__main__", and db.py loads it again as
+    # "app.accounts": two copies that each remember their own current person. Use the shared one.
+    from app import accounts
+    sys.exit(accounts.main())
