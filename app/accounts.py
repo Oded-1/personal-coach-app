@@ -27,11 +27,13 @@ import hashlib
 import os
 import re
 import secrets
+import shutil
 import sqlite3
 import sys
 import threading
 from datetime import date, datetime, timezone
 from functools import lru_cache
+from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
 
 import jwt
@@ -49,7 +51,8 @@ CREATE TABLE IF NOT EXISTS people (
     active      INTEGER NOT NULL DEFAULT 1,     -- 0 = can't log in, the data stays
     upload_hash TEXT UNIQUE,            -- fingerprint of their upload key (Apple Health)
     created_at  TEXT NOT NULL,
-    last_seen   TEXT                    -- a date, so the owner sees who uses it. Nothing more.
+    last_seen   TEXT,                   -- a date, so the owner sees who uses it. Nothing more.
+    demo        INTEGER NOT NULL DEFAULT 0      -- 1 = the owner's pretend new person (see "the demo")
 );
 """
 
@@ -157,6 +160,8 @@ def _connect() -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.executescript(SCHEMA)
+    if "demo" not in {r["name"] for r in conn.execute("PRAGMA table_info(people)")}:
+        conn.execute("ALTER TABLE people ADD COLUMN demo INTEGER NOT NULL DEFAULT 0")      # lists from before the demo
     return conn
 
 
@@ -182,15 +187,16 @@ def owner_email() -> str:
 
 
 def people(include_inactive: bool = False) -> list[dict]:
+    """Everybody with an account. The demo isn't a person: no backups, reminders or place in the list."""
     with _db() as conn:
         rows = conn.execute("SELECT id, email, name, owner, active, created_at, last_seen FROM people "
-                            "ORDER BY owner DESC, created_at").fetchall()
+                            "WHERE demo = 0 ORDER BY owner DESC, created_at").fetchall()
     return [{**dict(r), "owner": bool(r["owner"]), "active": bool(r["active"])}
             for r in rows if include_inactive or r["active"]]
 
 
 def get(person_id: str | None) -> dict | None:
-    return next((p for p in people(True) if p["id"] == person_id), None)
+    return next((p for p in people(True) if p["id"] == person_id), None) or _demo(person_id)
 
 
 def by_email(email: str) -> dict | None:
@@ -277,6 +283,49 @@ def _make_database(person_id: str) -> None:
             conn.close()
 
 
+# --- the demo: the owner looks at the app as somebody new -----------------------------------------------
+# A pretend person with a database of its own, so trying the sign-up can't touch the owner's data.
+# A cookie says "show me the demo", and only the owner's login gives that cookie any meaning.
+
+DEMO_COOKIE = "coach_demo"
+DEMO_PATH = "/api/demo"                # always runs as the owner, or there would be no way out
+
+
+def _demo(person_id: str | None = None) -> dict | None:
+    with _db() as conn:
+        r = conn.execute("SELECT id, email, name, created_at FROM people WHERE demo = 1 AND id = COALESCE(?, id)", (person_id,)).fetchone()
+    return {**dict(r), "owner": False, "active": True, "last_seen": None, "demo": True} if r else None
+
+
+def demo() -> dict | None:
+    return _demo()
+
+
+def is_demo() -> bool:
+    return bool(current_id() and _demo(current_id()))
+
+
+def new_demo() -> dict:
+    """Throw the last demo away and start with an empty one."""
+    old, pid = _demo(), secrets.token_hex(8)
+    with _db() as conn:
+        conn.execute("DELETE FROM people WHERE demo = 1")
+        conn.execute("INSERT INTO people (id, email, name, demo, created_at) VALUES (?, 'demo@demo.invalid', 'Demo', 1, ?)",
+                     (pid, datetime.now(timezone.utc).isoformat(timespec="seconds")))
+    if old:
+        shutil.rmtree(person_dir(old["id"]), ignore_errors=True)
+    _make_database(pid)
+    return _demo(pid)
+
+
+def _wants_demo(headers) -> bool:
+    try:
+        cookie = SimpleCookie(headers.get("cookie", "")).get(DEMO_COOKIE)
+    except CookieError:
+        return False
+    return bool(cookie and cookie.value == "1")
+
+
 # --- the shared food table -----------------------------------------------------------------------------
 # Israel's national food table (~4,600 foods) is public. It's kept once in data/foods.db and copied
 # into each new database, so food search works from the first minute.
@@ -355,7 +404,7 @@ def by_upload_key(key: str) -> dict | None:
 
 UPLOAD_PATHS = {"/api/apple/health"}               # the only thing a phone without a login may do
 OPEN_PATHS = {"/api/health", "/sw.js", "/favicon.ico"}
-OWNER_PATHS = ("/api/people", "/api/restart", "/api/strong/import-download", "/api/network")
+OWNER_PATHS = (DEMO_PATH, "/api/people", "/api/restart", "/api/strong/import-download", "/api/network")
 
 
 @lru_cache(maxsize=2)
@@ -408,6 +457,8 @@ def _find_person(path: str, headers) -> tuple[dict | None, str | None]:
     if not person or not person["active"]:
         return None, "You're logged in, but you don't have an account here yet. Ask the person who invited you."
     _seen(person["id"])
+    if person["owner"] and path != DEMO_PATH and _wants_demo(headers):
+        return _demo() or person, None
     return person, None
 
 

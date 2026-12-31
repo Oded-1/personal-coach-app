@@ -1002,3 +1002,5 @@ The card's button only fills in a question for the coach. You press send.
 **Tracking a workout** (`app/tracker.py`, `static/track.js`): saved on the phone at every tap and sent once at Finish. Same tables as Strong with `source = 'app'`, so a Strong import, which replaces everything from Strong, leaves it alone.
 
 **On the server** (`deploy/beta.sh`): other Linux user, folder (`/srv/coach-beta`), port (8001), keys and memory limit. That user can't read `/home`, and can't ask Google for the token that opens the backup bucket (every program on the machine could); a small root-owned script uploads its backups instead.
+
+**Trying the sign-up yourself** (Settings → People, only for the owner): a pretend person with their own empty database (`demo = 1` in the people list). A cookie says "show me the demo"; it only means something together with the owner's login. The demo gets no backups or notifications, and "Start over" deletes just that one folder. The bar on top of every page is drawn by `common.js`.

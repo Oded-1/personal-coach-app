@@ -132,7 +132,7 @@ def test_switching_somebody_off_works_right_away(client, two_people):
 
 
 @pytest.mark.parametrize("method,path", [("GET", "/api/people"), ("POST", "/api/people"), ("POST", "/api/people/" + "0" * 16),
-                                         ("POST", "/api/restart"), ("GET", "/api/network"), ("POST", "/api/strong/import-download")])
+                                         ("POST", "/api/demo"), ("POST", "/api/restart"), ("GET", "/api/network"), ("POST", "/api/strong/import-download")])
 def test_owner_things_are_only_for_the_owner(client, two_people, method, path):
     r = client.request(method, path, headers={**login(DANA), "x-coach-app": "1"}, json={"email": "x@example.com", "name": "X", "active": True})
     assert r.status_code == 403
@@ -385,3 +385,86 @@ def test_the_commands_work_for_real(tmp_path):
         assert db.kv_get(conn, "garmin_token") is None
         assert conn.execute("SELECT COUNT(*) FROM push_subs").fetchone()[0] == 0
         conn.close()
+
+
+# --- the owner's demo of a new sign-up ------------------------------------------------------------------
+
+DEMO = {"cookie": "coach_demo=1"}
+
+
+def test_the_demo_is_a_new_person_and_leaves_my_data_alone(client):
+    me = login(OWNER)
+    client.post("/api/bodyweight", headers=me, json={"weight_kg": 73})
+    r = client.post("/api/demo", headers=me, json={"do": "new"})
+    assert r.json()["go"] == "/welcome"
+    cookie = r.headers["set-cookie"].lower()
+    assert "httponly" in cookie and "secure" in cookie and "samesite=lax" in cookie
+    client.cookies.clear()
+
+    seen = client.get("/api/me", headers=me | DEMO).json()
+    assert (seen["name"], seen["owner"], seen["setup_done"]) == ("Demo", False, False)
+    assert client.get("/", headers=me | DEMO).headers["location"] == "/welcome"
+    assert 'class="accounts' in (html := client.get("/welcome", headers=me | DEMO).text) and " demo" in html
+    client.post("/api/bodyweight", headers=me | DEMO, json={"weight_kg": 50})
+    assert client.get("/api/people", headers=me | DEMO).status_code == 403          # like a real new person
+
+    assert client.get("/api/me", headers=me).json()["owner"]                         # without the cookie: me again
+    with accounts.as_person(accounts.by_email(OWNER)["id"]):
+        conn = db.connect()
+        assert [r[0] for r in conn.execute("SELECT weight_kg FROM bodyweight")] == [73]
+        conn.close()
+    r = client.post("/api/demo", headers=me | DEMO, json={"do": "exit"})             # works from inside the demo
+    assert r.json()["go"] == "/settings" and "max-age=0" in r.headers["set-cookie"].lower()
+
+
+def test_the_demo_cookie_means_nothing_for_anybody_else(client, two_people):
+    accounts.new_demo()
+    assert client.get("/api/me", headers=login(DANA) | DEMO).json()["name"] == "Dana"
+    assert client.get("/api/me", headers=DEMO).status_code == 401
+    assert client.get("/api/me", headers=login("demo@demo.invalid")).status_code == 403
+
+
+def test_starting_over_deletes_only_the_demo(client, two_people):
+    first = accounts.new_demo()
+    second = accounts.new_demo()
+    assert first["id"] != second["id"] and not accounts.person_dir(first["id"]).exists()
+    assert all(accounts.person_dir(p["id"]).exists() for p in (*two_people, second))
+    assert accounts.get(first["id"]) is None
+
+
+def test_the_demo_gets_no_backups_reminders_or_place_in_the_list(client, two_people):
+    demo = accounts.new_demo()
+    assert demo["id"] not in list(accounts.everyone())
+    r = client.get("/api/people", headers=login(OWNER)).json()
+    assert r["has_demo"] and demo["id"] not in {p["id"] for p in r["people"]}
+    sub = {"subscription": {"endpoint": "https://push.example.com/x", "keys": {"p256dh": "a", "auth": "b"}}, "device": "iPhone"}
+    assert client.post("/api/push/subscribe", headers=login(OWNER) | DEMO, json=sub).status_code == 400
+
+
+def test_a_people_list_from_before_the_demo_still_opens(tmp_path):
+    accounts.data_dir().mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(accounts.data_dir() / "accounts.db")
+    conn.execute("CREATE TABLE people (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, owner INTEGER NOT NULL DEFAULT 0, "
+                 "active INTEGER NOT NULL DEFAULT 1, upload_hash TEXT UNIQUE, created_at TEXT NOT NULL, last_seen TEXT)")
+    conn.execute("INSERT INTO people (id, email, name, created_at) VALUES (?, ?, 'Dana', 'x')", ("0" * 16, DANA))
+    conn.commit()
+    conn.close()
+    assert [p["name"] for p in accounts.people()] == ["Dana"]
+    assert accounts.new_demo()["name"] == "Demo"
+
+
+def test_disconnecting_fitbit_in_the_demo_keeps_googles_permission(client):
+    from app import fitbit
+
+    class Google:
+        calls = 0
+
+        def post(self, *a, **k):
+            Google.calls += 1
+    for person, calls in ((accounts.new_demo(), 0), (accounts.add(DANA, "Dana"), 1)):
+        with accounts.as_person(person["id"]):
+            conn = db.connect()
+            db.kv_set(conn, "fitbit_refresh", "x")
+            fitbit.disconnect(conn, Google())
+            assert db.kv_get(conn, "fitbit_refresh") is None and Google.calls == calls
+            conn.close()

@@ -91,7 +91,7 @@ def _body_tag() -> str:
     finally:
         conn.close()
     names = ["accounts"] + ["no-food"] * (not p.track_food) + ["no-strong"] * (not p.uses_strong) + ["no-watch"] * (not device)
-    names += ["owner"] * accounts.current_person()["owner"] + ["experienced"] * (p.experience == "experienced")
+    names += ["demo"] * accounts.is_demo() + ["owner"] * accounts.current_person()["owner"] + ["experienced"] * (p.experience == "experienced")
     return f'<body class="{" ".join(names)}" data-me="{accounts.current_id()}" data-watch="{device or ""}">'
 
 
@@ -1392,6 +1392,8 @@ def push_status():
 
 @app.post("/api/push/subscribe")
 def push_subscribe(body: PushSub):
+    if accounts.enabled() and accounts.is_demo():       # one phone has one sign-up: it would replace your own
+        return JSONResponse({"error": "Notifications are off in the demo."}, status_code=400)
     conn = db.connect()
     try:
         notify.subscribe(conn, body.subscription, (body.device or "")[:40] or None)
@@ -1636,7 +1638,28 @@ def _people() -> dict:
             finally:
                 conn.close()
         out.append({**p, "ai_cost_usd": cost})
-    return {"people": out, "limit_usd": usage.limit_usd(), "ai_paid": gemini_coach.paid()}
+    return {"people": out, "limit_usd": usage.limit_usd(), "ai_paid": gemini_coach.paid(),
+            "has_demo": accounts.demo() is not None}
+
+
+class DemoStep(BaseModel):
+    do: Literal["new", "back", "exit"]
+
+
+@app.post("/api/demo")
+def demo_step(s: DemoStep):
+    """The owner walks through the sign-up as somebody new, goes back into that demo, or leaves it."""
+    if refused := _accounts_only():
+        return refused
+    if s.do == "new" or (s.do == "back" and not accounts.demo()):
+        accounts.new_demo()
+    r = JSONResponse({"go": "/settings" if s.do == "exit" else "/welcome" if s.do == "new" else "/"})
+    if s.do == "exit":
+        r.delete_cookie(accounts.DEMO_COOKIE)
+    else:                       # lax, not strict: coming back from Google (Fitbit) must still be the demo
+        r.set_cookie(accounts.DEMO_COOKIE, "1", max_age=30 * 86400, httponly=True, samesite="lax",
+                     secure=(os.getenv("PUBLIC_URL") or "").startswith("https"))
+    return r
 
 
 @app.get("/api/people")

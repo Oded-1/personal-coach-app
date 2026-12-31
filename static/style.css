@@ -1146,6 +1146,14 @@ textarea.note-input { height: auto; padding: 12px 14px; line-height: 1.4; resize
 .accounts:not(.no-strong) .for-strong { display: revert !important; }
 .accounts .solo { display: none !important; }
 .accounts.no-strong .strong-only, .no-food .food-only, .accounts.no-watch .watch-only { display: none !important; }
+.demo .not-demo { display: none !important; }
+.demo-bar {
+  display: flex; align-items: center; gap: 4px;
+  padding: env(safe-area-inset-top) 12px 0 20px;
+  background: var(--fill); font-size: 15px;
+}
+.demo-bar span { flex: 1; font-weight: 600; }
+.demo-bar button { min-height: 44px; padding: 0 10px; border: 0; background: none; color: var(--blue); font: inherit; }
 .no-food .tabbar { grid-template-columns: repeat(4, 1fr); }
 
 /* intro + setup */

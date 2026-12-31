@@ -25,7 +25,7 @@ from urllib.parse import urlencode
 
 import httpx
 
-from app import db
+from app import accounts, db
 
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -103,7 +103,9 @@ def disconnect(conn: sqlite3.Connection, http: httpx.Client | None = None) -> No
     token = db.kv_get(conn, "fitbit_refresh")
     for k in ("fitbit_refresh", "fitbit_access", "fitbit_access_exp", "fitbit_state"):
         db.kv_delete(conn, k)
-    if token:
+    # Google has one permission per Google account, so taking it back in the demo would also cut
+    # off the owner's own Fitbit.
+    if token and not accounts.is_demo():
         try:
             _http(http).post(REVOKE_URL, data={"token": token})       # tell Google too
         except httpx.HTTPError:

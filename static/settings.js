@@ -558,6 +558,11 @@ function drawPeople(r) {
     + '<button class="row row-button" type="button" id="person-add">Add somebody…</button>';
   $("people-footer").textContent = `Everyone has their own data; you only see this list. Budget: $${r.limit_usd.toFixed(2)} of AI per person a month. A new person also has to be let in at Cloudflare.`
     + (r.ai_paid ? "" : " Before you add anyone: the AI key is still on Google's free version, where people at Google may read what's sent.");
+  $("demo-back").hidden = !r.has_demo;
+  $("demo-new").onclick = () => {
+    if (!r.has_demo || confirm("Start a fresh try? Your last one is deleted. Your own data isn't touched.")) demoStep("new");
+  };
+  $("demo-back").onclick = () => demoStep("back");
   $("people").querySelectorAll("[data-person]").forEach((b) => {
     b.onclick = () => {
       const on = b.dataset.on === "true";

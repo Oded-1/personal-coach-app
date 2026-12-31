@@ -716,6 +716,16 @@ function progressRow(label, done, planned) {
 }
 
 // --- service worker (push notifications) --------------------------------------------------
+// The owner's demo of a new sign-up (Settings → People). The bar is on every page, so it's
+// always clear whose data this is, and there's always a way out.
+const demoStep = (step) => api("/api/demo", postJson({ do: step })).then((r) => location.assign(r.go)).catch((err) => toast(err.message, "bad"));
+if (document.body.classList.contains("demo")) {
+  document.body.insertAdjacentHTML("afterbegin", `<div class="demo-bar"><span>Demo</span><button type="button" data-step="new">Start over</button><button type="button" data-step="exit">Exit</button></div>`);
+  document.querySelectorAll(".demo-bar button").forEach((b) => {
+    b.onclick = () => { if (b.dataset.step === "exit" || confirm("Start over? This try is deleted.")) demoStep(b.dataset.step); };
+  });
+}
+
 // Registered on every page so the phone always has it. Browsers only allow it on https
 // (or localhost), so on a plain http address this quietly does nothing.
 if ("serviceWorker" in navigator && window.isSecureContext) {
