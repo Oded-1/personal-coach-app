@@ -923,3 +923,20 @@ pyproject.toml   dependencies; uv.lock pins them
 **Experiments.** A stalled lift gets a fix with a check date. `for_coach()` attaches the lift's sessions before and since, so the coach judges with numbers and not from memory. Finished ones stay, so it doesn't prescribe the same failed fix twice.
 
 **Exercise order.** You go to failure, so incline after bench is weaker than incline first. Strong's rows keep the order you trained in, so `progress._lifts_before()` counts the lifts for the same muscles that came earlier that day. Zero = spot "first", otherwise "later". PRs and stalled lifts compare a session with the best **in the same spot**. Two spots, not one per position, because more groups would leave too few sessions in each to compare.
+
+## The coach's test set (31 Dec 2026)
+
+**Why.** Change one sentence in a prompt and you can't see what else changed. The normal tests use a fake Claude, so they check the app, not the coaching. `bench/coach_cases.py` has 12 made-up situations; `bench/coach_eval.py` puts them to the real coach.
+
+**One perfect athlete, one problem.** Every case starts from someone who does everything right for six weeks, then breaks one thing (two missed days, a stalled lift, three short nights). If a case fails, you know what the coach missed. `proof` checks, without Claude, that the problem really shows in the snapshot; those run with the normal tests.
+
+**Two kinds of checks.** What code can check, code checks: is there a leg day, a deadlift, a note in the notebook. What needs reading ("does it say why the bench was lower?") goes to one extra Claude call that marks each statement and quotes the words that decided it. Code is preferred: it never has an opinion.
+
+**Run it before and after a prompt change** (13 Claude calls, a few minutes, uses your limit). `deploy/coach-test.sh` runs it on the server, in its own folder, with throwaway databases:
+
+- `bash deploy/coach-test.sh run before`, change the prompt, `… run after`, then `… compare before after`.
+- `… run try --only "stalled lift"` for one case, `… show try` for the full answers.
+
+**Read the answers, not just the score.** The first run scored 58/60, but reading it showed three mistakes no check looked for: a wrong weekday, weight added too early, and answers that were too long. Each became a check, then a fix.
+
+**One check up or down can be luck**: the same prompt gives different answers. Two or more in the same case is a signal.

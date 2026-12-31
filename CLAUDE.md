@@ -166,7 +166,7 @@ coach-app/
 
 **Smarter coach (agreed 31 Dec 2026):**
 
-Built 31 Dec 2026: the **coach's notebook** (`app/notebook.py`, table `coach_notes`): preferences, injuries, decisions and experiments with a check date. The coach writes it with an answer (Undo right there), I edit it in Settings, and once a month Today asks if it's all still right. Also: reviews no longer pushed out by questions, and the coach sees whether I applied a plan. Still to do in 11: the test set, and my function that picks past chats.
+Built 31 Dec 2026: the **coach's notebook** (`app/notebook.py`, table `coach_notes`): preferences, injuries, decisions and experiments with a check date. The coach writes it with an answer (Undo right there), I edit it in Settings, and once a month Today asks if it's all still right. Also: reviews no longer pushed out by questions, and the coach sees whether I applied a plan. The **test set** (`bench/coach_cases.py`, 12 made-up situations): `bash deploy/coach-test.sh run <name>` before and after changing a prompt, then `compare`. 13 Claude calls on my limit, so ask me first. Last run `short-answers`: 74/76. Still to do in 11: my function that picks past chats.
 
 11. **Test set + memory:** ~10 made-up situations with a checklist, run on demand before and after (they use my Claude limit). Full recent conversations within a size limit (today: last 5 answers cut to 600 characters), reviews that questions can't push out, whether I applied a plan, and a **coach's notebook** (injuries, preferences, decisions, experiments) that the coach writes and I can undo or edit. I write the function that picks which past chats fit.
 12. **Deeper coaching:** long-term trends, **experiments** with a check date (did the fix work?), 4–6 week training blocks.

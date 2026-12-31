@@ -294,6 +294,8 @@ def build_snapshot(conn: sqlite3.Connection, today: date, kind: str, question: s
                    # On Sunday the plan is for the week starting today, so last week gets reviewed.
                    "week_reviewed": (this_sunday - timedelta(days=7) if plan_week == this_sunday else this_sunday).isoformat(),
                    "next_week_open": next_week_open(today)},
+        # Which weekday a date falls on is something Claude gets wrong when it has to count.
+        "calendar_next_4_weeks": [f"{d:%A} {d.isoformat()}" for d in (today + timedelta(days=i) for i in range(28))],
         "data_freshness": freshness(conn, today),
         "today": {"planned": today_plan["day"],
                   "readiness": readiness.today_readiness(conn, today, rest_day=rest_day)},
