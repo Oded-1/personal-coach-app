@@ -84,7 +84,6 @@ async function loadToday() {
     markRunsDone(card, log.runs);
     const again = () => { loadToday(); loadWeek(); };
     if (ACCOUNTS) {
-      drawFeel(t, log, rest);
       askYesterday(t.date, week, again);
       if (rest || log.workout || log.checkin) nextUp().then((next) => { if (next && !card.querySelector(".next-up")) card.insertAdjacentHTML("beforeend", `<p class="next-up">${esc(next)}</p>`); }).catch(() => {});
     }
@@ -110,7 +109,7 @@ async function loadToday() {
   }
 }
 
-// --- with accounts: yesterday, and how you feel -------------------------------------------------
+// --- with accounts: yesterday --------------------------------------------------------------------
 
 // "Did you do Full body A yesterday?" Forgetting to log it is the usual reason, so just ask.
 async function askYesterday(today, week, again) {
@@ -135,41 +134,6 @@ async function askYesterday(today, week, again) {
       openTrack(again, { day, lifts: p.lifts, title: p.title });
     }, "…").catch((err) => toast(err.message, "bad"));
   } catch { /* only a question */ }
-}
-
-const FEEL_KEY = `feel-${document.body.dataset.me || "me"}`;
-const FEEL = {
-  good: { icon: "check", call: "train", title: "Good. Go for it.", lift: "Do today as planned.", run: "Do today as planned." },
-  tired: { icon: "lighter", call: "lighter", title: "Make it lighter today", lift: "Skip the last set of each exercise and stop well before it gets hard. It still counts.", run: "Go slower, or half as long. It still counts." },
-  unwell: { icon: "moon", call: "rest", title: "Rest today", lift: "Your plan can wait until you feel better. Pain that's strong or doesn't go away is for a doctor.", run: "Your plan can wait until you feel better. Pain that's strong or doesn't go away is for a doctor." },
-};
-
-// Without a watch there are no numbers from last night, so you say it and the answer is a rule,
-// like readiness. On a rest day, or once today is done, there's nothing to decide.
-function drawFeel({ date, day }, log, rest) {
-  if (WATCH) return;
-  $("readiness-section").hidden = rest || !!log.workout || !!log.checkin;
-  let saved = null;
-  try { saved = JSON.parse(localStorage.getItem(FEEL_KEY)); } catch { /* ask again */ }
-  const picked = saved?.day === date ? FEEL[saved.feel] : null;
-  const pick = (feel) => {
-    try { localStorage.setItem(FEEL_KEY, JSON.stringify({ day: date, feel })); } catch { /* it's only for today */ }
-    haptic();
-    drawFeel({ date, day }, log, rest);
-  };
-  const card = $("readiness");
-  card.dataset.call = picked?.call || "";
-  card.innerHTML = picked
-    ? `<div class="ready-head"><div class="ready-icon">${icon(picked.icon, 24)}</div><div><div class="ready-title">${picked.title}</div>
-        <p class="ready-advice">${day.lifts.length ? picked.lift : picked.run}</p></div></div>
-      <div class="feel-more"><button type="button" data-feel="">Change</button>${picked.call === "rest" && day.lifts.length ? '<button type="button" data-rest>Skip today\'s workout</button>' : ""}</div>`
-    : `<div class="feel"><p>How do you feel today?</p><div>
-        <button class="button" type="button" data-feel="good">Good</button><button class="button" type="button" data-feel="tired">Tired</button><button class="button" type="button" data-feel="unwell">Not well</button></div></div>`;
-  card.querySelectorAll("[data-feel]").forEach((b) => { b.onclick = () => pick(b.dataset.feel); });
-  card.querySelector("[data-rest]")?.addEventListener("click", () => openSkipSheet(date, shortTitle(day.title), () => { loadToday(); loadWeek(); }));
-  const words = { train: "I feel good", lighter: "I feel tired", rest: "I don't feel well" }[picked?.call];
-  $("ask-today").href = words ? `/coach?ask=${encodeURIComponent(`${words} today. What should I change about ${day.title}?`)}` : "/coach?about=today";
-  $("readiness-footer").innerHTML = 'Got a watch? <a href="/settings#watch">Connect it</a>, and this looks at how you slept.';
 }
 
 // --- nudges: weigh in, new Strong export in Downloads -------------------------------------------
@@ -334,7 +298,7 @@ async function loadFood() {
 const READY_ICON = { train: "check", lighter: "lighter", rest: "moon", rest_day: "moon", unknown: "question" };
 
 async function loadReadiness() {
-  if (ACCOUNTS && !WATCH) return;                 // drawFeel() asks instead
+  if (ACCOUNTS && !WATCH) return;                 // no numbers from last night: the card is hidden
   const card = $("readiness");
   try {
     const r = await api("/api/readiness");
@@ -473,8 +437,7 @@ if (document.body.dataset.watch === "apple") $("sync-btn").hidden = true;      /
 if (ACCOUNTS) $("weight").step = "any";                    // 65.45 is fine: the server rounds
 if (ACCOUNTS && !WATCH) {
   $("log-title").textContent = "Your weight";
-  $("readiness-title").textContent = "How you feel";
-  $("today-section").after($("readiness-section"));       // you'd want to know it before you start
+  $("readiness-section").hidden = true;                  // nothing measured last night, so nothing to say
 }
 drawSyncButton(false);
 $("sync-btn").addEventListener("click", syncNow);

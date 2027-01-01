@@ -211,7 +211,7 @@ def today_readiness(conn: sqlite3.Connection, today: date, rest_day: bool) -> di
         if result["call"] == "unknown":
             result["advice"] = ((devices.LATE_NIGHT[device] + " Until then, go by how you feel.") if device
                                 else "Go by how you feel. Tired or sore? Make it lighter.")
-            result["title"] = result["title"] if device else "How do you feel today?"
+            result["title"] = result["title"] if device else "No watch connected"
             result["no_watch"] = device is None
         elif result["call"] == "train":                  # "push the last sets" isn't for everybody
             result["advice"] = "Recovery looks normal. Enjoy your workout."

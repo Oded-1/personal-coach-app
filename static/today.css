@@ -1,4 +1,4 @@
-/* Today and Week with accounts: tracking buttons, how you feel, the day strip. */
+/* Today and Week with accounts: tracking buttons, the day strip. */
 
 .tk-start.pair { display: flex; gap: 10px; }
 .tk-start.pair .button { flex: 1; height: 44px; border-radius: 12px; }
@@ -7,12 +7,6 @@
 
 .nudge.ask span { flex: 1; min-width: 0; }
 
-.feel { padding: 16px 20px 18px; }
-.feel p { font-size: 17px; font-weight: 600; }
-.feel > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
-.feel .button { height: 44px; padding: 0 6px; border-radius: 12px; }
-.feel-more { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: -10px; padding: 0 20px 6px 78px; }
-.feel-more button { min-height: 44px; padding: 0; border: 0; background: none; color: var(--blue); font-size: 15px; }
 
 /* a set without a weight (push-ups, a plank): one wide field */
 .tk-set.one { grid-template-columns: 20px 1fr 48px; }
