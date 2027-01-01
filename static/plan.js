@@ -119,9 +119,8 @@ function trackedDayCard(d, s) {
   const strong = HAS("strong") ? '<button class="row row-button quiet" type="button" data-add>Add a workout from Strong…</button>' : "";
   const canAdd = d.date > addDays(todayIso(), -60);                  // the server takes nothing older (tracker.save)
   const w = trackingNow(), going = w && w.started.slice(0, 10) === d.date;
-  const goOn = `<div class="tk-start">${button("track", going ? continueLabel() : "", "filled large")}</div>`;
 
-  if (going) return workoutHeadHtml(d) + goOn + ran + (past ? folded : plan);
+  if (going) return workoutHeadHtml(d) + `<div class="tk-start">${continueButton(w)}</div>` + ran + (past ? folded : plan);
   if (s.workout) {
     const same = s.status !== "swapped" && d.lifts.length;
     const runsLeft = d.runs.length > s.runs.length ? dayHtml({ lifts: [], runs: d.runs.slice(s.runs.length), notes: "" }) : "";
@@ -284,6 +283,7 @@ async function addCopyLinks(date) {
 
 // --- start-up --------------------------------------------------------------------------------------
 
+if (ACCOUNTS) onTracked = reload;      // continued from the card above the tab bar
 tabbar("today");             // Week lives under Today, so Today stays lit
 $("prev").innerHTML = icon("left", 18);
 $("next").innerHTML = icon("right", 18);

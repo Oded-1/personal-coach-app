@@ -37,7 +37,7 @@ function markRunsDone(card, runs = []) {
 // With accounts: the button that starts (or goes on with) a workout, above today's plan.
 function trackHtml(day, log) {
   if (!ACCOUNTS) return "";
-  if (trackingNow()) return `<div class="tk-start"><button class="button filled large" type="button" data-track>${continueLabel()}</button></div>`;
+  if (trackingNow()) return `<div class="tk-start">${continueButton()}</div>`;
   if (log.workout) return '<div class="tk-start pair"><button class="button" type="button" data-edit>Change it</button><button class="button" type="button" data-track>Track another</button></div>';
   if (log.checkin) return log.checkin.status === "done" && day.lifts.length ? '<div class="tk-start"><button class="button" type="button" data-track>Add what you did</button></div>' : "";
   // A walk or a run: a watch ticks it off by itself, without one you say so.
@@ -102,7 +102,7 @@ async function loadToday() {
     if (card.querySelector(".state-line, .exercises, .logged-list")) return;     // a refresh failed: keep what's there
     const going = ACCOUNTS && trackingNow();             // no signal in the gym: your workout is on the phone
     card.innerHTML = `<div class="workout-head"><h2 class="workout-title">Couldn't load today</h2>
-      <p class="workout-focus">${esc(err.message)}</p></div>${going ? `<div class="tk-start"><button class="button filled large" type="button" data-track>${continueLabel()}</button></div>` : ""}
+      <p class="workout-focus">${esc(err.message)}</p></div>${going ? `<div class="tk-start">${continueButton()}</div>` : ""}
       <button class="row row-button" type="button" data-again>Try again</button>`;
     card.querySelector("[data-again]").onclick = loadToday;
     if (going) card.querySelector("[data-track]").onclick = () => openTrack(() => { loadToday(); loadWeek(); });
@@ -432,6 +432,7 @@ async function autoSync() {
 }
 
 tabbar("today");
+if (ACCOUNTS) onTracked = () => { loadToday(); loadWeek(); };      // continued from the card above the tab bar
 if (WATCH) $("watch-name").textContent = WATCH;
 if (document.body.dataset.watch === "apple") $("sync-btn").hidden = true;      // the iPhone sends it by itself
 if (ACCOUNTS) $("weight").step = "any";                    // 65.45 is fine: the server rounds

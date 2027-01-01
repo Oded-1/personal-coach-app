@@ -7,13 +7,6 @@
 
 .nudge.ask span { flex: 1; min-width: 0; }
 
-
-/* a set without a weight (push-ups, a plank): one wide field */
-.tk-set.one { grid-template-columns: 20px 1fr 48px; }
-.tk-ex h3 { overflow-wrap: anywhere; }
-.tk-actions { flex-wrap: wrap; }
-.tk-actions button { white-space: nowrap; }
-
 /* "Full body A" on two lines instead of "Full bo…" */
 .accounts .strip .ty { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-height: 2.4em; line-height: 1.2; white-space: normal; }
 .accounts .strip .st.missed { background: var(--tertiary); }

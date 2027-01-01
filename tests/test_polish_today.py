@@ -1,6 +1,8 @@
 """Tracking and the week, for people without Strong or a watch (accounts on)."""
 
+import re
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -81,3 +83,22 @@ def test_a_walk_from_the_watch_counts_when_one_was_planned(conn, minutes, planne
     activity(conn, "2026-12-30", "walking", minutes)
     s = week.week_summary(conn, THU, THU)
     assert s["runs"]["done"] == done and len(s["days"][3]["runs"]) == done
+
+
+TAB_PAGES = ["index", "food", "progress", "coach", "settings", "plan"]
+
+
+@pytest.mark.parametrize("page", TAB_PAGES)
+def test_a_workout_can_be_continued_from_every_page(page):
+    """The card above the tab bar lives in track.js, so each page loads it, and nothing in the page's
+    scripts may reuse one of its names: that would stop the whole script."""
+    static = Path(__file__).parent.parent / "static"
+    html = (static / f"{page}.html").read_text(encoding="utf-8")
+    scripts = re.findall(r'<script src="/static/([\w-]+\.js)"', html)
+    assert "/static/track.css" in html and "mascot.js" in scripts
+    assert scripts.index("track.js") < len(scripts) - 1                 # before the page's own script
+    seen: dict[str, str] = {}
+    for script in scripts:
+        for name in re.findall(r"^(?:async )?(?:const|let|function) +([\w$]+)", (static / script).read_text(encoding="utf-8"), re.M):
+            assert name not in seen, f"{name} is in both {seen[name]} and {script}"
+            seen[name] = script

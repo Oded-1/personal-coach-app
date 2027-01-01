@@ -330,7 +330,9 @@ a { color: var(--blue); text-decoration: none; }
 
 @keyframes fadein { from { opacity: 0; } }
 /* ---------- the bottom sheet ---------- */
-body.sheet-open { overflow: hidden; }
+html.pinned { overflow: hidden; overscroll-behavior: none; }
+html.pinned body { position: fixed; left: 0; right: 0; width: 100%; }      /* top: set in common.js (pinPage) */
+.fs-grab, .fs-head { touch-action: none; }
 .fs-backdrop {
   position: fixed; left: 0; right: 0; top: 0; height: 100%;   /* top/height follow the visible area (keyboard) */
   z-index: 30;
@@ -1295,24 +1297,6 @@ textarea.note-input { height: auto; padding: 12px 14px; line-height: 1.4; resize
 .tk-plan li span:last-child { white-space: nowrap; }
 .tk-quiet { display: block; width: 100%; min-height: 44px; padding: 12px; border: 0; background: none; color: var(--blue); font-size: 15px; text-align: center; }
 .tk-quiet.negative { color: var(--red); }
-.tk-ex { padding: 14px 14px 4px; border-radius: 14px; background: var(--bg); }
-:root[data-theme="dark"] .tk-ex { background: #2c2c2e; }
-.tk-ex h3 { font-size: 17px; font-weight: 600; }
-.tk-sub { margin-top: 1px; font-size: 13px; color: var(--secondary); }
-.tk-sets { display: grid; gap: 6px; margin-top: 10px; }
-.tk-set { display: grid; grid-template-columns: 20px 1fr 1fr 48px; align-items: center; gap: 8px; }
-.tk-n { color: var(--secondary); font-size: 14px; text-align: center; }
-.tk-set label { display: flex; align-items: center; gap: 4px; height: 46px; padding: 0 10px; border-radius: 10px; background: var(--cell); min-width: 0; }
-.tk-set label span { font-size: 13px; color: var(--secondary); }
-.tk-set input { flex: 1; width: 100%; min-width: 0; border: 0; outline: none; background: none; color: var(--label); font: inherit; font-size: 18px; font-weight: 600; -moz-appearance: textfield; }
-.tk-set input::-webkit-inner-spin-button { -webkit-appearance: none; }
-.tk-tick { width: 48px; height: 46px; display: grid; place-items: center; border: 0; border-radius: 10px; background: var(--fill); color: var(--tertiary); transition: background-color 0.15s, transform 0.15s; }
-.tk-tick:active { transform: scale(0.92); }
-.tk-set.done .tk-tick { background: var(--green); color: #fff; }
-.tk-set.done label { opacity: 0.65; }
-.tk-actions { display: flex; margin: 4px -6px 0; }
-.tk-actions button { min-height: 44px; padding: 0 10px; border: 0; background: none; color: var(--blue); font-size: 15px; }
-.tk-actions .negative { margin-left: auto; color: var(--red); }
 .tk-stats { padding: 12px 0; }
 .tk-stats.two { grid-template-columns: 1fr 1fr; }
 .fs-foot > .button.large + .button.large { margin-top: 8px; }

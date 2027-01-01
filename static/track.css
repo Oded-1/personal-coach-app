@@ -1,0 +1,96 @@
+/* Tracking a workout (track.js): the sheet, the "Continue" button and the card above the tab bar. */
+
+/* ---------- a workout is going on ---------- */
+.tk-live { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--green); animation: tk-live 1.8s ease-in-out infinite; }
+@keyframes tk-live { 50% { opacity: 0.35; } }
+
+.tk-go {
+  display: flex; align-items: center; gap: 10px;
+  width: 100%; min-height: 54px; padding: 6px 18px;
+  border: 1.5px solid rgba(52, 199, 89, 0.55); border-radius: 27px;
+  background: rgba(52, 199, 89, 0.14); color: var(--label);
+  font: inherit; font-weight: 600; text-align: left;
+}
+.pg-hello .tk-go { margin-top: 18px; }
+.tk-go span { flex: 1; min-width: 0; }
+.tk-go small { flex: none; font-size: 14px; font-weight: 500; color: var(--green-text); }
+.tk-go:active, #track-bar:active { opacity: 0.75; }
+
+#track-bar {
+  position: fixed; left: 50%; bottom: calc(var(--tabbar) + 8px + env(safe-area-inset-bottom)); z-index: 11;
+  display: flex; align-items: center; gap: 12px;
+  width: calc(100% - 24px); max-width: 560px; min-height: 58px; padding: 7px 8px 7px 16px;
+  transform: translateX(-50%);
+  border: 0.5px solid var(--separator); border-radius: 18px;
+  background: var(--cell); color: var(--label); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.22);
+  font: inherit; text-align: left;
+  view-transition-name: track-bar;      /* stays put while the page changes */
+}
+:root[data-theme="dark"] #track-bar { background: #2c2c2e; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #track-bar { background: #2c2c2e; } }
+.tb-text { flex: 1; min-width: 0; }
+.tb-text b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 600; }
+.tb-text small { display: block; font-size: 13px; color: var(--secondary); }
+.tb-go { flex: none; display: grid; place-items: center; height: 42px; padding: 0 16px; border-radius: 13px; background: var(--green); color: #00290c; font-size: 15px; font-weight: 600; }
+body.tracking .page { padding-bottom: calc(var(--tabbar) + 118px + env(safe-area-inset-bottom)); }
+body.selecting #track-bar { display: none; }      /* Food: picking foods has its own bar there */
+
+/* ---------- the sheet ---------- */
+.tk-sheet { --tk-sheet: var(--bg); --tk-card: #fff; --tk-field: #f2f2f7; background: var(--tk-sheet); }
+:root[data-theme="dark"] .tk-sheet { --tk-sheet: #1c1c1e; --tk-card: #2c2c2e; --tk-field: #3a3a3d; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .tk-sheet { --tk-sheet: #1c1c1e; --tk-card: #2c2c2e; --tk-field: #3a3a3d; } }
+.tk-sheet .fs-body { padding: 12px 14px 20px; }
+.tk-sheet .fs-head h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-bar { flex: none; height: 5px; margin: 0 20px; border-radius: 3px; background: var(--fill); overflow: hidden; }
+.tk-bar span { display: block; width: 0; height: 100%; border-radius: 3px; background: var(--green); transition: width 0.35s var(--ease); }
+.tk, .tk-all { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.tk > .footnote { padding: 0 6px; }
+
+.tk-ex { padding: 6px 14px 4px; border-radius: 18px; background: var(--tk-card); }
+.tk-top { display: flex; align-items: center; margin-right: -8px; }
+.tk-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 48px; }
+.tk-name h3 { min-width: 0; overflow-wrap: anywhere; font-size: 17px; font-weight: 600; line-height: 1.25; }
+.tk-num { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--blue-tint); color: var(--blue); font-size: 14px; transition: background-color 0.2s, color 0.2s; }
+.tk-num b { font-weight: 700; }
+.tk-num svg, .tk-ex.all .tk-num b { display: none; }
+.tk-ex.all .tk-num { background: var(--green); color: #fff; }
+.tk-ex.all .tk-num svg { display: block; stroke-width: 2.6; }
+.tk-note { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border: 0; background: none; color: var(--secondary); }
+.tk-note.on { color: var(--blue); }
+.tk-sub { font-size: 14px; line-height: 1.35; color: var(--secondary); }
+.tk-sub + .tk-sub { margin-top: 2px; }
+.tk-note-text { display: block; width: 100%; margin-top: 8px; padding: 11px 12px; border: 0; border-radius: 12px; outline: none; resize: none; overflow: hidden; background: var(--blue-tint); color: var(--label); font: inherit; font-size: 16px; line-height: 1.35; }
+
+.tk-sets { display: grid; gap: 6px; margin-top: 8px; }
+.tk-cols, .tk-set { display: grid; grid-template-columns: 26px 1fr 1fr 52px; align-items: center; gap: 8px; }
+.tk-sets.one .tk-cols, .tk-sets.one .tk-set { grid-template-columns: 26px 1fr 52px; }
+.tk-cols { font-size: 12px; font-weight: 500; color: var(--secondary); text-align: center; }
+.tk-n { color: var(--secondary); font-size: 15px; font-weight: 600; text-align: center; }
+.tk-set input { width: 100%; min-width: 0; height: 46px; padding: 0 6px; border: 0; border-radius: 12px; outline: none; background: var(--tk-field); color: var(--label); font: inherit; font-size: 19px; font-weight: 600; text-align: center; appearance: textfield; -moz-appearance: textfield; transition: background-color 0.2s; }
+.tk-set input::-webkit-inner-spin-button { -webkit-appearance: none; }
+.tk-set input:focus { box-shadow: inset 0 0 0 2px var(--blue); }
+.tk-tick { display: grid; place-items: center; width: 52px; height: 46px; border: 0; border-radius: 12px; background: var(--tk-field); color: var(--tertiary); transition: background-color 0.15s, transform 0.15s; }
+.tk-tick svg { stroke-width: 2.4; }
+.tk-tick:active { transform: scale(0.9); }
+.tk-set.next .tk-tick { background: var(--blue-tint); color: var(--blue); box-shadow: inset 0 0 0 1.5px var(--blue); }
+.tk-set.done .tk-tick { background: var(--green); color: #fff; }
+.tk-set.done input { background: rgba(52, 199, 89, 0.16); }
+.tk-set.done .tk-n { color: var(--green-text); }
+
+.tk-actions { display: flex; margin: 2px -6px 0; }
+.tk-actions button, .tk-menu button { min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--blue); font: inherit; font-size: 15px; font-weight: 500; white-space: nowrap; }
+.tk-actions .tk-dots { display: grid; place-items: center; margin-left: auto; color: var(--secondary); }
+.tk-menu { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0 10px; animation: enter-soft 0.2s var(--ease); }
+.tk-menu button { padding: 0 14px; border-radius: 12px; background: var(--tk-field); color: var(--label); }
+.tk-menu .negative { color: var(--red); }
+.tk-add { min-height: 52px; border: 1.5px dashed var(--tertiary); border-radius: 18px; background: none; color: var(--blue); font: inherit; font-size: 16px; font-weight: 600; }
+.tk-actions button:active, .tk-menu button:active, .tk-add:active, .tk-note:active { opacity: 0.5; }
+
+/* moving an exercise: every one folds to its name */
+.sorting .tk-more-info, .sorting .tk-note, .sorting .tk > :not(.tk-all) { display: none; }
+.sorting .tk-all { gap: 8px; }
+.sorting .tk-ex { padding-block: 4px; transition: transform 0.18s var(--ease); }
+.sorting .tk-name h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sorting .tk-ex.held { position: relative; z-index: 2; transition: none; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); }
+.tk-ex.landed { animation: tk-landed 0.6s var(--ease); }
+@keyframes tk-landed { from { box-shadow: 0 0 0 2px var(--blue); } }

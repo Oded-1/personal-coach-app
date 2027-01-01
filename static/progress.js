@@ -263,11 +263,11 @@ function drawStartCard(d) {
   }
   if (trained) { show("start", false); return; }
   const today = next && next.date === isoDate(new Date());
-  const label = trackingNow() ? continueLabel() : today ? "Track today's workout" : "Track a workout";
+  const label = today ? "Track today's workout" : "Track a workout";
   show("start", true, `<div class="card padded pg-hello">${coachPicture("hello", 96)}
       <h2>Your progress starts here</h2>
       <p>${next ? `Your first workout is ${dayWord(next.date)}: ${esc(shortTitle(next.title))}. ` : ""}Track it, and this page starts to fill up.</p>
-      <button class="button filled large" type="button" data-track>${label}</button>
+      ${trackingNow() ? continueButton() : `<button class="button filled large" type="button" data-track>${label}</button>`}
     </div>
     <ul class="pg-soon">
       <li>${icon("check", 18)}<span>How many workouts you did each week</span></li>

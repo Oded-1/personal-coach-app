@@ -25,6 +25,8 @@ const ICON_PATHS = {
   sync: '<path d="M20 11a8 8 0 0 0-14.7-4.3M4 13a8 8 0 0 0 14.7 4.3"/><path d="M20 4v7h-7M4 20v-7h7"/>',
   run: '<circle cx="15" cy="4.5" r="1.8"/><path d="M8 21l3-6 3 2v5M6 12l3-4 4 1 2 4 3 1"/>',
   close: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+  note: '<rect x="5.5" y="3" width="14" height="18" rx="2.5"/><path d="M9.5 3v18M3.5 8h3M3.5 12h3M3.5 16h3M12.5 8h4M12.5 11.5h4"/>',
+  more: '<g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></g>',
   left: '<path d="M15 5l-7 7 7 7"/>',
   right: '<path d="M9 5l7 7-7 7"/>',
 };
@@ -518,8 +520,27 @@ async function copyText(text) {
 
 let current = null;   // {backdrop, sheet, onDismiss}
 
+// The page behind a sheet must not scroll. iPhones ignore overflow: hidden here, so the page is
+// pinned where it is and put back after. That also switches off pull-down-to-reload meanwhile.
+let pinnedAt = null;
+function pinPage() {
+  if (pinnedAt != null) return;
+  pinnedAt = window.scrollY;
+  document.body.style.top = `${-pinnedAt}px`;
+  document.documentElement.classList.add("pinned");
+}
+function unpinPage() {
+  if (pinnedAt == null) return;
+  const y = pinnedAt;
+  pinnedAt = null;
+  document.documentElement.classList.remove("pinned");
+  document.body.style.top = "";
+  window.scrollTo({ top: y, behavior: "instant" });
+}
+
 // guard = there's typed work inside: a stray tap outside or a swipe on the content won't close it.
-function openSheet({ title, body, foot = "", onDismiss = null, wide = false, guard = false }) {
+// swipe = a swipe down on the content closes it anyway (nothing gets lost).
+function openSheet({ title, body, foot = "", onDismiss = null, wide = false, guard = false, swipe = !guard }) {
   const swap = !!current;                      // replacing a sheet: don't slide in again
   const opener = current ? current.opener : document.activeElement;
   if (current) removeSheet(true);
@@ -534,11 +555,12 @@ function openSheet({ title, body, foot = "", onDismiss = null, wide = false, gua
   </div>`;
   document.body.appendChild(backdrop);
   document.body.classList.add("sheet-open");
+  pinPage();
   const sheet = backdrop.querySelector(".fs");
   current = { backdrop, sheet, onDismiss, opener };
   backdrop.addEventListener("click", (e) => { if (e.target === backdrop && !guard) dismissSheet(); });
   sheet.querySelector(".fs-x").onclick = dismissSheet;
-  swipeToClose(sheet, guard);
+  swipeToClose(sheet, swipe);
   fitToViewport();
   sheet.focus({ preventScroll: true });        // screen readers start inside the sheet
   return sheet;
@@ -558,7 +580,8 @@ function removeSheet(instant) {
   const { backdrop, sheet, opener } = current;
   current = null;
   document.body.classList.remove("sheet-open");
-  if (instant) { backdrop.remove(); return; }
+  if (instant) { backdrop.remove(); return; }             // another sheet takes over: the page stays pinned
+  unpinPage();
   backdrop.classList.add("closing");
   sheet.style.transition = sheet.style.transform = "";    // after a swipe: go on from where the finger left it
   if (opener?.isConnected) opener.focus?.({ preventScroll: true });
@@ -566,32 +589,35 @@ function removeSheet(instant) {
 }
 
 // Drag the sheet down to close it: from the top, or anywhere once the list is scrolled up
-// (guarded sheets: only from the top). Sideways drags and drags on a field don't count.
-function swipeToClose(sheet, guard) {
+// (swipe = false: only from the top). Sideways drags and drags on a field don't count.
+function swipeToClose(sheet, swipe) {
   const body = sheet.querySelector(".fs-body");
-  let y0 = null, x0 = 0, dy = 0, mode = null;
+  let y0 = null, x0 = 0, dy = 0, mode = null, t0 = 0;
   sheet.addEventListener("touchstart", (e) => {
     const fromHead = e.target.closest(".fs-head, .fs-grab");
-    const inBody = !guard && body.scrollTop <= 0 && !e.target.closest("input, textarea, .stepper, .day-chips, .fs-foot");
+    const inBody = swipe && body.scrollTop <= 0 && !e.target.closest("input, textarea, .stepper, .day-chips, .fs-foot");
     y0 = fromHead || inBody ? e.touches[0].clientY : null;
     x0 = e.touches[0].clientX;
-    dy = 0; mode = null;
+    dy = 0; mode = null; t0 = e.timeStamp;
   }, { passive: true });
   sheet.addEventListener("touchmove", (e) => {
-    if (y0 == null) return;
+    if (y0 == null || sheet.classList.contains("sorting")) { y0 = null; return; }
     dy = e.touches[0].clientY - y0;
     const dx = e.touches[0].clientX - x0;
+    // Ours from the first pixel down, or the browser starts bouncing (or reloading) the page.
+    if (e.cancelable && mode !== "other" && dy > Math.abs(dx)) e.preventDefault();
     if (!mode && Math.hypot(dx, dy) > 8) mode = dy > Math.abs(dx) ? "drag" : "other";
     if (mode === "drag" && dy > 0) { sheet.style.transition = "none"; sheet.style.transform = `translateY(${dy}px)`; }
-  }, { passive: true });
-  const end = (cancelled) => {
+    else if (mode === "drag") sheet.style.transform = "";
+  }, { passive: false });
+  const end = (cancelled, now = 0) => {
     if (y0 == null) return;
     y0 = null;
     sheet.style.transition = "";
-    if (!cancelled && mode === "drag" && dy > 90) dismissSheet();
+    if (!cancelled && mode === "drag" && (dy > 90 || (dy > 40 && dy / (now - t0) > 0.5))) dismissSheet();     // far enough, or a quick flick
     else sheet.style.transform = "";
   };
-  sheet.addEventListener("touchend", () => end(false));
+  sheet.addEventListener("touchend", (e) => end(false, e.timeStamp));
   sheet.addEventListener("touchcancel", () => end(true));
 }
 

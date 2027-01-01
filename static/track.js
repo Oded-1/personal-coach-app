@@ -5,6 +5,8 @@
 const TRACK_KEY = `track-${document.body.dataset.me || "me"}`;
 const LIST_KEY = `${TRACK_KEY}-list`;               // the plan + exercise list, for a gym without signal
 
+const MOVED_KEY = `${TRACK_KEY}-moved`;             // you know how to move an exercise: stop saying it
+
 const keep = {
   get(key) { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } },
   set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* full or private: it still works while open */ } },
@@ -25,15 +27,41 @@ function trackingNow() {
   if (old && !w.editing && !w.exercises.some((e) => e.sets.some((s) => s.done))) { keep.drop(TRACK_KEY); return null; }
   return w;
 }
-const saveDraft = () => { workout.changed = true; keep.set(TRACK_KEY, workout); };
+const saveWorkout = () => { workout.changed = true; keep.set(TRACK_KEY, workout); };
 const localTime = (d) => `${isoDate(d)}T${d.toTimeString().slice(0, 8)}`;
 const kgText = (kg) => (kg === 0 ? "bodyweight" : kg < 0 ? `${-kg} kg help` : `${kg} kg`);
 const nSets = (n) => `${n} set${n === 1 ? "" : "s"}`;
 
+// Ticked and total sets, for "4 of 12 sets".
+const setsDone = (w) => w.exercises.reduce((n, e) => n + e.sets.filter((s) => s.done).length, 0);
+const setsAll = (w) => w.exercises.reduce((n, e) => n + e.sets.length, 0);
+const setsLine = (w) => (setsAll(w) ? `${setsDone(w)} of ${nSets(setsAll(w))}` : "No exercises yet");
+
+// The button to go on: green with a live dot, so it can't be mistaken for "Track workout".
+const continueButton = (w = trackingNow()) => `<button class="tk-go" type="button" data-track><i class="tk-live"></i><span>${continueLabel()}</span><small>${setsLine(w)}</small></button>`;
+
+// The same on every page: a card above the tab bar while a workout is going on.
+function drawTrackBar() {
+  const w = ACCOUNTS ? trackingNow() : null;
+  document.body.classList.toggle("tracking", !!w);
+  let bar = $("track-bar");
+  if (!w) { bar?.remove(); return; }
+  if (!bar) {
+    bar = document.createElement("button");
+    bar.id = "track-bar";
+    bar.type = "button";
+    bar.onclick = () => { haptic(); openTrack(onTracked); };
+    document.body.append(bar);
+  }
+  bar.innerHTML = `<i class="tk-live"></i><span class="tb-text"><b>${esc(w.name)}</b><small>${setsLine(w)}</small></span><span class="tb-go">Continue</span>`;
+}
+// Something about the workout changed: the card, and whatever this page shows.
+function tracked() { drawTrackBar(); onTracked(); }
+
 function continueLabel() {
   const w = trackingNow(), day = w.started.slice(0, 10);
-  if (w.editing) return "Go on changing your workout";
-  return day === isoDate(new Date()) ? "Continue your workout" : `Continue ${niceDate(day, { weekday: "long" })}'s workout`;
+  if (w.editing) return "Finish your changes";
+  return day === isoDate(new Date()) ? "Continue workout" : `Continue ${niceDate(day, { weekday: "long" })}'s workout`;
 }
 
 function lastText(last, e = {}) {
@@ -126,10 +154,10 @@ function drawStart({ day, lifts, title, extra, marked } = {}) {
   const begin = (exercises, called) => {
     const now = localTime(new Date());
     workout = { started: past ? day + now.slice(10) : now, opened: today, name: called, exercises };
-    saveDraft();
+    saveWorkout();
     haptic();
     drawWorkout();
-    onTracked();                                  // Today now says "Continue"
+    tracked();                                  // Today now says "Continue"
   };
   const use = sheet.querySelector("[data-use]");
   if (use) use.onclick = () => begin(p.map(newExercise), name);
@@ -138,7 +166,7 @@ function drawStart({ day, lifts, title, extra, marked } = {}) {
   if (just) just.onclick = () => busy(just, async () => {
     await markDone(day || today);
     closeSheet(sheet);
-    onTracked();
+    tracked();
   }).catch((err) => toast(err.message, "bad"));
 }
 
@@ -151,30 +179,46 @@ async function markDone(day) {
 
 // --- the workout itself ------------------------------------------------------------------------------
 
-const ticked = () => workout.exercises.reduce((n, e) => n + e.sets.filter((s) => s.done).length, 0);
-const allSets = () => workout.exercises.reduce((n, e) => n + e.sets.length, 0);
+const ticked = () => setsDone(workout);
+const allSets = () => setsAll(workout);
 const showsKg = (e) => e.load !== "body" || e.kg || e.sets.some((s) => Number(s.kg));       // just you: no weight to fill in, unless you ask
 const countField = (e) => (e.hold ? "sec" : "reps");
 
 function setRow(e, s, j) {
   const label = `set ${j + 1}`, f = countField(e);
-  return `<div class="tk-set${s.done ? " done" : ""}${showsKg(e) ? "" : " one"}" data-set="${j}">
+  return `<div class="tk-set${s.done ? " done" : ""}" data-set="${j}">
     <span class="tk-n">${j + 1}</span>
-    ${showsKg(e) ? `<label><input data-f="kg" type="number" inputmode="decimal" step="0.5" min="-200" max="1000" value="${attr(String(s.kg))}" placeholder="–" aria-label="Weight in kg, ${label}"><span>kg</span></label>` : ""}
-    <label><input data-f="${f}" type="number" inputmode="numeric" min="1" max="1000" value="${attr(String(s[f] ?? ""))}" placeholder="–" aria-label="${e.hold ? "Seconds" : "Reps"}, ${label}"><span>${f}</span></label>
-    <button class="tk-tick" type="button" data-tick aria-pressed="${s.done}" aria-label="Done, ${label}">${icon("check", 18)}</button>
+    ${showsKg(e) ? `<input data-f="kg" type="number" inputmode="decimal" step="0.5" min="-200" max="1000" value="${attr(String(s.kg))}" placeholder="–" aria-label="Weight in kg, ${label}">` : ""}
+    <input data-f="${f}" type="number" inputmode="numeric" min="1" max="1000" value="${attr(String(s[f] ?? ""))}" placeholder="–" aria-label="${e.hold ? "Seconds" : "Reps"}, ${label}">
+    <button class="tk-tick" type="button" data-tick aria-pressed="${s.done}" aria-label="Done, ${label}">${icon("check", 20)}</button>
   </div>`;
 }
 
+let menuFor = null;                               // the exercise whose ⋯ is open
+let noteFor = null;                               // the exercise you're writing a note for
+
+const exerciseDone = (e) => e.sets.every((s) => s.done);
+
 function exerciseHtml(e, i) {
-  return `<section class="tk-ex" data-ex="${i}">
-    <h3>${esc(e.name)}</h3>
-    ${[e.plan, e.last, e.notes].filter(Boolean).map((t) => `<p class="tk-sub">${esc(t)}</p>`).join("")}
-    <div class="tk-sets">${e.sets.map((s, j) => setRow(e, s, j)).join("")}</div>
-    <div class="tk-actions"><button type="button" data-add-set>+ Set</button>
-      ${e.sets.length > 1 ? '<button type="button" data-less>− Set</button>' : ""}
-      ${showsKg(e) ? "" : '<button type="button" data-kg>+ Kg</button>'}
-      <button type="button" data-swap>Swap</button><button type="button" class="negative" data-remove>Remove</button></div>
+  const kg = showsKg(e), noting = e.note || noteFor === e;
+  const sub = [e.plan?.replace(/^Plan /, ""), e.last].filter(Boolean).join(" · ");
+  return `<section class="tk-ex${exerciseDone(e) ? " all" : ""}" data-ex="${i}">
+    <div class="tk-top">
+      <div class="tk-name" data-hold><span class="tk-num"><b>${i + 1}</b>${icon("check", 15)}</span><h3>${esc(e.name)}</h3></div>
+      <button class="tk-note${e.note ? " on" : ""}" type="button" data-note aria-expanded="${!!noting}" aria-label="Note for your coach about ${attr(e.name)}">${icon("note", 21)}</button>
+    </div>
+    <div class="tk-more-info">${sub ? `<p class="tk-sub">${esc(sub)}</p>` : ""}${e.notes ? `<p class="tk-sub">${esc(e.notes)}</p>` : ""}
+    ${noting ? `<textarea class="tk-note-text" rows="1" maxlength="300" placeholder="Note for your coach" aria-label="Note for your coach about ${attr(e.name)}">${esc(e.note || "")}</textarea>` : ""}
+    <div class="tk-sets${kg ? "" : " one"}">
+      <div class="tk-cols" aria-hidden="true"><span>Set</span>${kg ? "<span>kg</span>" : ""}<span>${countField(e)}</span><span></span></div>
+      ${e.sets.map((s, j) => setRow(e, s, j)).join("")}</div>
+    <div class="tk-actions"><button type="button" data-add-set>+ Set</button><button type="button" data-swap>Swap</button>
+      <button type="button" class="tk-dots" data-menu aria-expanded="${menuFor === e}" aria-label="More for ${attr(e.name)}">${icon("more", 20)}</button></div>
+    ${menuFor === e ? `<div class="tk-menu">
+      ${e.sets.length > 1 ? '<button type="button" data-less>Remove a set</button>' : ""}
+      ${kg ? "" : '<button type="button" data-kg>Add weight</button>'}
+      ${i ? '<button type="button" data-up>Move up</button>' : ""}
+      <button type="button" class="negative" data-remove>Remove exercise</button></div>` : ""}</div>
   </section>`;
 }
 
@@ -184,35 +228,49 @@ function workoutHint() {
   if (!workout.exercises.length) return `<p class="secondary">Add your first exercise.</p>`;
   const day = workout.started.slice(0, 10), past = day !== isoDate(new Date());
   return `<p class="footnote secondary">${past ? `${niceDate(day, { weekday: "long", day: "numeric", month: "long" })}. ` : ""}${workout.editing ? "Change what's not right, then save."
-    : past ? "Tap ✓ on every set you did." : "Fill in your weight and reps, and tap ✓ after each set."}${
-    !past && workout.exercises.some((e) => e.startLight) ? " New exercise? Start light: at the end you could still do 2 or 3 more." : ""}</p>`;
+    : past ? "Tap ✓ on every set you did." : "Tap ✓ after each set."}${
+    !past && !ticked() && workout.exercises.some((e) => e.startLight) ? " New exercise? Start light: at the end you could still do 2 or 3 more." : ""}${
+    workout.exercises.length > 1 && !keep.get(MOVED_KEY) ? " Hold an exercise's name to move it." : ""}</p>`;
 }
 
 // showIndex = scroll to this exercise (you just added it).
 function drawWorkout(showIndex = null) {
   const open = current?.sheet.querySelector(".tk")?.parentElement;
   if (open) trackScroll = open.scrollTop;
+  menuFor = noteFor = null;
   const sheet = openSheet({
-    title: workout.name, wide: true, guard: true,
+    title: workout.name, wide: true, guard: true, swipe: !workout.editing,      // a new workout is kept when you close it
     onDismiss: leaveWorkout,
     body: `<div class="tk">
       ${workoutHint()}
-      ${workout.exercises.map(exerciseHtml).join("")}
-      <button class="button large" type="button" id="tk-add">+ Add exercise</button>
-      ${workout.exercises.length ? `<input class="note-input" id="tk-note" placeholder="Note for your coach (optional)" aria-label="Note for your coach" maxlength="300" autocomplete="off" value="${attr(workout.note || "")}">` : ""}
-      <button class="tk-quiet negative" type="button" id="tk-drop">${workout.editing ? "Delete this workout" : "Throw this workout away"}</button>
+      <div class="tk-all"></div>
+      <button class="tk-add" type="button" id="tk-add">+ Add exercise</button>
+      ${workout.note ? `<input class="note-input" id="tk-note" placeholder="Note for your coach" aria-label="Note for your coach about the workout" maxlength="300" autocomplete="off" value="${attr(workout.note)}">` : ""}
+      <button class="tk-quiet negative" type="button" id="tk-drop">Delete this workout</button>
     </div>`,
     foot: `<button class="button filled large" type="button" id="tk-finish"></button>`,
   });
-  const body = sheet.querySelector(".fs-body");
+  sheet.classList.add("tk-sheet");
+  sheet.querySelector(".fs-head").insertAdjacentHTML("afterend", '<div class="tk-bar" aria-hidden="true"><span></span></div>');
+  const body = sheet.querySelector(".fs-body"), list = body.querySelector(".tk-all");
+  drawAllSets(sheet);
   body.scrollTop = trackScroll;
-  if (showIndex != null) body.querySelector(`[data-ex="${showIndex}"]`)?.scrollIntoView({ block: "center" });
-  drawFinish(sheet);
+  if (showIndex != null) list.children[showIndex]?.scrollIntoView({ block: "center" });
+  holdToMove(sheet, body, list);
 
   // Tapping a number selects it, so you type the new one straight over it.
   body.addEventListener("focusin", (ev) => { if (ev.target.dataset.f) ev.target.select(); });
   body.addEventListener("input", (ev) => {
-    if (ev.target.id === "tk-note") { workout.note = ev.target.value; saveDraft(); return; }
+    if (ev.target.id === "tk-note") { workout.note = ev.target.value; saveWorkout(); return; }
+    if (ev.target.matches(".tk-note-text")) {
+      const box = ev.target.closest("[data-ex]"), e = workout.exercises[Number(box.dataset.ex)];
+      e.note = ev.target.value;
+      noteFor = e;                                // emptied it: the field stays while you're in it
+      box.querySelector("[data-note]").classList.toggle("on", !!e.note.trim());
+      growNote(ev.target);
+      saveWorkout();
+      return;
+    }
     const input = ev.target.closest("[data-f]");
     if (!input) return;
     const [e, s] = find(input);
@@ -223,26 +281,49 @@ function drawWorkout(showIndex = null) {
       e.sets.forEach((x, j) => {
         if (j <= from || x.done || (x.kg !== "" && !x.follows)) return;
         x.kg = input.value; x.follows = true;
-        input.closest(".tk-sets").children[j].querySelector('[data-f="kg"]').value = input.value;
+        input.closest(".tk-sets").querySelector(`[data-set="${j}"] [data-f="kg"]`).value = input.value;
       });
       delete s.follows;
     }
     if (s.done && wrongIn(e, s)) {                // emptied after the ✓: it isn't done until there's a number
       s.done = false;
-      drawTick(input.closest("[data-set]"), s);
+      drawTick(input.closest("[data-set]"), e, s);
       drawFinish(sheet);
     }
-    saveDraft();
+    saveWorkout();
   });
   body.addEventListener("click", (ev) => {
     const b = ev.target.closest("button");
     if (!b) return;
     if (b.id === "tk-add") { trackScroll = body.scrollTop; pickExercise(null); return; }
-    if (b.id === "tk-drop") { throwAway(sheet, b); return; }
+    if (b.id === "tk-drop") { deleteWorkout(sheet, b); return; }
     const box = b.closest("[data-ex]");
     if (!box) return;
     const i = Number(box.dataset.ex), e = workout.exercises[i];
     if ("tick" in b.dataset) { tick(sheet, b); return; }
+    if ("swap" in b.dataset) { trackScroll = body.scrollTop; pickExercise(i); return; }
+    if ("menu" in b.dataset) {
+      const was = workout.exercises.indexOf(menuFor);
+      menuFor = menuFor === e ? null : e;
+      if (was >= 0 && was !== i) drawOneExercise(sheet, was);
+      drawOneExercise(sheet, i);
+      return;
+    }
+    if ("note" in b.dataset) {
+      noteFor = noteFor === e && !e.note ? null : e;
+      const text = drawOneExercise(sheet, i).querySelector(".tk-note-text");
+      text?.focus({ preventScroll: true });
+      text?.setSelectionRange(text.value.length, text.value.length);
+      return;
+    }
+    if ("up" in b.dataset) { menuFor = null; moveExercise(i, i - 1); drawAllSets(sheet); list.children[i - 1].scrollIntoView({ block: "nearest" }); return; }
+    if ("remove" in b.dataset) {
+      if (e.sets.some((s) => s.done) && !confirm(`Remove ${e.name}? Its ticked sets go too.`)) return;
+      workout.exercises.splice(i, 1);
+      saveWorkout();
+      drawAllSets(sheet);
+      return;
+    }
     if ("addSet" in b.dataset) {
       if (e.sets.length >= 30) { toast("That's the most sets for one exercise."); return; }
       const l = e.sets.at(-1);
@@ -251,15 +332,113 @@ function drawWorkout(showIndex = null) {
       const open = e.sets.findLastIndex((s) => !s.done);          // one you didn't do goes first
       e.sets.splice(open < 0 ? e.sets.length - 1 : open, 1);
     } else if ("kg" in b.dataset) e.kg = true;
-    else if ("swap" in b.dataset) { trackScroll = body.scrollTop; pickExercise(i); return; }
-    else if ("remove" in b.dataset) {
-      if (e.sets.some((s) => s.done) && !confirm(`Remove ${e.name}? Its ticked sets go too.`)) return;
-      workout.exercises.splice(i, 1);
-    }
-    saveDraft();
-    drawWorkout();
+    saveWorkout();
+    drawOneExercise(sheet, i);
   });
   sheet.querySelector("#tk-finish").onclick = (ev) => finish(sheet, ev.currentTarget);
+}
+
+// Only what changed is drawn again, so nothing jumps or blinks.
+function drawAllSets(sheet) {
+  sheet.querySelector(".tk-all").innerHTML = workout.exercises.map(exerciseHtml).join("");
+  sheet.querySelectorAll(".tk-note-text").forEach(growNote);
+  drawFinish(sheet);
+}
+function drawOneExercise(sheet, i) {
+  const list = sheet.querySelector(".tk-all");
+  list.children[i].outerHTML = exerciseHtml(workout.exercises[i], i);
+  list.children[i].querySelectorAll(".tk-note-text").forEach(growNote);
+  drawFinish(sheet);
+  return list.children[i];
+}
+function growNote(el) { el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; }
+
+// --- hold a name to move the exercise ----------------------------------------------------------------
+
+function moveExercise(from, to) {
+  workout.exercises.splice(to, 0, ...workout.exercises.splice(from, 1));
+  keep.set(MOVED_KEY, true);
+  saveWorkout();
+}
+
+// Hold: every exercise folds to its name, so the whole list fits, and the one you hold follows your
+// finger. The others make room with transforms; the list itself changes only when you let go
+// (moving the element you're touching makes phones drop the touch).
+function holdToMove(sheet, body, list) {
+  let timer = null, drag = null, x0 = 0, y0 = 0;
+
+  const place = () => {
+    const last = list.children.length - 1;
+    const moved = Math.max(-drag.from * drag.step, Math.min((last - drag.from) * drag.step, drag.y - drag.y0 + body.scrollTop - drag.scroll0));
+    const to = drag.from + Math.round(moved / drag.step);
+    drag.card.style.transform = `translateY(${moved}px) scale(1.03)`;
+    if (to === drag.to) return;
+    drag.to = to;
+    haptic();
+    [...list.children].forEach((c, k) => {
+      if (c === drag.card) return;
+      const shift = k > drag.from && k <= to ? -1 : k < drag.from && k >= to ? 1 : 0;
+      c.style.transform = shift ? `translateY(${shift * drag.step}px)` : "";
+    });
+  };
+  // Near the top or bottom edge the list scrolls along.
+  const edge = () => {
+    if (!drag) return;
+    const r = body.getBoundingClientRect(), speed = drag.y < r.top + 50 ? -7 : drag.y > r.bottom - 50 ? 7 : 0;
+    const first = list.getBoundingClientRect().top + drag.pad, last = first + list.children.length * drag.step;
+    if ((speed < 0 && first < r.top + 10) || (speed > 0 && last > r.bottom - 10)) { body.scrollTop += speed; place(); }
+    drag.frame = requestAnimationFrame(edge);
+  };
+  const start = (card) => {
+    document.activeElement?.blur?.();
+    const before = card.getBoundingClientRect().top;
+    sheet.classList.add("sorting");
+    const from = [...list.children].indexOf(card);
+    const step = list.children[1].offsetTop - list.children[0].offsetTop;
+    // Folding moves everything, so scroll (or add room on top) until the card is under the finger again.
+    list.style.paddingBottom = `${body.clientHeight}px`;
+    let off = card.getBoundingClientRect().top - before;
+    body.scrollTop += off;
+    off = card.getBoundingClientRect().top - before;
+    const pad = Math.max(0, -off);
+    list.style.paddingTop = `${pad}px`;
+    card.classList.add("held");
+    drag = { card, from, to: from, step, pad, y: y0, y0, scroll0: body.scrollTop };
+    haptic();
+    place();
+    drag.frame = requestAnimationFrame(edge);
+  };
+  const stop = (drop) => {
+    clearTimeout(timer);
+    timer = null;
+    if (!drag) return;
+    const { from, to, frame } = drag;
+    cancelAnimationFrame(frame);
+    drag = null;
+    sheet.classList.remove("sorting");
+    list.style.padding = "";
+    if (drop && to !== from) { moveExercise(from, to); haptic(); }
+    drawAllSets(sheet);
+    const card = list.children[drop ? to : from];
+    card.scrollIntoView({ block: "center" });
+    card.classList.add("landed");
+  };
+  body.addEventListener("pointerdown", (ev) => {
+    const name = ev.target.closest("[data-hold]");
+    if (!name || ev.button || !ev.isPrimary || drag || workout.exercises.length < 2) return;
+    x0 = ev.clientX; y0 = ev.clientY;
+    clearTimeout(timer);
+    timer = setTimeout(() => { timer = null; if (name.isConnected) start(name.closest("[data-ex]")); }, 380);
+  });
+  body.addEventListener("pointermove", (ev) => {
+    if (timer && Math.hypot(ev.clientX - x0, ev.clientY - y0) > 10) { clearTimeout(timer); timer = null; }     // scrolling
+    if (drag) { drag.y = ev.clientY; place(); }
+  });
+  body.addEventListener("pointerup", () => stop(true));
+  body.addEventListener("pointercancel", () => stop(false));
+  body.addEventListener("pointerleave", (ev) => { if (ev.pointerType === "mouse") stop(true); });
+  body.addEventListener("touchmove", (ev) => { if (drag && ev.cancelable) ev.preventDefault(); }, { passive: false });     // it's a drag, not a scroll
+  body.addEventListener("contextmenu", (ev) => { if (ev.target.closest("[data-hold]")) ev.preventDefault(); });
 }
 
 // Closed with ✕ or a swipe. A new workout is kept; changes to a saved one are kept or dropped.
@@ -271,8 +450,8 @@ function leaveWorkout() {
   } else if (!workout.exercises.length) {
     workout = null;
     keep.drop(TRACK_KEY);
-  } else toast("Your workout is kept.", "", { label: "Continue", run: () => openTrack(onTracked) });
-  onTracked();
+  }                                               // otherwise it's kept: the card above the tab bar says so
+  tracked();
 }
 
 function find(el) {
@@ -286,7 +465,8 @@ function wrongIn(e, s) {
   return !(Math.round(n) >= 1 && n <= 1000) ? countField(e) : !(kg >= -200 && kg <= 1000) ? "kg" : null;
 }
 
-function drawTick(row, s) {
+function drawTick(row, e, s) {
+  row.closest("[data-ex]").classList.toggle("all", exerciseDone(e));
   row.classList.toggle("done", s.done);
   row.querySelector("[data-tick]").setAttribute("aria-pressed", String(s.done));
 }
@@ -305,9 +485,9 @@ function tick(sheet, b) {
     }
   }
   s.done = !s.done;
-  drawTick(row, s);
+  drawTick(row, e, s);
   if (s.done) { haptic(); document.activeElement?.blur?.(); }                      // the keyboard goes away
-  saveDraft();
+  saveWorkout();
   drawFinish(sheet);
 }
 
@@ -317,20 +497,23 @@ function drawFinish(sheet) {
   b.textContent = !n ? word : n < all ? `${word} · ${n} of ${all} sets` : `${word} · ${nSets(n)}`;
   b.disabled = !all;
   b.classList.toggle("filled", n > 0);           // loud only once there's something to finish
+  sheet.querySelector(".tk-bar span").style.width = `${all ? (n / all) * 100 : 0}%`;
+  // The next set to do gets a blue ✓, so you find your place again after a rest.
+  sheet.querySelector(".tk-set.next")?.classList.remove("next");
+  if (!workout.editing) sheet.querySelector(".tk-set:not(.done)")?.classList.add("next");
 }
 
-async function throwAway(sheet, b) {
-  if (!confirm(workout.editing ? "Delete this workout? You can't get it back." : "Throw this workout away? Nothing is saved.")) return;
+async function deleteWorkout(sheet, b) {
+  if (!confirm("Delete this workout? You can't get it back.")) return;
   if (workout.editing) {
     try { await busy(b, () => api("/api/track/delete", postJson({ workout_start: workout.editing })), "Deleting…"); }
     catch (err) { toast(err.message, "bad"); return; }
   }
-  const deleted = workout.editing;
   workout = null;
   keep.drop(TRACK_KEY);
   closeSheet(sheet);
-  if (deleted) toast("Workout deleted");
-  onTracked();
+  toast("Workout deleted");
+  tracked();
 }
 
 async function finish(sheet, b) {
@@ -342,7 +525,7 @@ async function finish(sheet, b) {
     if (workout.exercises.some((e) => e.sets.some((s) => wrongIn(e, s)))) { toast("Tap ✓ on the sets you did."); return; }
     if (!confirm(`You haven't ticked anything yet. Did you do ${open === 1 ? "this set" : `all ${open} sets`} as written?`)) return;
     workout.exercises.forEach((e) => e.sets.forEach((s) => { s.done = true; }));
-    saveDraft();
+    saveWorkout();
     drawWorkout();
     sheet = current.sheet;
     b = sheet.querySelector("#tk-finish");
@@ -360,7 +543,7 @@ async function finish(sheet, b) {
     workout = null;
     keep.drop(TRACK_KEY);
     haptic("success");
-    onTracked();
+    tracked();
     if (gone(sheet)) return;
     if (editing) { closeSheet(sheet); toast("Changes saved"); }
     else drawSummary(r);
@@ -410,7 +593,7 @@ function pickExercise(index) {
       if (done.length) { swapping.sets = done; at = index + 1; workout.exercises.splice(at, 0, e); }
       else workout.exercises[index] = e;
     } else at = workout.exercises.push(e) - 1;
-    saveDraft();
+    saveWorkout();
     haptic();
     drawWorkout(at);
   };
@@ -493,3 +676,6 @@ async function nextUp() {
   }
   return "";
 }
+
+drawTrackBar();
+addEventListener("pageshow", (e) => { if (e.persisted) drawTrackBar(); });      // back to a page the browser kept
